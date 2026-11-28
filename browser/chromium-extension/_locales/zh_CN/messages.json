@@ -175,5 +175,32 @@
   },
   "popupWatchtowerHide": {
     "message": "收起问题"
+  },
+  "popupNewItemBtnTitle": {
+    "message": "新建登录项"
+  },
+  "popupNewItemTitle": {
+    "message": "新建登录项"
+  },
+  "popupNewItemName": {
+    "message": "名称"
+  },
+  "popupNewItemUsername": {
+    "message": "用户名"
+  },
+  "popupNewItemPassword": {
+    "message": "密码"
+  },
+  "popupNewItemSiteLabel": {
+    "message": "网站（来自当前标签页）"
+  },
+  "popupNewItemGenerateTitle": {
+    "message": "生成并填入密码"
+  },
+  "popupNewItemSave": {
+    "message": "保存条目"
+  },
+  "popupNewItemCancel": {
+    "message": "取消"
   }
 }

@@ -48,6 +48,17 @@ export const POPUP_I18N: PopupI18nEntry[] = [
     { id: 'detailEmpty', key: 'popupDetailEmpty' },
     { id: 'inlineMenuOnFocusLabel', key: 'popupInlineMenuOnFocus' },
     { id: 'inlineMenuNote', key: 'popupInlineMenuNote' },
+    { id: 'newItemBtn', key: 'popupNewItemBtnTitle', attr: 'title' },
+    { id: 'newItemBtn', key: 'popupNewItemBtnTitle', attr: 'aria-label' },
+    { id: 'titleNewItem', key: 'popupNewItemTitle' },
+    { id: 'labelNiName', key: 'popupNewItemName' },
+    { id: 'labelNiUsername', key: 'popupNewItemUsername' },
+    { id: 'labelNiPassword', key: 'popupNewItemPassword' },
+    { id: 'labelNiOrigin', key: 'popupNewItemSiteLabel' },
+    { id: 'niGenerate', key: 'popupNewItemGenerateTitle', attr: 'title' },
+    { id: 'niGenerate', key: 'popupGenerate' },
+    { id: 'niSubmit', key: 'popupNewItemSave' },
+    { id: 'niCancel', key: 'popupNewItemCancel' },
 ];
 
 /**

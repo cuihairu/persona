@@ -175,5 +175,32 @@
   },
   "popupWatchtowerHide": {
     "message": "Hide issues"
+  },
+  "popupNewItemBtnTitle": {
+    "message": "New login item"
+  },
+  "popupNewItemTitle": {
+    "message": "New login item"
+  },
+  "popupNewItemName": {
+    "message": "Name"
+  },
+  "popupNewItemUsername": {
+    "message": "Username"
+  },
+  "popupNewItemPassword": {
+    "message": "Password"
+  },
+  "popupNewItemSiteLabel": {
+    "message": "Site (from current tab)"
+  },
+  "popupNewItemGenerateTitle": {
+    "message": "Fill with a generated password"
+  },
+  "popupNewItemSave": {
+    "message": "Save item"
+  },
+  "popupNewItemCancel": {
+    "message": "Cancel"
   }
 }

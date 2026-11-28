@@ -1,12 +1,13 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
-import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp } from './nativeBridge.js';
+import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp } from './nativeBridge.js';
 import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload } from './popupDetail.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
 import { KIND_FILTERS, countByFacts, rowVisible, type KindFilter, type RowFacts } from './popupFilter.js';
 import { estimatePasswordStrength, pushRecent } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
+import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { getAutofillDefaultsForOrigin, setAutofillDefaultsForOrigin, type OriginAutofillDefaults } from './autofillDefaults.js';
 import { contextHintLine, suggestionMetaLine } from './autofillUx.js';
@@ -739,6 +740,8 @@ function showDetail(target: DetailTarget, opts?: { fill?: () => void; fillLabel?
         fillLabel: opts?.fillLabel
     });
     setConsoleMode(false);
+    // picking an item leaves the form — the two right-pane views are exclusive
+    setNewItemOpen(false);
 }
 
 async function pullAndRender(conn: CloudConn) {
@@ -846,6 +849,102 @@ async function initCloudVault() {
         setCloudConnected(undefined);
     }
 }
+
+// ============ New login item (topbar "+", 1Password-style) ============
+// Creates through the existing save_credential command — the same zero-new-
+// protocol path the content save bar uses (user gesture required, origin
+// scoped). Pure request shaping lives in newItemForm.ts; the native side
+// patches url/username onto the fresh item and refuses non-web origins.
+
+const newItemButton = document.getElementById('newItemBtn') as HTMLButtonElement | null;
+const newItemPaneEl = document.getElementById('newItemPane');
+const niNameInput = document.getElementById('niName') as HTMLInputElement | null;
+const niUsernameInput = document.getElementById('niUsername') as HTMLInputElement | null;
+const niPasswordInput = document.getElementById('niPassword') as HTMLInputElement | null;
+const niGenerateButton = document.getElementById('niGenerate') as HTMLButtonElement | null;
+const niOriginInput = document.getElementById('niOrigin') as HTMLInputElement | null;
+const niSubmitButton = document.getElementById('niSubmit') as HTMLButtonElement | null;
+const niCancelButton = document.getElementById('niCancel') as HTMLButtonElement | null;
+const niStatusEl = document.getElementById('niStatus');
+
+let newItemOrigin: string | null = null;
+
+function setNewItemStatus(text: string) {
+    if (niStatusEl) niStatusEl.textContent = text;
+}
+
+/** The form and the detail pane are mutually exclusive views of pane-right. */
+function setNewItemOpen(open: boolean) {
+    if (!newItemPaneEl) return;
+    newItemPaneEl.hidden = !open;
+    newItemButton?.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (detailPaneEl) detailPaneEl.hidden = open;
+    if (!open) {
+        if (niNameInput) niNameInput.value = '';
+        if (niUsernameInput) niUsernameInput.value = '';
+        if (niPasswordInput) niPasswordInput.value = '';
+        setNewItemStatus('');
+    }
+}
+
+/** Open the form and resolve the save target from the active tab. */
+async function openNewItemPane() {
+    setNewItemOpen(true);
+    if (niOriginInput) niOriginInput.value = '…';
+    niSubmitButton?.toggleAttribute('disabled', true);
+    const active = await getActiveTabOrigin().catch(() => null);
+    newItemOrigin = active ? extractOrigin(active.origin) : null;
+    if (niOriginInput) niOriginInput.value = newItemOrigin ?? '—';
+    niSubmitButton?.toggleAttribute('disabled', !newItemOrigin);
+    if (!newItemOrigin) {
+        setNewItemStatus('Open a normal http(s) page — the item is saved for that site.');
+    }
+}
+
+if (newItemButton) {
+    newItemButton.addEventListener('click', () => {
+        if (newItemPaneEl?.hidden) void openNewItemPane();
+        else setNewItemOpen(false);
+    });
+}
+niCancelButton?.addEventListener('click', () => setNewItemOpen(false));
+
+niGenerateButton?.addEventListener('click', async () => {
+    if (!niPasswordInput) return;
+    const response = await generatePassword({ length: 20 })
+        .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+    if (response?.ok && response.payload?.password) {
+        niPasswordInput.value = response.payload.password;
+        setNewItemStatus('');
+    } else {
+        setNewItemStatus(`Error: ${response?.error ?? 'generation failed'}`);
+    }
+});
+
+niSubmitButton?.addEventListener('click', async () => {
+    const shaped = buildNewItemRequest({
+        name: niNameInput?.value ?? '',
+        username: niUsernameInput?.value ?? '',
+        password: niPasswordInput?.value ?? '',
+    }, newItemOrigin);
+    if (!shaped.ok) {
+        setNewItemStatus(shaped.error);
+        return;
+    }
+    niSubmitButton?.toggleAttribute('disabled', true);
+    setNewItemStatus('Saving…');
+    const resp = await saveCredential(shaped.request)
+        .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+    niSubmitButton?.toggleAttribute('disabled', false);
+    if (resp?.ok && resp.payload?.item_id) {
+        setNewItemOpen(false);
+        setCloudStatus(`Saved "${resp.payload.name}" — pull to refresh`);
+        void initCloudVault();
+        void refreshAutofill();
+    } else {
+        setNewItemStatus(`Error: ${resp?.error ?? 'save failed'}`);
+    }
+});
 
 // ============ Account (bridge protocol v7, M5 batch 2) ============
 
