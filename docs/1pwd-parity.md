@@ -89,8 +89,8 @@
 | --- | ---------------------------- | ------------------------------- | ---- | -------------------------------------------------- |
 | 7.1 | 弱密码/复用/无 2FA/陈旧 四桶 | 四桶 health_scan 渲染           | 对齐 | popup-watchtower-demo.png；popupWatchtower.test.ts |
 | 7.2 | 泄露检查（HIBP k-匿名）      | bridge 路径恒 skipped（不联网） | 缺失 | EXT-1P-029                                         |
-| 7.3 | 桶点击下钻到条目列表         | 桶只渲染计数                    | 缺失 | EXT-1P-043                                         |
-| 7.4 | http 不安全站点桶            | 无此桶                          | 缺失 | 归 043 行内 native 补桶                            |
+| 7.3 | 桶点击下钻到条目列表         | 桶点击过滤到该桶（再点复原，aria-pressed；空桶显示零注记）；行点击开详情已有 | 对齐 | EXT-1P-043 `aaad6db`；popupWatchtower.test.ts；popup-watchtower-drilldown-demo.png |
+| 7.4 | http 不安全站点桶            | core InsecureUrl 规则（http:// 中、无 scheme 不冤枉，Medium）→ bridge 第 6 桶 insecure + 桶位渲染；旧 daemon 缺字段降级 | 已修 | EXT-1P-043 `aaad6db`；scan_health_flags_insecure_http_urls；popup-watchtower-insecure-demo.png |
 
 ## 八、设置与锁定
 

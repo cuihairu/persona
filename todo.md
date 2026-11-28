@@ -297,7 +297,7 @@
 - [x] EXT-1P-042 生成器动作核对收口：copy 成功→Copied 反馈 600ms 后关弹窗、fill 成功→同样关闭（1P copy&close/fill&close 同位，失败保持打开）；genFill 无目标禁用态=persona_gen_fill_probe 三段链（content pickGeneratedFillTarget→background 活动页中继→popup 禁用+提示 title，布尔过境无秘密值）→ `2cf45a2`；jest 347 绿；popup-genfill-disabled-demo.png / popup-genfill-enabled-demo.png + CDP 实点验证（disabled=true/title、Copied→closed=true）
 
 ### E. Watchtower 下钻
-- [ ] EXT-1P-043 桶下钻列表：popupWatchtower 现四桶 weak/reused/no_totp/stale（popupWatchtower.ts:37,46）→ 每桶点击→过滤到对应列表（复用 popupFilter 维度）+ breach 桶位随 029 增；health_scan 回包字段核对（unsecure http 站点桶 1P 有、persona 四桶无 → 缺则归 native 侧补桶，行内注明）
+- [x] EXT-1P-043 桶下钻列表：桶点击→过滤到该桶（1P 下钻语义，再点复原，aria-pressed）+ 空桶下钻显示零行注记；native 侧补桶：core 新规则 InsecureUrl（check_insecure_site，http:// 才中、无 scheme 不冤枉、Medium 级）经 service scan→bridge health_scan 第 6 桶 insecure（旧 daemon 缺字段降级空桶不炸渲染）+ CLI watchtower 标签 → `aaad6db`；core 33+6 测试/桥全套 bridge:: exit=0/jest 351 绿；popup-watchtower-drilldown-demo.png + insecure 变体（CDP 实点：下钻 1 行→复原 6 行）
 
 ### F. 设置与快捷键
 - [ ] EXT-1P-044 自动锁定设置面：settings.ts 无锁定项（grep 实证）；desktop autolock.rs 命令面已有 → 桥新命令 get/set_autolock（桌面配置读写，桥出即可）→ popup 设置区加超时下拉（1P 同档位：立即/1m/5m/15m/1h/从不）→ jest+桥测试
