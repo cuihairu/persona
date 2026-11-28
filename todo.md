@@ -294,7 +294,7 @@
 ### D. 生成器
 - [ ] EXT-1P-040 口令短语/字符双模式核对行：genMode.ts 已双模式（characters/passphrase，words 3-10 与 native 校验对齐）→ 核对 popup.html 生成器区模式切换 UI 是否随 Phase1 落位（gen-* 9 id 与双模式开关）→ 缺则补 UI；预期多为核对通过（快行）
 - [x] EXT-1P-041 生成器历史持久化：genHistoryStore.ts（chrome.storage.local 上限 20 条，非秘密面不进 vault，storage 故障降级会话级）+ 生成卡内 Clear history 钮（清空钮放历史所在卡而非 console 设置面——1P 同位）+ popupGenHistoryClear/Restore i18n 双目录 → `60232fa`；jest 31 套 347 绿；popup-genhistory-demo.png（真 dist/popup.js + seeded storage shim）+ 实点清除验证 key 移除
-- [ ] EXT-1P-042 生成器动作补齐核对行：genCopy/genFill 已有（popup.ts:319-320）→ 核对「复制并关闭」「填充到聚焦框」行为与 1P 一致（fill 无聚焦框时的禁用态）→ 快行
+- [x] EXT-1P-042 生成器动作核对收口：copy 成功→Copied 反馈 600ms 后关弹窗、fill 成功→同样关闭（1P copy&close/fill&close 同位，失败保持打开）；genFill 无目标禁用态=persona_gen_fill_probe 三段链（content pickGeneratedFillTarget→background 活动页中继→popup 禁用+提示 title，布尔过境无秘密值）→ `2cf45a2`；jest 347 绿；popup-genfill-disabled-demo.png / popup-genfill-enabled-demo.png + CDP 实点验证（disabled=true/title、Copied→closed=true）
 
 ### E. Watchtower 下钻
 - [ ] EXT-1P-043 桶下钻列表：popupWatchtower 现四桶 weak/reused/no_totp/stale（popupWatchtower.ts:37,46）→ 每桶点击→过滤到对应列表（复用 popupFilter 维度）+ breach 桶位随 029 增；health_scan 回包字段核对（unsecure http 站点桶 1P 有、persona 四桶无 → 缺则归 native 侧补桶，行内注明）

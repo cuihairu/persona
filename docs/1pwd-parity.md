@@ -80,7 +80,7 @@
 | 6.1 | Characters/Passphrase 双模式分段控件        | seg 分段 + 词数 3-10 与 native 校验对齐 | 对齐 | EXT-1P-017 `d089f4b`；genMode.test.ts                |
 | 6.2 | 强度条                                      | zxcvbn 分数条（genStrength）            | 对齐 | popup-strength-demo.png                              |
 | 6.3 | 生成历史（跨会话保留）                      | genHistoryStore 持久化 chrome.storage.local（上限 20 条，storage 故障降级会话级）+ 生成卡内 Clear history 钮 | 已修 | EXT-1P-041 `60232fa`；genHistoryStore.test.ts；popup-genhistory-demo.png |
-| 6.4 | 复制并关闭/填充到聚焦框                     | genCopy（不自动清）/genFill 已有        | 对齐 | EXT-1P-042 核对行待跑（禁用态细节）                  |
+| 6.4 | 复制并关闭/填充到聚焦框                     | copy/fill 成功后 600ms 反馈即关窗（1P copy&close 同位，失败不关）；genFill 无密码目标时禁用+提示 title（probe 三段链，布尔过境） | 对齐 | EXT-1P-042 `2cf45a2`；popup-genfill-{disabled,enabled}-demo.png |
 | 6.5 | 生成器独立页/侧栏位（1P 左栏 Generator 项） | popup 内嵌生成卡                        | 偏差 | 随 036 侧栏档位评估                                  |
 
 ## 七、Watchtower
