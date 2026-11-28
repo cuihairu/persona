@@ -440,10 +440,13 @@ chrome.action.onClicked.addListener(async () => {
     await handleBridgePing();
 });
 
-// MV3 commands API: global keyboard shortcut to open mini search
+// MV3 commands API: global keyboard shortcuts
 chrome.commands.onCommand.addListener((command) => {
     if (command === 'open_search') {
         void openSearchOnActiveTab();
+    }
+    if (command === 'fill_suggested') {
+        void fillSuggestedOnActiveTab();
     }
 });
 
@@ -453,6 +456,19 @@ async function openSearchOnActiveTab() {
     if (!tab?.id) return;
     // Send message to content script to open search overlay
     chrome.tabs.sendMessage(tab.id, { type: 'persona_open_search' }).catch(() => {
+        // Content script not loaded (e.g., chrome:// page) — silently ignore
+    });
+}
+
+// fill_suggested (1Password Ctrl+Shift+L habit): the keystroke is the
+// user gesture. The content side owns the pick (it knows the live
+// suggestion state) and routes through the same policy-checked
+// requestFill path as the inline menu.
+async function fillSuggestedOnActiveTab() {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs?.[0];
+    if (!tab?.id) return;
+    chrome.tabs.sendMessage(tab.id, { type: 'persona_fill_suggested' }).catch(() => {
         // Content script not loaded (e.g., chrome:// page) — silently ignore
     });
 }

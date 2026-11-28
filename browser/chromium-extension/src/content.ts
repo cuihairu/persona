@@ -28,9 +28,10 @@ import { state } from './content/state.js';
 import { refreshOriginDefaults, fetchSuggestions, getDomainAssessmentCached } from './content/suggestions.js';
 import { maybeAutoFillLogin, handleKeydown, handleInputFocus } from './content/fill.js';
 import { fillGeneratedPassword, pickGeneratedFillTarget, trackPasswordFocus } from './content/genFill.js';
+import { pickBestForShortcut } from './autofillUx.js';
 import { handleFillCommand } from './content/fillRequests.js';
 import { requestFill, requestTotp } from './content/fillRequests.js';
-import { showSearchOverlay, showSuggestionsOverlay } from './content/overlay.js';
+import { showNotification, showSearchOverlay, showSuggestionsOverlay } from './content/overlay.js';
 import { handlePasskeyPageMessage } from './content/passkeyBridge.js';
 import { handleSaveCaptureSubmit, handleSaveCaptureClick, restorePendingSaveBar } from './content/saveBar.js';
 
@@ -103,6 +104,26 @@ function init() {
         if (message?.type === 'persona_open_search') {
             void showSearchOverlay();
             sendResponse({ ok: true });
+        }
+
+        // Fill the best login for this page (fill_suggested global
+        // shortcut): refresh suggestions once when cold (a vault unlocked
+        // after page load must not need a reload), then the strongest
+        // password candidate through the same requestFill path as the
+        // inline menu — failure notifications included.
+        if (message?.type === 'persona_fill_suggested') {
+            void (async () => {
+                if (state.currentSuggestions.length === 0) await fetchSuggestions();
+                const best = pickBestForShortcut(state.currentSuggestions);
+                if (!best) {
+                    showNotification('No saved login matches this page', 'error');
+                    sendResponse({ ok: false });
+                    return;
+                }
+                await requestFill(best.item_id);
+                sendResponse({ ok: true });
+            })();
+            return true;
         }
 
         return false;

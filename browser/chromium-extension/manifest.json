@@ -36,6 +36,13 @@
         "mac": "Command+Shift+Y"
       },
       "description": "Open Persona mini search"
+    },
+    "fill_suggested": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L",
+        "mac": "Command+Shift+L"
+      },
+      "description": "Fill the suggested login for this page"
     }
   },
   "content_scripts": [

@@ -7,6 +7,7 @@ import {
     contextHintLine,
     freshTotpWaitMs,
     hostFromUrl,
+    pickBestForShortcut,
     pickSuggestion,
     shouldWaitForFreshTotp,
     suggestionMetaLine,
@@ -191,5 +192,34 @@ describe('contextHintLine (stage 4 context field)', () => {
         expect(contextHintLine({ identity: 'OpenSource', score: NaN, reason: '' })).toBe(
             'Context suggests OpenSource (score ?)'
         );
+    });
+});
+
+describe('pickBestForShortcut', () => {
+    it('returns null when nothing password-typed matches', () => {
+        expect(pickBestForShortcut([cand('otp', 99)])).toBeNull();
+        expect(pickBestForShortcut([])).toBeNull();
+    });
+
+    it('picks the strongest password candidate across types', () => {
+        const best = pickBestForShortcut([
+            cand('card', 100, 'bank_card'),
+            cand('weak', 40, 'password'),
+            cand('good', 95, 'password')
+        ]);
+        expect(best?.item_id).toBe('good');
+    });
+
+    it('treats missing strengths as weak (old hosts lose ties)', () => {
+        const best = pickBestForShortcut([
+            cand('old', undefined as unknown as number, 'password'),
+            cand('scored', 10, 'password')
+        ]);
+        expect(best?.item_id).toBe('scored');
+    });
+
+    it('defaults missing credential_type to password', () => {
+        const best = pickBestForShortcut([{ item_id: 'bare', match_strength: 88 }]);
+        expect(best?.item_id).toBe('bare');
     });
 });

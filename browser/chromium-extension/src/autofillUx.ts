@@ -75,6 +75,17 @@ export function pickSuggestion<T extends AutofillCandidate>(
     return { picked: null, ambiguous: true };
 }
 
+/** fill_suggested shortcut pick: the strongest password-typed candidate
+ * for the current page, no disambiguation step (the keystroke wants a
+ * fill, not a menu). Undefined strengths count as strong — the same
+ * convention as the weak-match dimming. Rows without a password face
+ * (pure TOTP/card) are not shortcut-fillable; callers notify instead. */
+export function pickBestForShortcut<T extends AutofillCandidate>(items: T[]): T | null {
+    const candidates = items.filter((s) => (s.credential_type ?? 'password') === 'password');
+    if (candidates.length === 0) return null;
+    return [...candidates].sort((a, b) => (b.match_strength ?? 0) - (a.match_strength ?? 0))[0];
+}
+
 /**
  * Per-row meta line for the popup. Optional fields come from the bridge
  * (protocol v7+): `identity` labels which identity owns the entry, so users

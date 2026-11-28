@@ -106,4 +106,12 @@ describe('manifest — keyboard shortcuts', () => {
     it('keeps the in-page search shortcut alongside it', () => {
         expect(manifest.commands?.open_search?.suggested_key?.default).toBe('Ctrl+Shift+Y');
     });
+
+    it('binds fill_suggested to the 1Password-style fill shortcut', () => {
+        const cmd = manifest.commands?.fill_suggested;
+        expect(cmd).toBeDefined();
+        expect(cmd?.suggested_key?.default).toBe('Ctrl+Shift+L');
+        expect(cmd?.suggested_key?.mac).toBe('Command+Shift+L');
+        expect(cmd?.description).toBeTruthy();
+    });
 });
