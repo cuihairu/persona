@@ -4,7 +4,7 @@ import { hello, requestPairingCode, finalizePairing, getPairingState, generatePa
 import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
-import { KIND_FILTERS, countByFacts, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
+import { KIND_FILTERS, countByFacts, normalizeKind, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
 import { estimatePasswordStrength } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
@@ -519,7 +519,23 @@ const KIND_LABELS: Record<KindFilter, string> = {
     favorite: 'Favorites',
     password: 'Logins',
     totp: '2FA',
-    bank_card: 'Bank cards'
+    bank_card: 'Credit cards',
+    secure_note: 'Secure notes',
+    identity: 'Identities',
+    ssh_key: 'SSH keys',
+    api_key: 'API keys',
+    other: 'Other'
+};
+
+const KIND_GLYPHS: Record<string, string> = {
+    password: 'L',
+    totp: 'T',
+    bank_card: 'C',
+    secure_note: 'N',
+    identity: 'I',
+    ssh_key: 'S',
+    api_key: 'A',
+    other: '•'
 };
 
 function refreshKindBar(rows: RowFacts[]): void {
@@ -620,8 +636,7 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
 
         const glyph = document.createElement('div');
         glyph.className = 'glyph';
-        const kind = (item.meta?.credential_type ?? '').toLowerCase();
-        glyph.textContent = kind.includes('totp') || kind.includes('otp') ? 'T' : kind.includes('card') ? 'C' : 'L';
+        glyph.textContent = KIND_GLYPHS[normalizeKind(item.meta?.credential_type ?? item.kind)] ?? 'L';
 
         const meta = document.createElement('div');
         meta.className = 'meta';
@@ -803,14 +818,15 @@ async function openVaultDetail(item: CloudListItem) {
         }
     }
 
-    if (kind.includes('card')) {
+    const bucket = normalizeKind(kind);
+    if (bucket === 'bank_card') {
         const fill = active ? () => void fillFromDetail(item.item_id, 'card') : undefined;
         showDetail(target, { fill, fillLabel: fill ? 'Fill card on page' : undefined });
         return;
     }
 
     const fill = active
-        ? () => void fillFromDetail(item.item_id, kind.includes('totp') ? 'totp' : 'password')
+        ? () => void fillFromDetail(item.item_id, bucket === 'totp' ? 'totp' : 'password')
         : undefined;
     showDetail(target, { fill, fillLabel: fill ? 'Fill on page' : undefined });
 }

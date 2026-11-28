@@ -1,24 +1,61 @@
 // Vault list category filter: pure logic, no DOM. The kind string stored on
-// each row (`data-kind`) mirrors SnapshotMeta.credential_type with the row
-// builder's fallback (item.kind). Unknown kinds land in the login bucket,
-// matching the row glyph's default. The favorites filter reads a separate
-// `favorite` fact (SnapshotMeta.is_favorite) — suggestions carry no such
-// field, so favorite display is vault-list only.
+// each row (`data-kind`) mirrors SnapshotMeta.credential_type — the sync
+// wire carries the PascalCase enum names (TwoFactor, BankCard, SshKey, …) —
+// with the row builder's fallback (item.kind). Unknown kinds land in the
+// `other` bucket, NOT Logins: counting every unrecognized kind as a login
+// both inflates that bucket and hides the rows from an honest one (the
+// TwoFactor→Logins bug that motivated the exact-name mapping). The
+// favorites filter reads a separate `favorite` fact
+// (SnapshotMeta.is_favorite) — suggestions carry no such field, so favorite
+// display is vault-list only.
 
-export type KindFilter = 'all' | 'favorite' | 'password' | 'totp' | 'bank_card';
+export type KindFilter =
+    | 'all'
+    | 'favorite'
+    | 'password'
+    | 'totp'
+    | 'bank_card'
+    | 'secure_note'
+    | 'identity'
+    | 'ssh_key'
+    | 'api_key'
+    | 'other';
 
-export const KIND_FILTERS: readonly KindFilter[] = ['all', 'favorite', 'password', 'totp', 'bank_card'];
+/** Sidebar buckets in display order (1P category rail minus the faces
+ * persona doesn't serve yet: Trash, Documents, Passkeys — see parity 3.x). */
+export const KIND_FILTERS: readonly KindFilter[] = [
+    'all',
+    'favorite',
+    'password',
+    'totp',
+    'bank_card',
+    'secure_note',
+    'identity',
+    'ssh_key',
+    'api_key',
+    'other'
+];
+
+export type KindBucket = Exclude<KindFilter, 'all' | 'favorite'>;
 
 export interface RowFacts {
     kind?: string | null;
     favorite?: boolean;
 }
 
-export function normalizeKind(raw: string | null | undefined): 'password' | 'totp' | 'bank_card' {
-    const kind = (raw ?? '').toLowerCase();
+/** Sidebar bucket for a credential_type string. Tolerates the sync wire's
+ * PascalCase enum names and the older lowercase forms alike; separators are
+ * stripped so "bank_card"/"BankCard" match the same bucket. */
+export function normalizeKind(raw: string | null | undefined): KindBucket {
+    const kind = (raw ?? '').toLowerCase().replace(/[_\s-]/g, '');
+    if (kind === 'twofactor' || kind.includes('totp') || kind.includes('otp')) return 'totp';
     if (kind.includes('card')) return 'bank_card';
-    if (kind.includes('totp') || kind.includes('otp')) return 'totp';
-    return 'password';
+    if (kind === 'securenote' || kind.includes('note')) return 'secure_note';
+    if (kind === 'identity') return 'identity';
+    if (kind === 'sshkey' || kind === 'ssh') return 'ssh_key';
+    if (kind === 'apikey' || kind.includes('token')) return 'api_key';
+    if (kind === 'password' || kind === 'login') return 'password';
+    return 'other';
 }
 
 export function matchesFilter(facts: RowFacts, filter: KindFilter): boolean {
@@ -28,7 +65,18 @@ export function matchesFilter(facts: RowFacts, filter: KindFilter): boolean {
 }
 
 export function countByFacts(rows: RowFacts[]): Record<KindFilter, number> {
-    const counts: Record<KindFilter, number> = { all: rows.length, favorite: 0, password: 0, totp: 0, bank_card: 0 };
+    const counts: Record<KindFilter, number> = {
+        all: rows.length,
+        favorite: 0,
+        password: 0,
+        totp: 0,
+        bank_card: 0,
+        secure_note: 0,
+        identity: 0,
+        ssh_key: 0,
+        api_key: 0,
+        other: 0
+    };
     for (const facts of rows) {
         if (facts.favorite === true) counts.favorite += 1;
         counts[normalizeKind(facts.kind)] += 1;

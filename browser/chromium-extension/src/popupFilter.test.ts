@@ -15,17 +15,31 @@ describe('normalizeKind', () => {
         expect(normalizeKind('bank_card')).toBe('bank_card');
     });
 
+    it('maps the sync wire\'s PascalCase enum names (SnapshotMeta.credential_type)', () => {
+        expect(normalizeKind('TwoFactor')).toBe('totp');
+        expect(normalizeKind('BankCard')).toBe('bank_card');
+        expect(normalizeKind('SecureNote')).toBe('secure_note');
+        expect(normalizeKind('Identity')).toBe('identity');
+        expect(normalizeKind('SshKey')).toBe('ssh_key');
+        expect(normalizeKind('ApiKey')).toBe('api_key');
+        expect(normalizeKind('Password')).toBe('password');
+    });
+
     it('is case-insensitive and tolerant of variants', () => {
         expect(normalizeKind('BANK_CARD')).toBe('bank_card');
         expect(normalizeKind('HotpToken')).toBe('totp');
         expect(normalizeKind('CreditCard')).toBe('bank_card');
+        expect(normalizeKind('ssh')).toBe('ssh_key');
+        expect(normalizeKind('api_token')).toBe('api_key');
     });
 
-    it('falls back to the login bucket for unknown or empty kinds', () => {
-        expect(normalizeKind('credential')).toBe('password');
-        expect(normalizeKind('')).toBe('password');
-        expect(normalizeKind(null)).toBe('password');
-        expect(normalizeKind(undefined)).toBe('password');
+    it('lands unknown or empty kinds in the other bucket, not Logins', () => {
+        expect(normalizeKind('credential')).toBe('other');
+        expect(normalizeKind('Certificate')).toBe('other');
+        expect(normalizeKind('CryptoWallet')).toBe('other');
+        expect(normalizeKind('')).toBe('other');
+        expect(normalizeKind(null)).toBe('other');
+        expect(normalizeKind(undefined)).toBe('other');
     });
 });
 
@@ -43,9 +57,10 @@ describe('matchesFilter', () => {
     });
 
     it('selects one kind bucket per concrete filter', () => {
-        expect(rows.filter((r) => matchesFilter(r, 'password'))).toEqual([{ kind: 'password' }, { kind: 'weird' }]);
+        expect(rows.filter((r) => matchesFilter(r, 'password'))).toEqual([{ kind: 'password' }]);
         expect(rows.filter((r) => matchesFilter(r, 'totp'))).toEqual([{ kind: 'totp' }, { kind: 'totp', favorite: true }]);
         expect(rows.filter((r) => matchesFilter(r, 'bank_card'))).toEqual([{ kind: 'bank_card' }]);
+        expect(rows.filter((r) => matchesFilter(r, 'other'))).toEqual([{ kind: 'weird' }]);
     });
 
     it('selects only favorites regardless of kind', () => {
@@ -63,13 +78,40 @@ describe('countByFacts', () => {
         expect(countByFacts([
             { kind: 'password', favorite: true },
             { kind: 'totp' },
-            { kind: 'totp', favorite: true },
-            { kind: 'bank_card' }
-        ])).toEqual({ all: 4, favorite: 2, password: 1, totp: 2, bank_card: 1 });
+            { kind: 'TwoFactor', favorite: true },
+            { kind: 'BankCard' },
+            { kind: 'SecureNote' },
+            { kind: 'Identity' },
+            { kind: 'SshKey' },
+            { kind: 'ApiKey' },
+            { kind: 'GameAccount' }
+        ])).toEqual({
+            all: 9,
+            favorite: 2,
+            password: 1,
+            totp: 2,
+            bank_card: 1,
+            secure_note: 1,
+            identity: 1,
+            ssh_key: 1,
+            api_key: 1,
+            other: 1
+        });
     });
 
     it('returns zeros for an empty list', () => {
-        expect(countByFacts([])).toEqual({ all: 0, favorite: 0, password: 0, totp: 0, bank_card: 0 });
+        expect(countByFacts([])).toEqual({
+            all: 0,
+            favorite: 0,
+            password: 0,
+            totp: 0,
+            bank_card: 0,
+            secure_note: 0,
+            identity: 0,
+            ssh_key: 0,
+            api_key: 0,
+            other: 0
+        });
     });
 });
 
@@ -96,8 +138,19 @@ describe('rowVisible', () => {
 });
 
 describe('KIND_FILTERS', () => {
-    it('lists the five shipped filters in display order', () => {
-        expect(KIND_FILTERS).toEqual(['all', 'favorite', 'password', 'totp', 'bank_card']);
+    it('lists the category rail in 1P-shape display order', () => {
+        expect(KIND_FILTERS).toEqual([
+            'all',
+            'favorite',
+            'password',
+            'totp',
+            'bank_card',
+            'secure_note',
+            'identity',
+            'ssh_key',
+            'api_key',
+            'other'
+        ]);
     });
 });
 
