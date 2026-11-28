@@ -11,6 +11,7 @@ const EN_STRINGS: Record<string, string> = {
     popupWatchtowerReused: 'Reused',
     popupWatchtowerNoTotp: 'No 2FA',
     popupWatchtowerStale: 'Stale',
+    popupWatchtowerInsecure: 'Unsecure sites',
     popupWatchtowerUnavailable: 'Scan unavailable',
     popupWatchtowerAllClear: 'No issues found.',
     popupWatchtowerShow: 'Show issues',
@@ -36,14 +37,15 @@ const REPORT: WatchtowerReport = {
         issue({ name: 'Repo forum', severity: 'high', detail: 'shared by 2', group_size: 2 })
     ],
     no_totp: [issue({ name: 'Repo admin', severity: 'low', detail: 'github.com offers 2FA', site: 'github.com' })],
-    stale: []
+    stale: [],
+    insecure: [issue({ name: 'Intranet login', severity: 'medium', detail: 'intranet.example.net rides HTTP', site: 'intranet.example.net' })]
 };
 
 describe('watchtowerRows', () => {
     it('merges buckets with severity ordering and name tiebreak', () => {
         const rows = watchtowerRows(REPORT);
-        expect(rows).toHaveLength(4);
-        expect(rows.every((r) => r.issue.severity === 'high' || r.issue.severity === 'low')).toBe(true);
+        expect(rows).toHaveLength(5);
+        expect(rows.every((r) => ['high', 'medium', 'low'].includes(r.issue.severity))).toBe(true);
         // high before low; equal severity sorts by name
         const severities = rows.map((r) => r.issue.severity);
         expect(severities.indexOf('high')).toBeLessThan(severities.lastIndexOf('low'));
@@ -83,7 +85,13 @@ describe('renderWatchtower', () => {
     it('renders one count chip per bucket with the bucket counts', () => {
         const el = render(REPORT);
         const chips = Array.from(el.querySelectorAll('.wt-chips .chip'));
-        expect(chips.map((c) => c.textContent)).toEqual(['Weak 1', 'Reused 2', 'No 2FA 1', 'Stale 0']);
+        expect(chips.map((c) => c.textContent)).toEqual([
+            'Weak 1',
+            'Reused 2',
+            'No 2FA 1',
+            'Stale 0',
+            'Unsecure sites 1'
+        ]);
         expect(chips[3].classList.contains('dim')).toBe(true);
     });
 
@@ -92,7 +100,7 @@ describe('renderWatchtower', () => {
         const list = el.querySelector('.itemlist') as HTMLElement;
         expect(list.hidden).toBe(true);
         const toggle = el.querySelector('.wt-toggle') as HTMLButtonElement;
-        expect(toggle.textContent).toContain('Show issues (4)');
+        expect(toggle.textContent).toContain('Show issues (5)');
         toggle.click();
         expect(list.hidden).toBe(false);
         expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -104,7 +112,7 @@ describe('renderWatchtower', () => {
         const toggle = el.querySelector('.wt-toggle') as HTMLButtonElement;
         toggle.click();
         const rows = Array.from(el.querySelectorAll('.item'));
-        expect(rows).toHaveLength(4);
+        expect(rows).toHaveLength(5);
         const first = rows[0];
         expect(first.querySelector('.glyph')?.textContent).toBe('W');
         expect(first.querySelector('.meta .t')?.textContent).toBe('Blog admin');
@@ -122,6 +130,47 @@ describe('renderWatchtower', () => {
         expect(onOpen).toHaveBeenCalledWith(REPORT.no_totp[0]);
     });
 
+    it('drills down to one bucket on chip click and restores on second click', () => {
+        const el = render(REPORT);
+        const chips = Array.from(el.querySelectorAll('.wt-chips .chip')) as HTMLButtonElement[];
+        const list = el.querySelector('.itemlist') as HTMLElement;
+        const toggle = el.querySelector('.wt-toggle') as HTMLButtonElement;
+
+        // filter to the reused bucket
+        chips[1].click();
+        expect(list.hidden).toBe(false);
+        let rows = Array.from(el.querySelectorAll('.item'));
+        expect(rows).toHaveLength(2);
+        expect(rows.every((r) => r.getAttribute('data-bucket') === 'reused')).toBe(true);
+        expect(toggle.textContent).toContain('Show issues (2)');
+        expect(chips[1].getAttribute('aria-pressed')).toBe('true');
+
+        // second click clears the filter: every row returns
+        chips[1].click();
+        rows = Array.from(el.querySelectorAll('.item'));
+        expect(rows).toHaveLength(5);
+        expect(chips[1].getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('shows a zero note for a filtered empty bucket', () => {
+        const el = render(REPORT);
+        const chips = Array.from(el.querySelectorAll('.wt-chips .chip')) as HTMLButtonElement[];
+        const list = el.querySelector('.itemlist') as HTMLElement;
+        chips[3].click(); // Stale 0 (dim chip)
+        expect(list.hidden).toBe(false);
+        expect(list.querySelector('.empty')?.textContent).toBe('Stale: 0');
+        expect(((el.querySelector('.wt-toggle') as HTMLButtonElement).hidden)).toBe(true);
+    });
+
+    it('renders the insecure bucket with the ! glyph and site key', () => {
+        const el = render(REPORT);
+        (el.querySelector('.wt-toggle') as HTMLButtonElement).click();
+        const row = el.querySelector('[data-bucket="insecure"]') as HTMLElement;
+        expect(row.querySelector('.glyph')?.textContent).toBe('!');
+        expect(row.querySelector('.meta .s')?.textContent).toContain('Unsecure sites · intranet.example.net rides HTTP');
+        expect(row.querySelector('.tail')?.textContent).toBe('medium');
+    });
+
     it('renders the all-clear line when every bucket is empty', () => {
         const clean: WatchtowerReport = {
             scanned_at: '2026-11-28T00:00:00+00:00',
@@ -129,7 +178,8 @@ describe('renderWatchtower', () => {
             weak: [],
             reused: [],
             no_totp: [],
-            stale: []
+            stale: [],
+            insecure: []
         };
         const el = render(clean);
         expect(el.querySelector('.empty')?.textContent).toBe('No issues found.');

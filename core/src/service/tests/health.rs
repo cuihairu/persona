@@ -311,6 +311,49 @@ async fn scan_health_breach_rule_reports_and_tolerates_checker_failure() {
         .all(|i| !matches!(i.kind, HealthIssueKind::BreachedPassword { .. })));
 }
 
+/// The insecure-transport rule: logins whose stored URL rides plain HTTP
+/// report InsecureUrl; https and scheme-less entries stay unflagged.
+#[tokio::test]
+async fn scan_health_flags_insecure_http_urls() {
+    let (_db, service) = unlocked_service().await;
+    let identity = service
+        .create_identity("Watchtower Insecure".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+
+    let mut plain = seed_credential(&service, identity.id, "Plain", CredentialType::Password).await;
+    plain.url = Some("http://insecure.example.net/login".to_string());
+    service.update_credential(&plain).await.unwrap();
+    let mut secure =
+        seed_credential(&service, identity.id, "Secure", CredentialType::Password).await;
+    secure.url = Some("https://secure.example.net".to_string());
+    service.update_credential(&secure).await.unwrap();
+    let mut bare = seed_credential(&service, identity.id, "Bare", CredentialType::Password).await;
+    bare.url = Some("no-scheme.example.net".to_string());
+    service.update_credential(&bare).await.unwrap();
+
+    let report = service
+        .scan_health(HealthScanConfig::default())
+        .await
+        .unwrap();
+    let insecure: Vec<&HealthIssue> = report
+        .issues
+        .iter()
+        .filter(|i| matches!(i.kind, HealthIssueKind::InsecureUrl { .. }))
+        .collect();
+    assert_eq!(
+        insecure.len(),
+        1,
+        "only the http URL is flagged: {insecure:?}"
+    );
+    assert_eq!(insecure[0].credential_name, "Plain");
+    assert_eq!(insecure[0].severity, crate::HealthSeverity::Medium);
+    match &insecure[0].kind {
+        HealthIssueKind::InsecureUrl { site } => assert_eq!(site, "insecure.example.net"),
+        other => panic!("wrong kind: {other:?}"),
+    }
+}
+
 /// The stale rule: credentials whose updated_at is earlier than stale_after_days report
 /// StaleUnchanged, with the day count rounded down to whole days.
 #[tokio::test]

@@ -110,6 +110,7 @@ fn kind_label(kind: &persona_core::HealthIssueKind) -> &'static str {
         ExpiringSoon { .. } => "expiring soon",
         StaleUnchanged { .. } => "stale",
         TwoFactorAvailable { .. } => "2FA available",
+        InsecureUrl { .. } => "insecure http site",
     }
 }
 

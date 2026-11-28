@@ -179,6 +179,22 @@ impl PersonaService {
             }
         }
 
+        // Insecure-transport rule (1Password Watchtower "unsecure
+        // website"): stored URLs riding plain HTTP.
+        for (credential_id, name, credential_type, url) in &login_urls {
+            if let Some(site) = crate::health::check_insecure_site(url) {
+                let kind = HealthIssueKind::InsecureUrl { site };
+                issues.push(HealthIssue {
+                    credential_id: *credential_id,
+                    credential_name: name.clone(),
+                    credential_type: credential_type.clone(),
+                    severity: kind.severity(),
+                    detail: kind.detail(),
+                    kind,
+                });
+            }
+        }
+
         // Reuse rule: one issue per credential in any shared group.
         for group in crate::health::find_reused_groups(&secrets_by_password) {
             let group_size = group.len();

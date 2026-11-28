@@ -20,6 +20,7 @@ pub(super) async fn run_health_scan(
     let mut reused = Vec::new();
     let mut no_totp = Vec::new();
     let mut stale = Vec::new();
+    let mut insecure = Vec::new();
     for issue in &report.issues {
         let entry = HealthScanIssue {
             item_id: issue.credential_id.to_string(),
@@ -42,9 +43,8 @@ pub(super) async fn run_health_scan(
                 _ => None,
             },
             site: match &issue.kind {
-                persona_core::health::HealthIssueKind::TwoFactorAvailable { site } => {
-                    Some(site.clone())
-                }
+                persona_core::health::HealthIssueKind::TwoFactorAvailable { site }
+                | persona_core::health::HealthIssueKind::InsecureUrl { site } => Some(site.clone()),
                 _ => None,
             },
             days: match issue.kind {
@@ -57,9 +57,10 @@ pub(super) async fn run_health_scan(
             persona_core::health::HealthIssueKind::ReusedPassword { .. } => reused.push(entry),
             persona_core::health::HealthIssueKind::TwoFactorAvailable { .. } => no_totp.push(entry),
             persona_core::health::HealthIssueKind::StaleUnchanged { .. } => stale.push(entry),
+            persona_core::health::HealthIssueKind::InsecureUrl { .. } => insecure.push(entry),
             // Expiries and breach hits stay visible in counts but have no
-            // dedicated bucket yet; the extension renders the four core
-            // Watchtower faces (weak/reused/no-2FA/stale).
+            // dedicated bucket yet; the extension renders the five core
+            // Watchtower faces (weak/reused/no-2FA/stale/insecure).
             _ => {}
         }
     }
@@ -71,6 +72,7 @@ pub(super) async fn run_health_scan(
         reused,
         no_totp,
         stale,
+        insecure,
         counts: report.counts.clone(),
         breach_status: "skipped".to_string(),
     };
@@ -80,6 +82,7 @@ pub(super) async fn run_health_scan(
         reused = payload.reused.len(),
         no_totp = payload.no_totp.len(),
         stale = payload.stale.len(),
+        insecure = payload.insecure.len(),
         "vault health scan served over the bridge"
     );
     Ok(ok(

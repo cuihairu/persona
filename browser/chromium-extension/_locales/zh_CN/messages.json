@@ -211,5 +211,8 @@
   },
   "popupGenFillNoTargetTitle": {
     "message": "此页面没有密码输入框"
+  },
+  "popupWatchtowerInsecure": {
+    "message": "不安全站点"
   }
 }

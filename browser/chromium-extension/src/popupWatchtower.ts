@@ -27,6 +27,8 @@ export interface WatchtowerReport {
     reused: WatchtowerIssue[];
     no_totp: WatchtowerIssue[];
     stale: WatchtowerIssue[];
+    /** stored site URLs riding plain HTTP ("unsecure website" rule) */
+    insecure: WatchtowerIssue[];
 }
 
 export interface WatchtowerActions {
@@ -34,7 +36,7 @@ export interface WatchtowerActions {
     onOpen(issue: WatchtowerIssue): void;
 }
 
-type Bucket = 'weak' | 'reused' | 'no_totp' | 'stale';
+type Bucket = 'weak' | 'reused' | 'no_totp' | 'stale' | 'insecure';
 
 interface BucketSpec {
     key: Bucket;
@@ -46,7 +48,8 @@ const BUCKETS: BucketSpec[] = [
     { key: 'weak', labelKey: 'popupWatchtowerWeak', glyph: 'W' },
     { key: 'reused', labelKey: 'popupWatchtowerReused', glyph: 'R' },
     { key: 'no_totp', labelKey: 'popupWatchtowerNoTotp', glyph: '2' },
-    { key: 'stale', labelKey: 'popupWatchtowerStale', glyph: 'S' }
+    { key: 'stale', labelKey: 'popupWatchtowerStale', glyph: 'S' },
+    { key: 'insecure', labelKey: 'popupWatchtowerInsecure', glyph: '!' }
 ];
 
 function msg(key: string): string {
@@ -61,7 +64,9 @@ function msg(key: string): string {
 export function watchtowerRows(report: WatchtowerReport): Array<{ issue: WatchtowerIssue; bucket: BucketSpec }> {
     const rows: Array<{ issue: WatchtowerIssue; bucket: BucketSpec }> = [];
     for (const bucket of BUCKETS) {
-        for (const issue of report[bucket.key]) {
+        // `?? []`: older bridge daemons predate newer buckets — a missing
+        // bucket degrades to empty, never a render crash
+        for (const issue of report[bucket.key] ?? []) {
             rows.push({ issue, bucket });
         }
     }
@@ -90,6 +95,11 @@ export function renderWatchtower(
         return;
     }
 
+    // Drill-down state (1P Watchtower semantics): a bucket chip filters the
+    // hit list to that bucket alone; clicking it again clears the filter.
+    // null = show every bucket's rows.
+    let activeBucket: Bucket | null = null;
+
     const chips = document.createElement('div');
     chips.className = 'wt-chips';
     let list: HTMLElement | null = null;
@@ -100,8 +110,63 @@ export function renderWatchtower(
         if (toggle) toggle.setAttribute('aria-expanded', String(expanded));
     };
 
+    const renderList = (): void => {
+        if (!list) return;
+        const rows = watchtowerRows(report);
+        const filtered = activeBucket ? rows.filter((r) => r.bucket.key === activeBucket) : rows;
+        list.textContent = '';
+        if (toggle) {
+            toggle.hidden = filtered.length === 0;
+            toggle.textContent = `${msg('popupWatchtowerShow')} (${filtered.length})`;
+        }
+        for (const { issue, bucket } of filtered) {
+            const row = document.createElement('button');
+            row.className = 'item';
+            row.type = 'button';
+            row.dataset.itemId = issue.item_id;
+            row.dataset.bucket = bucket.key;
+
+            const glyph = document.createElement('div');
+            glyph.className = 'glyph';
+            glyph.textContent = bucket.glyph;
+            row.appendChild(glyph);
+
+            const meta = document.createElement('div');
+            meta.className = 'meta';
+            const t = document.createElement('div');
+            t.className = 't';
+            t.textContent = issue.name;
+            meta.appendChild(t);
+            const s = document.createElement('div');
+            s.className = 's';
+            s.textContent = `${msg(bucket.labelKey)} · ${issue.detail}`;
+            meta.appendChild(s);
+            row.appendChild(meta);
+
+            const tail = document.createElement('div');
+            tail.className = 'tail';
+            tail.textContent = issue.severity;
+            row.appendChild(tail);
+
+            row.addEventListener('click', () => actions.onOpen(issue));
+            list.appendChild(row);
+        }
+
+        if (filtered.length === 0) {
+            // a filtered bucket with no hits (or an all-clear report)
+            const emptyNote = document.createElement('div');
+            emptyNote.className = 'empty';
+            emptyNote.textContent = activeBucket
+                ? `${msg(BUCKETS.find((b) => b.key === activeBucket)?.labelKey ?? '')}: 0`
+                : msg('popupWatchtowerAllClear');
+            list.appendChild(emptyNote);
+            list.hidden = false;
+            if (toggle) toggle.hidden = true;
+        }
+    };
+
     for (const bucket of BUCKETS) {
-        const count = report[bucket.key].length;
+        const count = (report[bucket.key] ?? []).length;
         const chip = document.createElement('button');
         chip.className = 'chip';
         chip.type = 'button';
@@ -109,11 +174,12 @@ export function renderWatchtower(
         chip.textContent = `${msg(bucket.labelKey)} ${count}`;
         chip.setAttribute('aria-label', `${msg(bucket.labelKey)}: ${count}`);
         chip.addEventListener('click', () => {
-            setExpanded(true);
-            if (list) {
-                const first = list.querySelector(`[data-bucket="${bucket.key}"]`);
-                first?.scrollIntoView({ block: 'nearest' });
+            activeBucket = activeBucket === bucket.key ? null : bucket.key;
+            for (const other of chips.querySelectorAll('button')) {
+                other.setAttribute('aria-pressed', String(other === chip && activeBucket !== null));
             }
+            setExpanded(true);
+            renderList();
         });
         chips.appendChild(chip);
     }
@@ -145,37 +211,6 @@ export function renderWatchtower(
     list = document.createElement('div');
     list.className = 'itemlist';
     list.hidden = true;
-    for (const { issue, bucket } of rows) {
-        const row = document.createElement('button');
-        row.className = 'item';
-        row.type = 'button';
-        row.dataset.itemId = issue.item_id;
-        row.dataset.bucket = bucket.key;
-
-        const glyph = document.createElement('div');
-        glyph.className = 'glyph';
-        glyph.textContent = bucket.glyph;
-        row.appendChild(glyph);
-
-        const meta = document.createElement('div');
-        meta.className = 'meta';
-        const t = document.createElement('div');
-        t.className = 't';
-        t.textContent = issue.name;
-        meta.appendChild(t);
-        const s = document.createElement('div');
-        s.className = 's';
-        s.textContent = `${msg(bucket.labelKey)} · ${issue.detail}`;
-        meta.appendChild(s);
-        row.appendChild(meta);
-
-        const tail = document.createElement('div');
-        tail.className = 'tail';
-        tail.textContent = issue.severity;
-        row.appendChild(tail);
-
-        row.addEventListener('click', () => actions.onOpen(issue));
-        list.appendChild(row);
-    }
     container.appendChild(list);
+    renderList();
 }

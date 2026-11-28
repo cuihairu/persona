@@ -54,6 +54,20 @@ async fn health_scan_protocol_cases() {
     .await
     .unwrap();
     assert!(resp.ok, "seed save (strong) must succeed: {:?}", resp.error);
+    // One login whose stored URL rides plain HTTP — lands in the insecure
+    // bucket (1Password Watchtower "unsecure website") and nowhere else.
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        save(
+            "Intranet login",
+            "http://intranet.example.net",
+            "unique-plains-zebra-runs-fast-77?",
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(resp.ok, "seed save (http) must succeed: {:?}", resp.error);
 
     // ---- health_scan: bucketed report ----
     let resp = handle_request(
@@ -66,7 +80,7 @@ async fn health_scan_protocol_cases() {
     assert!(resp.ok, "health_scan must succeed: {:?}", resp.error);
     assert_eq!(resp.kind, "health_scan_response");
     let payload = resp.payload.unwrap();
-    assert_eq!(payload["total_credentials"].as_u64(), Some(3));
+    assert_eq!(payload["total_credentials"].as_u64(), Some(4));
     assert_eq!(payload["breach_status"].as_str(), Some("skipped"));
 
     let names_in = |key: &str| -> Vec<String> {
@@ -103,6 +117,15 @@ async fn health_scan_protocol_cases() {
 
     // stale: fresh items only — nothing flagged.
     assert_eq!(names_in("stale").len(), 0);
+
+    // insecure: exactly the plain-HTTP login; https entries stay out and
+    // the entry carries the normalized site key.
+    let insecure = names_in("insecure");
+    assert_eq!(insecure.len(), 1, "insecure bucket: {insecure:?}");
+    assert_eq!(insecure[0], "Intranet login");
+    let entry = payload["insecure"].as_array().unwrap()[0].clone();
+    assert_eq!(entry["site"].as_str(), Some("intranet.example.net"));
+    assert_eq!(entry["severity"].as_str(), Some("medium"));
 
     // severity counts sum to the flagged entries.
     let counts = payload["counts"].as_object().unwrap();

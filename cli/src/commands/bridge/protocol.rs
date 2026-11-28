@@ -550,6 +550,8 @@ pub(super) struct HealthScanResponse {
     pub(super) no_totp: Vec<HealthScanIssue>,
     /// Untouched longer than the staleness window.
     pub(super) stale: Vec<HealthScanIssue>,
+    /// Stored site URL served over plain HTTP.
+    pub(super) insecure: Vec<HealthScanIssue>,
     /// Issue counts keyed by severity ("high"/"medium"/"low").
     pub(super) counts: std::collections::HashMap<String, usize>,
     /// `skipped`: the bridge runs offline rules only (no breach corpus

@@ -70,6 +70,9 @@ pub enum HealthIssueKind {
     /// The site offers TOTP but no TOTP-like credential covers it in
     /// this vault (1Password Watchtower "2FA available" rule)
     TwoFactorAvailable { site: String },
+    /// The stored site URL rides plain HTTP (1Password Watchtower
+    /// "unsecure website" rule)
+    InsecureUrl { site: String },
 }
 
 impl HealthIssueKind {
@@ -88,7 +91,9 @@ impl HealthIssueKind {
                     HealthSeverity::Medium
                 }
             }
-            HealthIssueKind::ExpiringSoon { .. } => HealthSeverity::Medium,
+            HealthIssueKind::ExpiringSoon { .. } | HealthIssueKind::InsecureUrl { .. } => {
+                HealthSeverity::Medium
+            }
             HealthIssueKind::StaleUnchanged { .. } | HealthIssueKind::TwoFactorAvailable { .. } => {
                 HealthSeverity::Low
             }
@@ -119,6 +124,10 @@ impl HealthIssueKind {
             HealthIssueKind::TwoFactorAvailable { site } => format!(
                 "{site} offers two-factor authentication, but no TOTP is stored for it \
                  in this vault. Add a TOTP credential to strengthen the login."
+            ),
+            HealthIssueKind::InsecureUrl { site } => format!(
+                "This site ({site}) is served over plain HTTP. Sign-in traffic \
+                 can be intercepted in transit."
             ),
         }
     }
@@ -422,6 +431,17 @@ pub fn check_two_factor_available(
     }
 }
 
+/// Watchtower "unsecure website" rule: the stored URL rides plain HTTP.
+/// Returns the normalized site key on a hit; `None` for https, scheme-less
+/// entries (transport unknown — not flagged) and non-HTTP schemes.
+pub fn check_insecure_site(url: &str) -> Option<String> {
+    let (scheme, _) = url.trim().split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") {
+        return None;
+    }
+    normalize_site_key(url)
+}
+
 /// `api.github.com` is a subdomain of `github.com`.
 fn site_is_subdomain(host: &str, base: &str) -> bool {
     host != base && host.ends_with(&format!(".{base}"))
@@ -712,6 +732,40 @@ mod tests {
         );
         assert_eq!(normalize_site_key("not a url"), None);
         assert_eq!(normalize_site_key("localhost"), None);
+    }
+
+    // ---- check_insecure_site ----
+    #[test]
+    fn insecure_site_flags_plain_http_only() {
+        assert_eq!(
+            check_insecure_site("http://example.com/login"),
+            Some("example.com".to_string())
+        );
+        assert_eq!(
+            check_insecure_site("HTTP://WWW.Example.com:8443/x"),
+            Some("example.com".to_string())
+        );
+        assert_eq!(check_insecure_site("https://example.com"), None);
+        assert_eq!(check_insecure_site("ftp://example.com"), None);
+        assert_eq!(check_insecure_site("example.com"), None);
+        assert_eq!(check_insecure_site(""), None);
+    }
+
+    #[test]
+    fn insecure_url_issue_is_medium_with_site_detail() {
+        let kind = HealthIssueKind::InsecureUrl {
+            site: "example.com".to_string(),
+        };
+        assert_eq!(kind.severity(), HealthSeverity::Medium);
+        let detail = kind.detail();
+        assert!(
+            detail.contains("example.com"),
+            "detail names the site: {detail}"
+        );
+        assert!(
+            detail.contains("HTTP"),
+            "detail names the transport: {detail}"
+        );
     }
 
     // ---- check_two_factor_available ----
