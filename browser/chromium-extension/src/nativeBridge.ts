@@ -198,6 +198,13 @@ export interface HealthScanResponsePayload {
     breach_status: string;
 }
 
+/** `autolock_response`: the configured idle auto-lock timeout in seconds
+ * (0 = never lock — the CLI's "never" preset; 1Password's "immediately"
+ * tier has no representable value on this daemon). */
+export interface AutolockResponsePayload {
+    inactivity_timeout_secs: number;
+}
+
 // ============ Cloud sync bootstrap (bridge protocol v6, M5 batch 1) ============
 
 export interface SyncConnectRequest {
@@ -959,4 +966,36 @@ export async function healthScan(
     host = defaultNativeHost()
 ): Promise<NativeBridgeResponse<HealthScanResponsePayload>> {
     return sendAuthedNativeMessage<HealthScanResponsePayload>('health_scan', {}, host);
+}
+
+// ============ Auto-lock settings (bridge protocol v9) ============
+
+/**
+ * Read the configured idle auto-lock timeout. Config metadata — no
+ * session required (the same class as hello/status).
+ */
+export async function getAutolock(
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<AutolockResponsePayload>> {
+    return sendNativeMessage<AutolockResponsePayload>({
+        type: 'get_autolock',
+        request_id: generateRequestId(),
+        payload: {}
+    }, host);
+}
+
+/**
+ * Persist the idle auto-lock timeout (seconds; 0 = never lock) to the
+ * CLI/desktop config and apply it to the running daemon. Requires an
+ * authenticated session — it changes the daemon's security posture.
+ */
+export async function setAutolock(
+    inactivityTimeoutSecs: number,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<AutolockResponsePayload>> {
+    return sendAuthedNativeMessage<AutolockResponsePayload>(
+        'set_autolock',
+        { inactivity_timeout_secs: inactivityTimeoutSecs },
+        host
+    );
 }

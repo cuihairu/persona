@@ -164,6 +164,27 @@ impl CliConfig {
         Ok(config)
     }
 
+    /// Persist this configuration to the given path (or the default config
+    /// path when none is given). Creates parent directories. A full-file
+    /// write, not a merge — callers must start from a loaded/default config
+    /// so unrelated sections are not dropped.
+    pub fn save(&self, config_override: Option<&Path>) -> Result<()> {
+        let path = match config_override {
+            Some(p) => p.to_path_buf(),
+            None => Self::get_config_path()?,
+        };
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("Failed to create config directory: {}", parent.display())
+            })?;
+        }
+        let content = toml::to_string_pretty(self).context("Failed to serialize config")?;
+        std::fs::write(&path, content)
+            .with_context(|| format!("Failed to write config file: {}", path.display()))?;
+        debug!("Configuration saved to: {}", path.display());
+        Ok(())
+    }
+
     /// Apply environment variable overrides
     pub(crate) fn apply_env_overrides(&mut self) {
         // Non-interactive mode

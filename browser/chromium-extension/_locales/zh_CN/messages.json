@@ -214,5 +214,29 @@
   },
   "popupWatchtowerInsecure": {
     "message": "不安全站点"
+  },
+  "popupAutolockLabel": {
+    "message": "无操作后锁定保险库"
+  },
+  "popupAutolock1Minute": {
+    "message": "1 分钟后"
+  },
+  "popupAutolock5Minutes": {
+    "message": "5 分钟后"
+  },
+  "popupAutolock15Minutes": {
+    "message": "15 分钟后"
+  },
+  "popupAutolock1Hour": {
+    "message": "1 小时后"
+  },
+  "popupAutolockNever": {
+    "message": "从不"
+  },
+  "popupAutolockUnavailable": {
+    "message": "桌面端不可用"
+  },
+  "popupAutolockSaved": {
+    "message": "已保存"
   }
 }

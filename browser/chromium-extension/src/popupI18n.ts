@@ -46,6 +46,7 @@ export const POPUP_I18N: PopupI18nEntry[] = [
     { id: 'genFill', key: 'popupGenFillTitle', attr: 'title' },
     { id: 'genFill', key: 'popupGenFill' },
     { id: 'genHistoryClear', key: 'popupGenHistoryClear' },
+    { id: 'autolockLabel', key: 'popupAutolockLabel' },
     { id: 'detailEmpty', key: 'popupDetailEmpty' },
     { id: 'inlineMenuOnFocusLabel', key: 'popupInlineMenuOnFocus' },
     { id: 'inlineMenuNote', key: 'popupInlineMenuNote' },

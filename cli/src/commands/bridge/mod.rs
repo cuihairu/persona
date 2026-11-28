@@ -31,6 +31,7 @@ use persona_core::{Database, PersonaError, PersonaService, Repository};
 
 mod account;
 mod approval;
+mod autolock;
 mod clipboard;
 mod health;
 mod pairing;
@@ -156,7 +157,7 @@ async fn handle_request(
             let payload = serde_json::json!({
                 "server_version": "0.1.0",
                 "protocol_version": 9,
-                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan"],
+                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock"],
                 "pairing_required": require_pairing && session.is_none(),
                 "paired": session.is_some(),
                 "session_id": session.as_ref().map(|s| s.session_id.clone()),
@@ -755,6 +756,16 @@ async fn handle_request(
             let _: HealthScanPayload =
                 serde_json::from_value(req.payload).context("invalid payload for health_scan")?;
             run_health_scan(db_path, req.request_id).await
+        }
+        // Auto-lock settings (config metadata): read needs no session (same
+        // class as hello/status); write is session-authenticated because it
+        // changes the daemon's security posture. Neither touches the vault.
+        "get_autolock" => autolock::run_get_autolock(req.request_id).await,
+        "set_autolock" => {
+            require_authenticated_session(state_dir, &req)?;
+            let parsed: SetAutolockPayload =
+                serde_json::from_value(req.payload).context("invalid payload for set_autolock")?;
+            autolock::run_set_autolock(req.request_id, parsed).await
         }
         "passkey_list" => {
             require_authenticated_session(state_dir, &req)?;

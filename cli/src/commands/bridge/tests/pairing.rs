@@ -187,6 +187,8 @@ async fn bridge_hello_bad_payload_and_pairing_disabled() {
         "find_for_save",
         "save_credential",
         "health_scan",
+        "get_autolock",
+        "set_autolock",
     ] {
         assert!(
             caps.iter().any(|c| c == capability),

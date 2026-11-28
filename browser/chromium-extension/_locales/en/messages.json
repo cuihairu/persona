@@ -214,5 +214,29 @@
   },
   "popupWatchtowerInsecure": {
     "message": "Unsecure sites"
+  },
+  "popupAutolockLabel": {
+    "message": "Lock vault after inactivity"
+  },
+  "popupAutolock1Minute": {
+    "message": "After 1 minute"
+  },
+  "popupAutolock5Minutes": {
+    "message": "After 5 minutes"
+  },
+  "popupAutolock15Minutes": {
+    "message": "After 15 minutes"
+  },
+  "popupAutolock1Hour": {
+    "message": "After 1 hour"
+  },
+  "popupAutolockNever": {
+    "message": "Never"
+  },
+  "popupAutolockUnavailable": {
+    "message": "Bridge unavailable"
+  },
+  "popupAutolockSaved": {
+    "message": "Saved"
   }
 }

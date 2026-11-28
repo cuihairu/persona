@@ -165,6 +165,21 @@
           </details>
 
           <details>
+            <summary>Auto-lock</summary>
+            <div class="sec">
+              <label for="autolockSelect" id="autolockLabel">Lock vault after inactivity</label>
+              <select id="autolockSelect">
+                <option value="60">After 1 minute</option>
+                <option value="300" selected>After 5 minutes</option>
+                <option value="900">After 15 minutes</option>
+                <option value="3600">After 1 hour</option>
+                <option value="0">Never</option>
+              </select>
+              <span class="tiny" id="autolockStatus"></span>
+            </div>
+          </details>
+
+          <details>
             <summary>Domain security</summary>
             <div class="sec">
               <span class="tiny" id="domainStatus">No domain data yet</span>

@@ -558,3 +558,19 @@ pub(super) struct HealthScanResponse {
     /// consultation — that is a network call the host does not make).
     pub(super) breach_status: String,
 }
+
+/// Body of `set_autolock`: seconds of inactivity before the daemon locks
+/// (the CLI/desktop `security.auto_lock_timeout` setting). **0 disables
+/// auto-lock entirely** — that is the CLI's "never" preset; 1Password's
+/// "immediately" tier has no representable value here.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct SetAutolockPayload {
+    pub(super) inactivity_timeout_secs: u64,
+}
+
+/// Reply for both `get_autolock` and `set_autolock`.
+#[derive(Debug, Serialize)]
+pub(super) struct AutolockResponse {
+    pub(super) inactivity_timeout_secs: u64,
+}

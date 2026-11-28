@@ -11,6 +11,8 @@ import {
     saveCredential,
     generatePassword,
     healthScan,
+    getAutolock,
+    setAutolock,
     type BridgeStatus,
     type SuggestionItem,
     type SuggestionsPayload,
@@ -267,6 +269,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message?.type === 'persona_health_scan') {
         handleHealthScan().then(sendResponse);
+        return true;
+    }
+
+    // ============ Auto-lock settings (bridge protocol v9) ============
+
+    // Read: config metadata, no session on the daemon side.
+    if (message?.type === 'persona_get_autolock') {
+        getAutolock().then(sendResponse);
+        return true;
+    }
+    // Write: session-authenticated on the daemon side; the payload is the
+    // seconds value only — no secret material rides this path.
+    if (message?.type === 'persona_set_autolock') {
+        setAutolock(Number(message.inactivityTimeoutSecs)).then(sendResponse);
         return true;
     }
 

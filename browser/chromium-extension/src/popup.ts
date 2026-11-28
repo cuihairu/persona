@@ -1,6 +1,6 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
-import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp } from './nativeBridge.js';
+import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock } from './nativeBridge.js';
 import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
@@ -9,6 +9,7 @@ import { estimatePasswordStrength } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
+import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
 import { getAutofillDefaultsForOrigin, setAutofillDefaultsForOrigin, type OriginAutofillDefaults } from './autofillDefaults.js';
 import { contextHintLine, suggestionMetaLine } from './autofillUx.js';
 import {
@@ -1557,6 +1558,62 @@ if (incognitoStatusEl) {
         incognitoStatusEl.textContent = chrome.i18n.getMessage(
             allowed ? 'popupIncognitoAllowed' : 'popupIncognitoNotAllowed'
         );
+    });
+}
+
+// Auto-lock timeout (daemon config via the native bridge): populate the
+// preset select with localized labels, reflect the configured value,
+// persist on change. Unavailable bridge → select disabled + status note;
+// a non-preset daemon value (custom config edit) keeps the select
+// untouched and shows the raw seconds instead of snapping to a tier.
+const autolockSelectEl = document.getElementById('autolockSelect') as HTMLSelectElement | null;
+const autolockStatusEl = document.getElementById('autolockStatus');
+if (autolockSelectEl) {
+    // Localized option labels; the shipped markup's en strings are the
+    // fallback (same policy as the static i18n table).
+    const fallbackLabels = new Map<string, string>(
+        Array.from(autolockSelectEl.options).map((o) => [o.value, o.textContent ?? ''])
+    );
+    autolockSelectEl.replaceChildren(
+        ...AUTOLOCK_PRESETS.map((preset) => {
+            const opt = document.createElement('option');
+            opt.value = String(preset.secs);
+            opt.textContent =
+                chrome.i18n.getMessage(preset.labelKey) || fallbackLabels.get(String(preset.secs)) || '';
+            return opt;
+        })
+    );
+    void getAutolock().then((response) => {
+        const secs = response.ok ? response.payload?.inactivity_timeout_secs : undefined;
+        if (typeof secs !== 'number') {
+            autolockSelectEl.toggleAttribute('disabled', true);
+            if (autolockStatusEl) {
+                autolockStatusEl.textContent =
+                    chrome.i18n.getMessage('popupAutolockUnavailable') || 'Bridge unavailable';
+            }
+            return;
+        }
+        if (presetForSecs(secs)) {
+            autolockSelectEl.value = String(secs);
+        } else if (autolockStatusEl) {
+            autolockStatusEl.textContent = `${secs}s`;
+        }
+    });
+    autolockSelectEl.addEventListener('change', async () => {
+        const secs = Number(autolockSelectEl.value);
+        autolockSelectEl.toggleAttribute('disabled', true);
+        try {
+            const response = await setAutolock(secs);
+            if (autolockStatusEl) {
+                autolockStatusEl.textContent = response.ok
+                    ? chrome.i18n.getMessage('popupAutolockSaved') || 'Saved'
+                    : response.error || 'Save failed';
+            }
+        } catch {
+            if (autolockStatusEl) autolockStatusEl.textContent = 'Save failed';
+        } finally {
+            autolockSelectEl.toggleAttribute('disabled', false);
+        }
     });
 }
 
