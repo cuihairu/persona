@@ -44,7 +44,7 @@
 | #   | 1Password 行为                             | persona 现状                                                            | 状态 | 证据                                                      |
 | --- | ------------------------------------------ | ----------------------------------------------------------------------- | ---- | --------------------------------------------------------- |
 | 3.1 | 分类过滤（All Items/Logins/Credit Cards…） | kindbar 五档（all/favorite/password/totp/bank_card）                    | 偏差 | EXT-1P-036（侧栏档位补齐）+ 028（identity/note/api kind） |
-| 3.2 | Favorites ★ 标记与过滤                     | Favorites 档过滤 UI 有；★ toggle 走假 flag（无写路径）                  | 缺失 | EXT-1P-025（协议 v9 is_favorite + set_favorite）          |
+| 3.2 | Favorites ★ 标记与过滤                     | Favorites 档过滤 + **set_favorite（协议 v9 写路径，explicit 目标值幂等 + gesture 门 + identity 门）**；vault 行 ★/☆ toggle + 详情头 ★ toggle 真数据通路 | 已修 | EXT-1P-025 `8f11198`；item_detail.rs set_favorite 用例；popup-favstar-demo.png |
 | 3.3 | Tags 标签与导航位                          | 无 tag 面                                                               | 缺失 | EXT-1P-027（core 考古先行）                               |
 | 3.4 | 多维组合过滤                               | 单维切换                                                                | 缺失 | EXT-1P-038                                                |
 | 3.5 | Trash（已删列表+恢复）                     | 无 Trash 档（desktop/core 有 restore 能力，桥未出）                     | 缺失 | EXT-1P-037                                                |
