@@ -277,7 +277,7 @@
 **建议动工序**：034（零协议新建条目，最高频 1P 闭环）→ 023 → 031/033（共用 023 的 get_item_detail）→ 024 → 026 → 025/030 → 041 → 042 → 036 → 043 → 044 → 037 → 038 → 039 → 032 → 035 → 048 → 045/047（探路行最后）。
 
 ### A. 详情面（1Password 双栏右栏）
-- [ ] EXT-1P-031 详情元数据脚注（上游 023）：1P 详情底部 Added/Updated/Last used 三行；SuggestionItem 无时间戳（protocol.rs:135 实证）→ get_item_detail 载荷带 created_at/updated_at/last_used_at → popupDetail 增 footer 区（i18n en/zh_CN 3 键）→ jest+截图
+- [x] EXT-1P-031 详情元数据脚注（上游 023）：get_item_detail（协议 v9）载荷加 created_at/updated_at（RFC3339，测试断言可解析）+ last_used_at（never-read 省略非 null，skip_serializing_if）；popupDetail `DetailTimestamps` + `.detail-meta` footer（Added/Updated/Last used，取日期部分；无数据整块隐藏）+ popup.ts openVaultDetail 全 kind 拉 detail（卡片字段+时间戳一次取齐，失败优雅降级）；标签随 popupDetail 既有行风格硬编码英文（详情面 i18n 留给后续统一批次）。门禁：cargo test bridge_item_detail 2 绿 + clippy -D warnings 0 退 + fmt --check + typecheck + jest 30 套件 327 全绿 + build + 截图 `popup-detailmeta-demo.png`（`80d1ae7`，2026-11-29）
 - [ ] EXT-1P-032 Open & Fill（上游 026）：1P 详情/建议卡 URL 行点击「打开并填充」：tabs.create → load 等待 → request_fill（loginSteps 序列复用）→ 页内 e2e 仿真
 - [ ] EXT-1P-033 自定义字段面（上游 023）：core `service.custom_fields`/`set_custom_fields`（service/credentials.rs:510/532）已存在、desktop 命令面已有（commands/credentials.rs:322/354）→ get_item_detail 载荷加 fields[]（label/value/copy-only 语义同 §8 field）→ popupDetail fields 区渲染+逐字段 copy → jest+截图
 - [ ] EXT-1P-035 secure note 只读详情（上游 028 kind 落地后）：SecureNoteData 文本全文渲染（copy-only，不显隐）；popupDetail kind 分支出 note 档
