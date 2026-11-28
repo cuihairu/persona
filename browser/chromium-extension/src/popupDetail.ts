@@ -24,7 +24,20 @@ export interface DetailTarget {
     card?: CardDetailFields;
     /** Added/Updated/Last used metadata footer (get_item_detail). */
     timestamps?: DetailTimestamps;
+    /** Structured custom fields (get_item_detail fields[]). Concealed
+     * values never reach the DOM — copy-only via `custom:<id>`. */
+    fields?: DetailCustomField[];
     source: 'vault' | 'suggestion';
+}
+
+export interface DetailCustomField {
+    id: string;
+    label: string;
+    /** omitted for concealed fields — copy-only */
+    value?: string;
+    fieldType: 'text' | 'concealed' | 'date';
+    /** optional 1P-style section grouping */
+    section?: string;
 }
 
 export interface DetailTimestamps {
@@ -55,7 +68,7 @@ export interface TotpPayload {
 }
 
 export interface DetailActions {
-    copyField(field: 'username' | 'password' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv'): Promise<CopyOutcome>;
+    copyField(field: CopyRole): Promise<CopyOutcome>;
     loadTotp(): Promise<TotpPayload | { error: string }>;
     /** fill the active page tab; label overrides the default button text */
     fill?: () => void;
@@ -94,6 +107,9 @@ export function groupCode(code: string): string {
 }
 
 type Role = 'username' | 'password' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv';
+/** Known field names plus `custom:<id>` addressing for structured custom
+ * fields. The native side enforces the real whitelist. */
+export type CopyRole = Role | (string & {});
 
 export function renderDetail(root: HTMLElement, target: DetailTarget, actions: DetailActions): void {
     clearTotpTicker();
@@ -151,6 +167,8 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
         appendTotpRow(rows, target, actions);
     }
 
+    appendCustomFields(rows, target, actions, body);
+
     body.appendChild(rows);
 
     if (actions.fill) {
@@ -195,9 +213,10 @@ function appendFieldRow(
     rows: HTMLElement,
     label: string,
     value: string,
-    role: Role | null,
+    role: CopyRole | null,
     actions: DetailActions,
-    body: HTMLElement
+    body: HTMLElement,
+    masked = false
 ): void {
     const row = document.createElement('div');
     row.className = 'drow';
@@ -209,10 +228,10 @@ function appendFieldRow(
 
     const val = document.createElement('div');
     val.className = 'dvalue';
-    if (role === 'password' || role === 'cvv') val.classList.add('dots');
+    const hidden = masked || role === 'password' || role === 'cvv';
+    if (hidden) val.classList.add('dots');
     val.textContent = value;
-    val.title =
-        role === 'password' || role === 'cvv' ? 'Hidden — copy instead (auto-clears)' : value;
+    val.title = hidden ? 'Hidden — copy instead (auto-clears)' : value;
     row.appendChild(val);
 
     if (role) {
@@ -220,11 +239,47 @@ function appendFieldRow(
         btn.className = 'action secondary';
         btn.textContent = 'Copy';
         btn.addEventListener('click', () => {
-            void doCopy(role, actions, body);
+            void doCopy(role, actions, body, label);
         });
         row.appendChild(btn);
     }
     rows.appendChild(row);
+}
+
+/** 1P-style Custom Fields section: one row per field, copy via
+ * `custom:<id>`. Concealed values render masked — the secret never
+ * reaches the DOM. Section headers group fields when present. */
+function appendCustomFields(
+    rows: HTMLElement,
+    target: DetailTarget,
+    actions: DetailActions,
+    body: HTMLElement
+): void {
+    if (!target.fields?.length) return;
+    const head = document.createElement('div');
+    head.className = 'dsection';
+    head.textContent = 'Custom Fields';
+    rows.appendChild(head);
+    let lastSection: string | null = null;
+    for (const f of target.fields) {
+        if (f.section && f.section !== lastSection) {
+            const sh = document.createElement('div');
+            sh.className = 'dsubsection';
+            sh.textContent = f.section;
+            rows.appendChild(sh);
+        }
+        lastSection = f.section ?? null;
+        const masked = f.fieldType === 'concealed';
+        appendFieldRow(
+            rows,
+            f.label,
+            masked ? '•••' : (f.value ?? '—'),
+            `custom:${f.id}`,
+            actions,
+            body,
+            masked
+        );
+    }
 }
 
 function isCardTarget(target: DetailTarget): boolean {
@@ -349,7 +404,7 @@ async function loadTotpInto(slot: HTMLElement, actions: DetailActions): Promise<
     }, 1000);
 }
 
-async function doCopy(role: Role, actions: DetailActions, body: HTMLElement): Promise<void> {
+async function doCopy(role: CopyRole, actions: DetailActions, body: HTMLElement, label: string): Promise<void> {
     const res = await actions.copyField(role);
     if (!res.ok) {
         announce(body, `Copy failed – ${res.error ?? 'unknown error'}`, true);
@@ -359,7 +414,7 @@ async function doCopy(role: Role, actions: DetailActions, body: HTMLElement): Pr
         startClearNote(res.clearAfterSeconds, body);
     } else {
         stopClearNote();
-        announce(body, `Copied ${role}`, false);
+        announce(body, `Copied ${label.toLowerCase()}`, false);
     }
 }
 

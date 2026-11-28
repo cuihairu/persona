@@ -236,6 +236,54 @@ describe('renderDetail metadata footer', () => {
     });
 });
 
+describe('renderDetail custom fields', () => {
+    beforeEach(() => {
+        document.body.innerHTML = '';
+        jest.clearAllMocks();
+    });
+
+    it('renders a Custom Fields section with grouped rows and per-field copy', async () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        const copyField = jest.fn().mockResolvedValue({ ok: true, clearAfterSeconds: 20 });
+        renderDetail(
+            root,
+            makeTarget({
+                fields: [
+                    { id: 'f-text', label: 'Recovery email', value: 'rec@example.com', fieldType: 'text' },
+                    { id: 'f-secret', label: 'Backup code', fieldType: 'concealed', section: 'Recovery' },
+                    { id: 'f-date', label: 'Rotated', value: '2026-11-01', fieldType: 'date', section: 'Recovery' }
+                ]
+            }),
+            makeActions({ copyField })
+        );
+
+        expect(root.querySelector('.dsection')?.textContent).toBe('Custom Fields');
+        // one section header, inserted before its first field
+        expect(Array.from(root.querySelectorAll('.dsubsection')).map((el) => el.textContent)).toEqual(['Recovery']);
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Username', 'Password', '2FA', 'Recovery email', 'Backup code', 'Rotated']);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values).toEqual(['octo@example.com', '••••••••', '—', 'rec@example.com', '•••', '2026-11-01']);
+
+        // concealed row is masked and copy-only, addressed via custom:<id>
+        const backup = root.querySelectorAll('.drow')[4] as HTMLElement;
+        expect(backup.querySelector('.dvalue')?.classList.contains('dots')).toBe(true);
+        (backup.querySelector('button') as HTMLButtonElement).click();
+        await flush();
+        expect(copyField).toHaveBeenCalledWith('custom:f-secret');
+    });
+
+    it('shows no Custom Fields section when the item has none', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(root, makeTarget(), makeActions());
+        expect(root.querySelector('.dsection')).toBeNull();
+        expect(root.querySelector('.dsubsection')).toBeNull();
+    });
+});
+
 describe('renderDetail 2FA ticker', () => {
     beforeEach(() => {
         document.body.innerHTML = '';

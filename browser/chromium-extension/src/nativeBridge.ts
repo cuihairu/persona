@@ -756,7 +756,16 @@ export async function getTotp(
  * Fields the copy command accepts. Card fields ride the same command —
  * CVV is copy-only by design (it is never rendered anywhere).
  */
-export type CopyField = 'password' | 'username' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv';
+export type CopyField =
+    | 'password'
+    | 'username'
+    | 'totp'
+    | 'card_number'
+    | 'cardholder_name'
+    | 'expiry_date'
+    | 'cvv'
+    /** structured custom fields — `custom:<field-id>` from fields[] */
+    | `custom:${string}`;
 
 /**
  * Request copy to clipboard (handled by native app).
@@ -797,6 +806,15 @@ export interface GetItemDetailResponsePayload {
     updated_at: string;
     /** RFC3339 last-access timestamp; absent when the item was never read. */
     last_used_at?: string;
+    /** Structured custom fields. `value` is omitted for concealed entries
+     * (copy-only via `custom:<id>`); absent/empty for items without any. */
+    fields?: Array<{
+        id: string;
+        label: string;
+        value?: string;
+        field_type: 'text' | 'concealed' | 'date';
+        section?: string;
+    }>;
     card?: {
         card_number: string;
         cardholder_name: string;

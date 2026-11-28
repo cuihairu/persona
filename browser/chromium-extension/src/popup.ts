@@ -1,7 +1,7 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
 import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp } from './nativeBridge.js';
-import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload } from './popupDetail.js';
+import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
 import { KIND_FILTERS, countByFacts, rowVisible, type KindFilter, type RowFacts } from './popupFilter.js';
@@ -707,6 +707,15 @@ async function openVaultDetail(item: CloudListItem) {
             updatedAt: p.updated_at,
             lastUsedAt: p.last_used_at
         };
+        if (p.fields?.length) {
+            target.fields = p.fields.map((f) => ({
+                id: f.id,
+                label: f.label,
+                value: f.value,
+                fieldType: f.field_type,
+                section: f.section
+            }));
+        }
         if (p.card) {
             const c = p.card;
             target.card = {
@@ -746,7 +755,7 @@ async function fillFromDetail(itemId: string, kind: 'password' | 'totp' | 'card'
 async function copyFromDetail(
     origin: string | undefined,
     itemId: string,
-    field: 'username' | 'password' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv'
+    field: CopyRole
 ): Promise<CopyOutcome> {
     if (!origin) return { ok: false, error: 'no known origin for this item' };
     const resp = await chrome.runtime

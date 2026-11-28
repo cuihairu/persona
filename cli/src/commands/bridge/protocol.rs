@@ -258,9 +258,30 @@ pub(super) struct GetItemDetailResponse {
     /// RFC3339 last-access timestamp; absent when the item was never read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) last_used_at: Option<String>,
+    /// Structured custom fields (1Password Custom Fields section). Empty
+    /// for items without the metadata blob; concealed values are omitted
+    /// (copy-only, same philosophy as the CVV).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) fields: Vec<GetItemDetailField>,
     /// Bank-card display fields. `None` for non-card items.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) card: Option<GetItemDetailCard>,
+}
+
+/// One structured custom field. `value` is omitted for Concealed fields —
+/// copy via the `copy` command with `field = "custom:<id>"`; the secret
+/// never enters any bridge payload or the popup DOM.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct GetItemDetailField {
+    pub(super) id: String,
+    pub(super) label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) value: Option<String>,
+    /// Wire form is the enum's serde name: "text" / "concealed" / "date".
+    pub(super) field_type: CustomFieldType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) section: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

@@ -1,4 +1,5 @@
 use super::*;
+use persona_core::models::{CustomField, CustomFieldType};
 
 /// get_item_detail (protocol v9) — the popup detail face. Contract under
 /// test: per-kind display fields, the CVV never leaves the copy path,
@@ -190,5 +191,177 @@ async fn bridge_item_detail_login_totp_and_rejections() {
     assert!(err.to_string().contains("invalid payload"), "got: {err}");
 
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}
+
+/// Custom fields (protocol v9 fields[]): plain/date values surface for
+/// display, concealed values are omitted from the payload entirely, and
+/// `copy` with `field = "custom:<id>"` reaches the secret under the same
+/// gesture/origin gates as every other field.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn bridge_item_detail_custom_fields_and_custom_copy() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_PAIRING", "0");
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_GESTURE", "1");
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+    let clip_ok = clipboard_available();
+
+    let (_dir, db_path, state_dir, identity_id) = seeded_bridge().await;
+    let pw_id = seed_password_credential(
+        &db_path,
+        identity_id,
+        "Fields login",
+        Some("https://fields.example.com"),
+        Some("alice@example.com"),
+        "hunter2",
+    )
+    .await;
+
+    // Seed three custom fields (text / concealed / date, one sectioned)
+    // through the public service API — the same path desktop uses.
+    let (service, _) = open_unlocked_service(&db_path).await.unwrap();
+    service
+        .set_custom_fields(
+            &pw_id,
+            vec![
+                CustomField {
+                    id: "f-text".to_string(),
+                    label: "Recovery email".to_string(),
+                    value: "rec@example.com".to_string(),
+                    field_type: CustomFieldType::Text,
+                    section: None,
+                },
+                CustomField {
+                    id: "f-secret".to_string(),
+                    label: "Backup code".to_string(),
+                    value: "SUPER-SECRET-BACKUP".to_string(),
+                    field_type: CustomFieldType::Concealed,
+                    section: Some("Recovery".to_string()),
+                },
+                CustomField {
+                    id: "f-date".to_string(),
+                    label: "Rotated".to_string(),
+                    value: "2026-11-01".to_string(),
+                    field_type: CustomFieldType::Date,
+                    section: Some("Recovery".to_string()),
+                },
+            ],
+        )
+        .await
+        .expect("seed custom fields");
+    drop(service);
+
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "get_item_detail",
+            serde_json::json!({ "item_id": pw_id.to_string() }),
+        ),
+    )
+    .await
+    .expect("item detail must succeed for a credential with custom fields");
+    let payload = resp.payload.expect("payload present");
+    let fields = payload["fields"].as_array().expect("fields array");
+    assert_eq!(fields.len(), 3, "got: {fields:?}");
+    assert_eq!(fields[0]["id"], "f-text");
+    assert_eq!(fields[0]["label"], "Recovery email");
+    assert_eq!(fields[0]["value"], "rec@example.com");
+    assert_eq!(fields[0]["field_type"], "text");
+    assert_eq!(fields[1]["field_type"], "concealed");
+    assert_eq!(fields[1]["section"], "Recovery");
+    // Concealed: the value key is omitted, and the secret string appears
+    // nowhere in the serialized payload.
+    assert!(
+        fields[1].get("value").is_none(),
+        "concealed value must be absent from the payload: {}",
+        fields[1]
+    );
+    assert!(
+        !serde_json::to_string(&payload)
+            .unwrap()
+            .contains("SUPER-SECRET-BACKUP"),
+        "the concealed secret must never appear in the detail payload"
+    );
+    assert_eq!(fields[2]["field_type"], "date");
+    assert_eq!(fields[2]["value"], "2026-11-01");
+
+    // Copy the concealed value via custom:<id> — gesture provided, origin
+    // matches the credential URL.
+    let result = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "copy",
+            serde_json::json!({
+                "origin": "https://fields.example.com",
+                "item_id": pw_id.to_string(),
+                "field": "custom:f-secret",
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await;
+    assert_copy_outcome(result, clip_ok);
+
+    // Unknown custom id -> not_found.
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "copy",
+            serde_json::json!({
+                "origin": "https://fields.example.com",
+                "item_id": pw_id.to_string(),
+                "field": "custom:nope",
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await
+    .expect_err("copying an unknown custom field must fail");
+    assert!(err.to_string().contains("not_found"), "got: {err}");
+
+    // Custom copies still require a user gesture.
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "copy",
+            serde_json::json!({
+                "origin": "https://fields.example.com",
+                "item_id": pw_id.to_string(),
+                "field": "custom:f-secret"
+            }),
+        ),
+    )
+    .await
+    .expect_err("custom copy without a gesture must fail");
+    assert!(
+        err.to_string().starts_with("user_gesture_required"),
+        "got: {err}"
+    );
+
+    // Custom copies still honor origin binding.
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "copy",
+            serde_json::json!({
+                "origin": "https://evil.com",
+                "item_id": pw_id.to_string(),
+                "field": "custom:f-secret",
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await
+    .expect_err("custom copy from a mismatched origin must fail");
+    assert!(err.to_string().starts_with("origin_mismatch"), "got: {err}");
+
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_GESTURE");
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
 }

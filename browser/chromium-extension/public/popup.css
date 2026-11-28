@@ -721,6 +721,20 @@ pre.value {
   color: var(--text-sub);
 }
 
+/* Custom Fields section headers (get_item_detail fields[]) */
+.dsection {
+  margin-top: 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.dsubsection {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
 .detail-hints {
   margin-top: auto;
   display: flex;

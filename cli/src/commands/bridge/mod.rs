@@ -22,7 +22,9 @@ use persona_core::context::{
     discover_git_repo, suggest as context_suggest, ContextMapFile, ContextSignals,
 };
 use persona_core::crypto::{parse_creation_options, validate_origin_matches_rp_id};
-use persona_core::models::{CredentialData, CredentialType, PasswordCredentialData, TwoFactorData};
+use persona_core::models::{
+    CredentialData, CredentialType, CustomFieldType, PasswordCredentialData, TwoFactorData,
+};
 use persona_core::password::{PasswordGenerator, PasswordGeneratorOptions};
 use persona_core::storage::{CredentialRepository, IdentityRepository, WorkspaceRepository};
 use persona_core::{Database, PersonaError, PersonaService, Repository};
@@ -488,6 +490,22 @@ async fn handle_request(
             }
 
             let text = match field.as_str() {
+                // Custom fields are addressed as `custom:<field-id>` (ids
+                // come from get_item_detail's fields[]). Concealed values
+                // live only here: copy is their only way out.
+                f if f.starts_with("custom:") => {
+                    let custom_id = f.strip_prefix("custom:").unwrap_or_default();
+                    let f = service
+                        .custom_fields(&item_id)
+                        .await?
+                        .into_iter()
+                        .find(|f| f.id == custom_id)
+                        .ok_or_else(|| anyhow!("not_found: no custom field '{custom_id}'"))?;
+                    if f.value.trim().is_empty() {
+                        return Err(anyhow!("not_found: field '{field}' is empty"));
+                    }
+                    f.value
+                }
                 "username" => cred
                     .username
                     .clone()
@@ -609,6 +627,25 @@ async fn handle_request(
                 None
             };
 
+            // Structured custom fields: concealed values stay copy-only —
+            // the payload carries no value for them (same philosophy as
+            // the CVV); copies go through the `custom:<id>` field below.
+            let fields: Vec<GetItemDetailField> = service
+                .custom_fields(&item_id)
+                .await?
+                .into_iter()
+                .map(|f| GetItemDetailField {
+                    id: f.id,
+                    label: f.label,
+                    value: match f.field_type {
+                        CustomFieldType::Concealed => None,
+                        _ => Some(f.value),
+                    },
+                    field_type: f.field_type,
+                    section: f.section,
+                })
+                .collect();
+
             let kind = match &cred.credential_type {
                 CredentialType::Password => "password",
                 CredentialType::CryptoWallet => "crypto_wallet",
@@ -639,6 +676,7 @@ async fn handle_request(
                     created_at: cred.created_at.to_rfc3339(),
                     updated_at: cred.updated_at.to_rfc3339(),
                     last_used_at: cred.last_accessed.map(|t| t.to_rfc3339()),
+                    fields,
                     card,
                 })?,
             ))
