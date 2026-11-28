@@ -5,7 +5,7 @@ import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, ty
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
 import { KIND_FILTERS, countByFacts, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
-import { estimatePasswordStrength, pushRecent } from './genStrength.js';
+import { estimatePasswordStrength } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
@@ -27,6 +27,7 @@ import {
     type CloudItemView,
 } from './cloudSync.js';
 import { POPUP_I18N, applyPopupI18n } from './popupI18n.js';
+import { clearGenHistory, loadGenHistory, pushGenHistory, saveGenHistory } from './genHistoryStore.js';
 
 // Localize the markup before anything else: Chrome never substitutes
 // __MSG_x__ in HTML pages, so the en defaults baked into popup.html must be
@@ -321,9 +322,16 @@ const genCopyButton = document.getElementById('genCopy') as HTMLButtonElement | 
 const genFillButton = document.getElementById('genFill') as HTMLButtonElement | null;
 const genStrengthEl = document.getElementById('genStrength');
 const genHistoryEl = document.getElementById('genHistory');
+const genHistoryClearButton = document.getElementById('genHistoryClear') as HTMLButtonElement | null;
 
-// session-scoped: lives only while the popup is open
+// Recap of recently generated passwords, persisted to chrome.storage.local
+// (cap 20). Generated passwords are not vault items — this is a convenience
+// recap on the non-secret face, not a vault store.
 let genHistory: string[] = [];
+void loadGenHistory().then((history) => {
+    genHistory = history;
+    renderGenHistory();
+});
 
 /** Put a generated password in the result slot and expose the copy/fill actions. */
 function showGenerated(password: string): void {
@@ -342,6 +350,7 @@ function renderGenHistory(): void {
     if (!genHistoryEl) return;
     genHistoryEl.textContent = '';
     genHistoryEl.hidden = genHistory.length === 0;
+    genHistoryClearButton?.toggleAttribute('hidden', genHistory.length === 0);
     for (const password of genHistory) {
         const row = document.createElement('div');
         row.className = 'item gh-row';
@@ -349,7 +358,7 @@ function renderGenHistory(): void {
         text.className = 'gh-pw';
         text.textContent = password;
         row.appendChild(text);
-        row.title = 'Restore this generated password';
+        row.title = chrome.i18n.getMessage('popupGenHistoryRestore') || 'Restore this generated password';
         row.addEventListener('click', () => {
             showGenerated(password);
             renderGenStrength(password);
@@ -392,14 +401,26 @@ if (genGenerateButton) {
         if (response?.ok && response.payload?.password) {
             showGenerated(response.payload.password);
             renderGenStrength(response.payload.password);
-            genHistory = pushRecent(genHistory, response.payload.password);
+            genHistory = pushGenHistory(genHistory, response.payload.password);
             renderGenHistory();
+            void saveGenHistory(genHistory);
         } else {
             genResultEl.textContent = `Error: ${response?.error ?? 'generation failed'}`;
             hideGenerated();
             renderGenStrength(null);
         }
         genGenerateButton.toggleAttribute('disabled', false);
+    });
+}
+
+// Clear the persisted generator history: wipes the recap list and its
+// storage entry. The visible list only renders non-empty, so the button is
+// hidden alongside it between sessions.
+if (genHistoryClearButton) {
+    genHistoryClearButton.addEventListener('click', async () => {
+        genHistory = [];
+        renderGenHistory();
+        await clearGenHistory();
     });
 }
 

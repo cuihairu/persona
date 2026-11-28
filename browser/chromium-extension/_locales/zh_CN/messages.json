@@ -202,5 +202,11 @@
   },
   "popupNewItemCancel": {
     "message": "取消"
+  },
+  "popupGenHistoryClear": {
+    "message": "清空历史"
+  },
+  "popupGenHistoryRestore": {
+    "message": "恢复此生成的密码"
   }
 }

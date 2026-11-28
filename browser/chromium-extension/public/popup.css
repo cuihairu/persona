@@ -574,8 +574,10 @@ pre.value {
 .gen-strength.band-strong .gs-label { color: var(--accent-readable); }
 .gen-strength.band-excellent .gs-label { color: var(--ok); }
 
-/* generator session history (memory only, cleared on popup close) */
+/* generator history recap (persisted to chrome.storage.local, cap 20) */
 .gen-history { margin-top: 6px; }
+
+.gen-clear { margin-top: 8px; }
 
 .gen-history .gh-row {
   padding: 5px 10px;

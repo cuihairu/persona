@@ -202,5 +202,11 @@
   },
   "popupNewItemCancel": {
     "message": "Cancel"
+  },
+  "popupGenHistoryClear": {
+    "message": "Clear history"
+  },
+  "popupGenHistoryRestore": {
+    "message": "Restore this generated password"
   }
 }
