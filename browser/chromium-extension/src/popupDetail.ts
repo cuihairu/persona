@@ -18,7 +18,19 @@ export interface DetailTarget {
     credentialType?: string;
     /** origin the native bridge should scope copy/fill calls to */
     url?: string;
+    /** bank-card display fields (get_item_detail); presence flips the
+     * detail face to the card layout. CVV is deliberately absent —
+     * copy-only, never rendered. */
+    card?: CardDetailFields;
     source: 'vault' | 'suggestion';
+}
+
+export interface CardDetailFields {
+    cardNumber?: string;
+    cardholderName?: string;
+    expiryDate?: string;
+    bankName?: string;
+    cardType?: string;
 }
 
 export interface CopyOutcome {
@@ -34,7 +46,7 @@ export interface TotpPayload {
 }
 
 export interface DetailActions {
-    copyField(field: 'username' | 'password' | 'totp'): Promise<CopyOutcome>;
+    copyField(field: 'username' | 'password' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv'): Promise<CopyOutcome>;
     loadTotp(): Promise<TotpPayload | { error: string }>;
     /** fill the active page tab; label overrides the default button text */
     fill?: () => void;
@@ -72,7 +84,7 @@ export function groupCode(code: string): string {
     return groups.join(' ');
 }
 
-type Role = 'username' | 'password' | 'totp';
+type Role = 'username' | 'password' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv';
 
 export function renderDetail(root: HTMLElement, target: DetailTarget, actions: DetailActions): void {
     clearTotpTicker();
@@ -122,9 +134,13 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
     const rows = document.createElement('div');
     rows.className = 'detail-rows';
 
-    appendFieldRow(rows, 'Username', target.subtitle ?? '—', target.subtitle ? 'username' : null, actions, body);
-    appendFieldRow(rows, 'Password', '••••••••', 'password', actions, body);
-    appendTotpRow(rows, target, actions);
+    if (isCardTarget(target)) {
+        appendCardRows(rows, target, actions, body);
+    } else {
+        appendFieldRow(rows, 'Username', target.subtitle ?? '—', target.subtitle ? 'username' : null, actions, body);
+        appendFieldRow(rows, 'Password', '••••••••', 'password', actions, body);
+        appendTotpRow(rows, target, actions);
+    }
 
     body.appendChild(rows);
 
@@ -182,9 +198,10 @@ function appendFieldRow(
 
     const val = document.createElement('div');
     val.className = 'dvalue';
-    if (role === 'password') val.classList.add('dots');
+    if (role === 'password' || role === 'cvv') val.classList.add('dots');
     val.textContent = value;
-    val.title = role === 'password' ? 'Hidden — copy instead (auto-clears)' : value;
+    val.title =
+        role === 'password' || role === 'cvv' ? 'Hidden — copy instead (auto-clears)' : value;
     row.appendChild(val);
 
     if (role) {
@@ -197,6 +214,25 @@ function appendFieldRow(
         row.appendChild(btn);
     }
     rows.appendChild(row);
+}
+
+function isCardTarget(target: DetailTarget): boolean {
+    if (target.card) return true;
+    return (target.credentialType ?? '').toLowerCase().includes('card');
+}
+
+/** Card face: holder/number/expiry rows with per-field copy, a masked
+ * copy-only CVV row, and descriptor rows when the payload carries them. */
+function appendCardRows(rows: HTMLElement, target: DetailTarget, actions: DetailActions, body: HTMLElement): void {
+    const card = target.card ?? {};
+    appendFieldRow(rows, 'Cardholder', card.cardholderName ?? '—', 'cardholder_name', actions, body);
+    appendFieldRow(rows, 'Card number', card.cardNumber ?? '—', 'card_number', actions, body);
+    appendFieldRow(rows, 'Expiry', card.expiryDate ?? '—', 'expiry_date', actions, body);
+    // CVV never renders a value: masked placeholder, copy-only, same
+    // zero-knowledge treatment as the password row.
+    appendFieldRow(rows, 'CVV', '•••', 'cvv', actions, body);
+    if (card.bankName) appendFieldRow(rows, 'Bank', card.bankName, null, actions, body);
+    if (card.cardType) appendFieldRow(rows, 'Type', card.cardType, null, actions, body);
 }
 
 function appendTotpRow(rows: HTMLElement, target: DetailTarget, actions: DetailActions): void {

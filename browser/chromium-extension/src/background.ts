@@ -25,7 +25,8 @@ import {
     type SaveCredentialResponsePayload,
     type GeneratePasswordRequest,
     type GeneratePasswordResponsePayload,
-    type HealthScanResponsePayload
+    type HealthScanResponsePayload,
+    type CopyField
 } from './nativeBridge.js';
 import {
     evaluateDomain,
@@ -688,7 +689,7 @@ async function handleGetTotp(
 async function handleCopy(
     origin: string,
     itemId: string,
-    field: 'password' | 'username' | 'totp',
+    field: CopyField,
     userGesture = true
 ): Promise<AutofillResult<{ copied: boolean }>> {
     try {

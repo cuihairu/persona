@@ -753,12 +753,18 @@ export async function getTotp(
 }
 
 /**
+ * Fields the copy command accepts. Card fields ride the same command —
+ * CVV is copy-only by design (it is never rendered anywhere).
+ */
+export type CopyField = 'password' | 'username' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv';
+
+/**
  * Request copy to clipboard (handled by native app).
  */
 export async function copyToClipboard(
     origin: string,
     itemId: string,
-    field: 'password' | 'username' | 'totp',
+    field: CopyField,
     userGesture = true,
     host = defaultNativeHost()
 ): Promise<NativeBridgeResponse<{ copied: boolean; clear_after_seconds?: number }>> {
@@ -770,6 +776,41 @@ export async function copyToClipboard(
             field,
             user_gesture: userGesture
         },
+        host
+    );
+}
+
+/** Display face of one vault item (get_item_detail, protocol v9). No
+ * secret material: passwords/TOTP codes stay behind copy/get_totp and the
+ * CVV is absent entirely. */
+export interface GetItemDetailResponsePayload {
+    item_id: string;
+    name: string;
+    credential_type: string;
+    username?: string;
+    url?: string;
+    is_favorite: boolean;
+    has_totp: boolean;
+    card?: {
+        card_number: string;
+        cardholder_name: string;
+        expiry_date: string;
+        bank_name?: string;
+        card_type?: string;
+    };
+}
+
+/**
+ * Read one item's display fields for the detail pane. Requires an
+ * authenticated session and the item's identity to be active.
+ */
+export async function getItemDetail(
+    itemId: string,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<GetItemDetailResponsePayload>> {
+    return sendAuthedNativeMessage<GetItemDetailResponsePayload>(
+        'get_item_detail',
+        { item_id: itemId },
         host
     );
 }

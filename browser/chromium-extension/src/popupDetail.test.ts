@@ -128,6 +128,67 @@ describe('renderDetail', () => {
         expect(values.some((v) => v.includes('octo@example.com') && v.includes('••••'))).toBe(false);
         expect(values[1]).toBe('••••••••');
     });
+
+    it('renders card rows with values and no login rows for a card target', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({
+                title: 'Personal card',
+                subtitle: undefined,
+                credentialType: 'bank_card',
+                url: undefined,
+                card: {
+                    cardNumber: '4111 1111 1111 1111',
+                    cardholderName: 'ALICE SMITH',
+                    expiryDate: '12/29',
+                    bankName: 'Example Bank',
+                    cardType: 'visa'
+                }
+            }),
+            makeActions()
+        );
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Cardholder', 'Card number', 'Expiry', 'CVV', 'Bank', 'Type']);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values).toEqual(['ALICE SMITH', '4111 1111 1111 1111', '12/29', '•••', 'Example Bank', 'visa']);
+    });
+
+    it('keeps the CVV masked and copy-only, and degrades to placeholders without card data', async () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        const copyField = jest.fn().mockResolvedValue({ ok: true, clearAfterSeconds: 12 });
+        renderDetail(
+            root,
+            makeTarget({ credentialType: 'bank_card', subtitle: undefined, url: undefined }),
+            makeActions({ copyField })
+        );
+
+        // kind alone flips the face even before get_item_detail answers
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Cardholder', 'Card number', 'Expiry', 'CVV']);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values).toEqual(['—', '—', '—', '•••']);
+        const cvv = root.querySelectorAll('.drow .dvalue')[3] as HTMLElement;
+        expect(cvv.classList.contains('dots')).toBe(true);
+
+        // every card row carries a copy action wired with its field name
+        const copyButtons = Array.from(root.querySelectorAll('.drow button')).map((b) => b.textContent);
+        expect(copyButtons).toEqual(['Copy', 'Copy', 'Copy', 'Copy']);
+        (root.querySelectorAll('.drow button')[3] as HTMLButtonElement).click();
+        await flush();
+        expect(copyField).toHaveBeenCalledWith('cvv');
+    });
+
+    it('login items keep the username/password/2FA face (no card rows)', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(root, makeTarget(), makeActions());
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Username', 'Password', '2FA']);
+    });
 });
 
 describe('renderDetail 2FA ticker', () => {

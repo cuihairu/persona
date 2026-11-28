@@ -229,6 +229,48 @@ pub(super) struct CopyResponse {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub(super) struct GetItemDetailPayload {
+    pub(super) item_id: String,
+}
+
+/// Display face for the popup detail pane (protocol v9). Deliberately
+/// carries no secret material: passwords/TOTP codes stay behind copy /
+/// get_totp, and the CVV is absent entirely — copy-only by design, never
+/// rendered anywhere.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct GetItemDetailResponse {
+    pub(super) item_id: String,
+    pub(super) name: String,
+    /// Lowercase wire kind ("password" / "totp" / "bank_card" / …), same
+    /// convention as SuggestionItem.credential_type.
+    pub(super) credential_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) url: Option<String>,
+    pub(super) is_favorite: bool,
+    pub(super) has_totp: bool,
+    /// Bank-card display fields. `None` for non-card items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) card: Option<GetItemDetailCard>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct GetItemDetailCard {
+    pub(super) card_number: String,
+    pub(super) cardholder_name: String,
+    pub(super) expiry_date: String,
+    /// Absent when empty (legacy rows may carry blank descriptors).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) bank_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) card_type: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) struct FindForSavePayload {
     pub(super) origin: String,
     /// Username captured from the submitted form. Matching is

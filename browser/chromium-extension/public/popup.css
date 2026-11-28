@@ -656,7 +656,9 @@ pre.value {
 
 .drow {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
+  /* 88px clears the longest detail labels (CARDHOLDER / CARD NUMBER)
+     without wrapping into the value column. */
+  grid-template-columns: 88px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 8px 10px;

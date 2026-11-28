@@ -1,6 +1,6 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
-import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp } from './nativeBridge.js';
+import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp } from './nativeBridge.js';
 import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload } from './popupDetail.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
@@ -695,20 +695,50 @@ async function openVaultDetail(item: CloudListItem) {
     const target = buildVaultTarget(item);
     const active = await getActiveTabOrigin().catch(() => null);
     const kind = (target.credentialType ?? '').toLowerCase();
+
+    if (kind.includes('card')) {
+        // Card face: pull display fields from the bridge (get_item_detail,
+        // protocol v9). A failed fetch degrades to a copy-only card — no
+        // values, actions still work.
+        const detail = await getItemDetail(item.item_id).catch(() => null);
+        if (detail?.ok && detail.payload?.card) {
+            const c = detail.payload.card;
+            target.card = {
+                cardNumber: c.card_number,
+                cardholderName: c.cardholder_name,
+                expiryDate: c.expiry_date,
+                bankName: c.bank_name,
+                cardType: c.card_type
+            };
+        }
+        const fill = active ? () => void fillFromDetail(item.item_id, 'card') : undefined;
+        showDetail(target, { fill, fillLabel: fill ? 'Fill card on page' : undefined });
+        return;
+    }
+
     const fill = active
         ? () => void fillFromDetail(item.item_id, kind.includes('totp') ? 'totp' : 'password')
         : undefined;
     showDetail(target, { fill, fillLabel: fill ? 'Fill on page' : undefined });
 }
 
-async function fillFromDetail(itemId: string, kind: 'password' | 'totp') {
+async function fillFromDetail(itemId: string, kind: 'password' | 'totp' | 'card') {
     const active = await getActiveTabOrigin();
     if (!active) return;
-    const type = kind === 'totp' ? 'persona_popup_fill_totp' : 'persona_popup_fill_password';
+    const type =
+        kind === 'card'
+            ? 'persona_popup_fill_card'
+            : kind === 'totp'
+                ? 'persona_popup_fill_totp'
+                : 'persona_popup_fill_password';
     await chrome.tabs.sendMessage(active.tabId, { type, itemId }).catch(() => null);
 }
 
-async function copyFromDetail(origin: string | undefined, itemId: string, field: 'username' | 'password' | 'totp'): Promise<CopyOutcome> {
+async function copyFromDetail(
+    origin: string | undefined,
+    itemId: string,
+    field: 'username' | 'password' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv'
+): Promise<CopyOutcome> {
     if (!origin) return { ok: false, error: 'no known origin for this item' };
     const resp = await chrome.runtime
         .sendMessage({ type: 'persona_copy', origin, itemId, field, userGesture: true })

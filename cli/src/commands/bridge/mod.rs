@@ -153,8 +153,8 @@ async fn handle_request(
 
             let payload = serde_json::json!({
                 "server_version": "0.1.0",
-                "protocol_version": 8,
-                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan"],
+                "protocol_version": 9,
+                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan"],
                 "pairing_required": require_pairing && session.is_none(),
                 "paired": session.is_some(),
                 "session_id": session.as_ref().map(|s| s.session_id.clone()),
@@ -563,6 +563,82 @@ async fn handle_request(
                 &cred.name,
                 &field,
             )
+        }
+        "get_item_detail" => {
+            require_authenticated_session(state_dir, &req)?;
+            let parsed: GetItemDetailPayload = serde_json::from_value(req.payload)
+                .context("invalid payload for get_item_detail")?;
+
+            let item_id = uuid::Uuid::parse_str(&parsed.item_id)
+                .map_err(|e| anyhow!("invalid item_id uuid: {e}"))?;
+            let (service, active_identity_id) = open_unlocked_service(db_path).await?;
+
+            let cred = service
+                .get_credential(&item_id)
+                .await?
+                .ok_or_else(|| anyhow!("not_found"))?;
+            if let Some(active) = active_identity_id {
+                if cred.identity_id != active {
+                    return Err(anyhow!(
+                        "wrong_identity: switch active identity to access this credential"
+                    ));
+                }
+            }
+
+            // Bank-card display fields only; the CVV never leaves the copy
+            // path (see the copy arm). Non-card items carry no card block.
+            let card = if cred.credential_type == CredentialType::BankCard {
+                let data = service
+                    .get_credential_data(&item_id)
+                    .await?
+                    .ok_or_else(|| anyhow!("not_found"))?;
+                match data {
+                    CredentialData::BankCard(c) => {
+                        let non_empty = |s: String| Some(s).filter(|v| !v.trim().is_empty());
+                        Some(GetItemDetailCard {
+                            card_number: c.card_number,
+                            cardholder_name: c.cardholder_name,
+                            expiry_date: c.expiry_date,
+                            bank_name: non_empty(c.bank_name),
+                            card_type: non_empty(c.card_type),
+                        })
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+
+            let kind = match &cred.credential_type {
+                CredentialType::Password => "password",
+                CredentialType::CryptoWallet => "crypto_wallet",
+                CredentialType::SshKey => "ssh_key",
+                CredentialType::ApiKey => "api_key",
+                CredentialType::BankCard => "bank_card",
+                CredentialType::GameAccount => "game_account",
+                CredentialType::ServerConfig => "server_config",
+                CredentialType::Certificate => "certificate",
+                CredentialType::TwoFactor => "totp",
+                CredentialType::SecureNote => "secure_note",
+                CredentialType::Identity => "identity",
+                CredentialType::SoftwareLicense => "software_license",
+                CredentialType::Custom(name) => name.as_str(),
+            };
+
+            Ok(ok(
+                req.request_id,
+                "item_detail_response",
+                serde_json::to_value(GetItemDetailResponse {
+                    item_id: cred.id.to_string(),
+                    name: cred.name,
+                    credential_type: kind.to_string(),
+                    username: cred.username,
+                    url: cred.url,
+                    is_favorite: cred.is_favorite,
+                    has_totp: cred.credential_type == CredentialType::TwoFactor,
+                    card,
+                })?,
+            ))
         }
         "find_for_save" => {
             require_authenticated_session(state_dir, &req)?;
