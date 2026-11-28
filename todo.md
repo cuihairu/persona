@@ -300,7 +300,7 @@
 - [x] EXT-1P-043 桶下钻列表：桶点击→过滤到该桶（1P 下钻语义，再点复原，aria-pressed）+ 空桶下钻显示零行注记；native 侧补桶：core 新规则 InsecureUrl（check_insecure_site，http:// 才中、无 scheme 不冤枉、Medium 级）经 service scan→bridge health_scan 第 6 桶 insecure（旧 daemon 缺字段降级空桶不炸渲染）+ CLI watchtower 标签 → `aaad6db`；core 33+6 测试/桥全套 bridge:: exit=0/jest 351 绿；popup-watchtower-drilldown-demo.png + insecure 变体（CDP 实点：下钻 1 行→复原 6 行）
 
 ### F. 设置与快捷键
-- [ ] EXT-1P-044 自动锁定设置面：settings.ts 无锁定项（grep 实证）；desktop autolock.rs 命令面已有 → 桥新命令 get/set_autolock（桌面配置读写，桥出即可）→ popup 设置区加超时下拉（1P 同档位：立即/1m/5m/15m/1h/从不）→ jest+桥测试
+- [x] EXT-1P-044 自动锁定设置面：桥新命令 get_autolock（无会话门，配置元数据读）+ set_autolock（会话门；损坏 config.toml 拒写不覆盖默认，写后 init_auto_lock_from_config 即时生效）→ 档位 60/300/900/3600/0（0=从不；1P「立即」在 CLI 语义 0=从不下不可表达，账面记录）→ popup 设置区 Auto-lock 下拉（真链路 nativeBridge getAutolock/setAutolock，非预设值显示原秒数不吸附）→ `4e9477f`；桥 autolock_protocol_cases（含 pairing_required 拒写、损坏文件拒写、0=从不回环）+ hello capabilities 断言扩两键，bridge:: 82 全绿 exit=0；jest 32 套 354 绿（popupAutolock.test.ts）；popup-autolock-default.png + popup-autolock-saved.png（CDP 实改 5min→1h→Saved）
 - [ ] EXT-1P-045 建议填充快捷键：manifest commands 现 2 个（_execute_action/open_search）→ 新增 fill_suggested（默认 Ctrl+Shift+L 对标 1P fill 习惯）→ background 命令处理→当前 tab 最佳建议直接 request_fill → manifest.test 扩断言
 - [ ] EXT-1P-046 快捷键面板：设置区展示已注册 commands 及其键位（chrome.commands.getAll）→ 静态渲染+i18n → jest+截图
 

@@ -96,7 +96,7 @@
 
 | #   | 1Password 行为                     | persona 现状                                | 状态                 | 证据                                              |
 | --- | ---------------------------------- | ------------------------------------------- | -------------------- | ------------------------------------------------- |
-| 8.1 | 自动锁定超时档位                   | 桥无 get/set_autolock；popup 设置区无锁定项 | 缺失                 | EXT-1P-044                                        |
+| 8.1 | 自动锁定超时档位                   | 桥 get_autolock（无会话门）/set_autolock（会话门，拒覆盖损坏配置）+ popup Auto-lock 下拉（60/300/900/3600/0=从不；1P「立即」档在 CLI 0=从不语义下不可表达） | 已修                 | EXT-1P-044 `4e9477f`；autolock_protocol_cases；popup-autolock-default/saved.png |
 | 8.2 | 顶栏常驻锁定按钮                   | 无 lock 命令、无锁钮                        | 缺失                 | EXT-1P-030                                        |
 | 8.3 | 填充快捷键（1P Ctrl+Shift+L 习惯） | manifest 仅 2 命令                          | 缺失                 | EXT-1P-045（fill_suggested）                      |
 | 8.4 | 快捷键面板                         | Diagnostics 区有 shortcuts 行               | 对齐                 | popup-shortcuts-diag.png（046 核对行待跑）        |
