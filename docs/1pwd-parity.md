@@ -15,103 +15,103 @@
 
 ## 一、弹窗框架（popup shell）
 
-| # | 1Password 行为 | persona 现状 | 状态 | 证据 |
-|---|---|---|---|---|
-| 1.1 | 双栏弹窗（左列表/右详情） | 双栏 panes + detail 面 + operator console | 对齐 | `popup-phase2-light.png`；popup.html |
-| 1.2 | 顶部搜索框，`/` 聚焦 | 同位，`/` 聚焦 + ↑↓/Enter/Esc 键盘导航 | 对齐 | popupNav.test.ts；popup-shortcuts-diag.png |
-| 1.3 | 全局快捷键开弹窗（1P Win/Linux Ctrl+Shift+X） | `_execute_action` 绑 Ctrl+Shift+X + open_search Ctrl+Shift+Y | 对齐 | EXT-1P-018 `9fa3bbb`；manifest.test.ts |
-| 1.4 | 明暗主题跟随系统 | data-theme 跟随 + 手动切换持久化 | 对齐 | popup-phase2-dark.png |
-| 1.5 | 密度档（compact/normal） | 密度档 CSS（479px 媒体块 + knob 变量） | 对齐 | popup-density-{compact,normal}.png；nightly zip 复验 |
-| 1.6 | 界面语言 | en/zh_CN 双目录 + popupI18n 契约测试（HTML 占位符从不替换坑已修） | 对齐 | EXT-1P-031 `96685f4`；popupI18n.test.ts |
-| 1.7 | hidden 属性被 display 规则压掉类渲染 bug | 全局 `[hidden]{display:none!important}` 兜底 + computed display 探针断言 | 已修 | EXT-1P-033 `d2dc26c` |
+| #   | 1Password 行为                                | persona 现状                                                             | 状态 | 证据                                                 |
+| --- | --------------------------------------------- | ------------------------------------------------------------------------ | ---- | ---------------------------------------------------- |
+| 1.1 | 双栏弹窗（左列表/右详情）                     | 双栏 panes + detail 面 + operator console                                | 对齐 | `popup-phase2-light.png`；popup.html                 |
+| 1.2 | 顶部搜索框，`/` 聚焦                          | 同位，`/` 聚焦 + ↑↓/Enter/Esc 键盘导航                                   | 对齐 | popupNav.test.ts；popup-shortcuts-diag.png           |
+| 1.3 | 全局快捷键开弹窗（1P Win/Linux Ctrl+Shift+X） | `_execute_action` 绑 Ctrl+Shift+X + open_search Ctrl+Shift+Y             | 对齐 | EXT-1P-018 `9fa3bbb`；manifest.test.ts               |
+| 1.4 | 明暗主题跟随系统                              | data-theme 跟随 + 手动切换持久化                                         | 对齐 | popup-phase2-dark.png                                |
+| 1.5 | 密度档（compact/normal）                      | 密度档 CSS（479px 媒体块 + knob 变量）                                   | 对齐 | popup-density-{compact,normal}.png；nightly zip 复验 |
+| 1.6 | 界面语言                                      | en/zh_CN 双目录 + popupI18n 契约测试（HTML 占位符从不替换坑已修）        | 对齐 | EXT-1P-031 `96685f4`；popupI18n.test.ts              |
+| 1.7 | hidden 属性被 display 规则压掉类渲染 bug      | 全局 `[hidden]{display:none!important}` 兜底 + computed display 探针断言 | 已修 | EXT-1P-033 `d2dc26c`                                 |
 
 ## 二、本站建议与自动填充（For this site / autofill）
 
-| # | 1Password 行为 | persona 现状 | 状态 | 证据 |
-|---|---|---|---|---|
-| 2.1 | 字段聚焦弹登录菜单 | inline menu（focus 菜单，无痕标注，静默填充策略门） | 对齐 | inlinemenu-*.png；inlineMenu.test.ts |
-| 2.2 | 页面加载自动填登录 | autoFillLoginOnLoad / onFocus / requireTrustedDomain 设置面 | 对齐 | settings.test.ts；Autofill settings 区 |
-| 2.3 | 登录后链式填 2FA | autoFillTotpAfterLogin 链填 | 对齐 | settings.test.ts |
-| 2.4 | 提交表单弹保存条（save/update/never） | save bar 三键 + 编辑态 + 无痕抑制 + 页侧「·无痕」标注 | 对齐 | savebar-*.png；EXT-1P-019 `db3e3cb` |
-| 2.5 | 右键菜单填充 | contextMenus 权限 + contextMenu.js 随包 | 对齐 | nightly zip 复验（EXT-1P-000） |
-| 2.6 | 生成密码直接填入聚焦框（generator→fill） | genFill（聚焦密码框填充） | 对齐 | popup-genfill-demo.png |
-| 2.7 | 建议行排序/弱命中淡显 | match_strength 排序已有；弱命中淡显待 024 | 偏差 | EXT-1P-024（popup 侧窄行）+ 026（URL/notes 字段桥出） |
-| 2.8 | 两步式登录填充 | loginSteps 引擎已有；实站回归清单未建 | 偏差 | EXT-1P-050（纯文档走查行） |
-| 2.9 | Open & Fill（详情 URL 行点击开站并填充） | 无 | 缺失 | EXT-1P-032 |
+| #   | 1Password 行为                           | persona 现状                                                | 状态 | 证据                                                  |
+| --- | ---------------------------------------- | ----------------------------------------------------------- | ---- | ----------------------------------------------------- |
+| 2.1 | 字段聚焦弹登录菜单                       | inline menu（focus 菜单，无痕标注，静默填充策略门）         | 对齐 | inlinemenu-\*.png；inlineMenu.test.ts                 |
+| 2.2 | 页面加载自动填登录                       | autoFillLoginOnLoad / onFocus / requireTrustedDomain 设置面 | 对齐 | settings.test.ts；Autofill settings 区                |
+| 2.3 | 登录后链式填 2FA                         | autoFillTotpAfterLogin 链填                                 | 对齐 | settings.test.ts                                      |
+| 2.4 | 提交表单弹保存条（save/update/never）    | save bar 三键 + 编辑态 + 无痕抑制 + 页侧「·无痕」标注       | 对齐 | savebar-\*.png；EXT-1P-019 `db3e3cb`                  |
+| 2.5 | 右键菜单填充                             | contextMenus 权限 + contextMenu.js 随包                     | 对齐 | nightly zip 复验（EXT-1P-000）                        |
+| 2.6 | 生成密码直接填入聚焦框（generator→fill） | genFill（聚焦密码框填充）                                   | 对齐 | popup-genfill-demo.png                                |
+| 2.7 | 建议行排序/弱命中淡显                    | match_strength 排序已有；弱命中淡显待 024                   | 偏差 | EXT-1P-024（popup 侧窄行）+ 026（URL/notes 字段桥出） |
+| 2.8 | 两步式登录填充                           | loginSteps 引擎已有；实站回归清单未建                       | 偏差 | EXT-1P-050（纯文档走查行）                            |
+| 2.9 | Open & Fill（详情 URL 行点击开站并填充） | 无                                                          | 缺失 | EXT-1P-032                                            |
 
 ## 三、Vault 列表与过滤
 
-| # | 1Password 行为 | persona 现状 | 状态 | 证据 |
-|---|---|---|---|---|
-| 3.1 | 分类过滤（All Items/Logins/Credit Cards…） | kindbar 五档（all/favorite/password/totp/bank_card） | 偏差 | EXT-1P-036（侧栏档位补齐）+ 028（identity/note/api kind） |
-| 3.2 | Favorites ★ 标记与过滤 | Favorites 档过滤 UI 有；★ toggle 走假 flag（无写路径） | 缺失 | EXT-1P-025（协议 v9 is_favorite + set_favorite） |
-| 3.3 | Tags 标签与导航位 | 无 tag 面 | 缺失 | EXT-1P-027（core 考古先行） |
-| 3.4 | 多维组合过滤 | 单维切换 | 缺失 | EXT-1P-038 |
-| 3.5 | Trash（已删列表+恢复） | 无 Trash 档（desktop/core 有 restore 能力，桥未出） | 缺失 | EXT-1P-037 |
-| 3.6 | 大 vault 虚拟滚动 | 全量 DOM 渲染 | 缺失 | EXT-1P-039（500 项仿真定阈值后惰性渲染） |
-| 3.7 | 大 vault 列表行信息（标题+用户名+域） | 行含 title+username_hint；域待 026 桥出 | 偏差 | EXT-1P-026 |
+| #   | 1Password 行为                             | persona 现状                                           | 状态 | 证据                                                      |
+| --- | ------------------------------------------ | ------------------------------------------------------ | ---- | --------------------------------------------------------- |
+| 3.1 | 分类过滤（All Items/Logins/Credit Cards…） | kindbar 五档（all/favorite/password/totp/bank_card）   | 偏差 | EXT-1P-036（侧栏档位补齐）+ 028（identity/note/api kind） |
+| 3.2 | Favorites ★ 标记与过滤                     | Favorites 档过滤 UI 有；★ toggle 走假 flag（无写路径） | 缺失 | EXT-1P-025（协议 v9 is_favorite + set_favorite）          |
+| 3.3 | Tags 标签与导航位                          | 无 tag 面                                              | 缺失 | EXT-1P-027（core 考古先行）                               |
+| 3.4 | 多维组合过滤                               | 单维切换                                               | 缺失 | EXT-1P-038                                                |
+| 3.5 | Trash（已删列表+恢复）                     | 无 Trash 档（desktop/core 有 restore 能力，桥未出）    | 缺失 | EXT-1P-037                                                |
+| 3.6 | 大 vault 虚拟滚动                          | 全量 DOM 渲染                                          | 缺失 | EXT-1P-039（500 项仿真定阈值后惰性渲染）                  |
+| 3.7 | 大 vault 列表行信息（标题+用户名+域）      | 行含 title+username_hint；域待 026 桥出                | 偏差 | EXT-1P-026                                                |
 
 ## 四、条目详情面
 
-| # | 1Password 行为 | persona 现状 | 状态 | 证据 |
-|---|---|---|---|---|
-| 4.1 | 登录项详情（用户名/密码掩码/2FA 实码倒计时） | 三行 + copy 自动清剪贴板倒计时 + totp 实码 | 对齐 | popupDetail.test.ts（ticker/clear 全覆盖） |
+| #   | 1Password 行为                                     | persona 现状                               | 状态 | 证据                                                            |
+| --- | -------------------------------------------------- | ------------------------------------------ | ---- | --------------------------------------------------------------- |
+| 4.1 | 登录项详情（用户名/密码掩码/2FA 实码倒计时）       | 三行 + copy 自动清剪贴板倒计时 + totp 实码 | 对齐 | popupDetail.test.ts（ticker/clear 全覆盖）                      |
 | 4.2 | 银行卡详情（卡号/持卡人/有效期；CVV 不显示仅复制） | **get_item_detail（协议 v9）+ 卡片脸六行** | 已修 | EXT-1P-023 `889fc05`；item_detail.rs；popup-carddetail-demo.png |
-| 4.3 | 详情底部 Added/Updated/Last used 元数据 | 无时间戳脚注 | 缺失 | EXT-1P-031（get_item_detail 载荷加三戳） |
-| 4.4 | 自定义字段（Custom Fields 区+逐字段复制） | core/desktop 已有，桥未出 | 缺失 | EXT-1P-033（fields[] 进 get_item_detail） |
-| 4.5 | Secure Note 只读详情 | kind 值与详情档未落地 | 缺失 | EXT-1P-035（上游 028） |
-| 4.6 | Identity 详情+填表 | 无 | 缺失 | EXT-1P-047（探路行） |
-| 4.7 | Documents/Attachments 面 | core/desktop 已有，桥未出 | 缺失 | EXT-1P-048 |
-| 4.8 | SSH key 条目面 | persona-ssh-agent 独立存在，未以条目进桥 | 缺失 | EXT-1P-049（探路行） |
+| 4.3 | 详情底部 Added/Updated/Last used 元数据            | 无时间戳脚注                               | 缺失 | EXT-1P-031（get_item_detail 载荷加三戳）                        |
+| 4.4 | 自定义字段（Custom Fields 区+逐字段复制）          | core/desktop 已有，桥未出                  | 缺失 | EXT-1P-033（fields[] 进 get_item_detail）                       |
+| 4.5 | Secure Note 只读详情                               | kind 值与详情档未落地                      | 缺失 | EXT-1P-035（上游 028）                                          |
+| 4.6 | Identity 详情+填表                                 | 无                                         | 缺失 | EXT-1P-047（探路行）                                            |
+| 4.7 | Documents/Attachments 面                           | core/desktop 已有，桥未出                  | 缺失 | EXT-1P-048                                                      |
+| 4.8 | SSH key 条目面                                     | persona-ssh-agent 独立存在，未以条目进桥   | 缺失 | EXT-1P-049（探路行）                                            |
 
 ## 五、条目创建与编辑
 
-| # | 1Password 行为 | persona 现状 | 状态 | 证据 |
-|---|---|---|---|---|
-| 5.1 | 顶部 + New Item → 登录项表单（name/username/password/域预填） | **newItemBtn + 新建登录项面**（save_credential 零新协议复用，origin 预填/无 origin 禁提交） | 已修 | EXT-1P-034 `9bb3ca9`；popup-newitem-*.png；popupNewItem.test.ts |
-| 5.2 | 表单内调生成器填密码 | niGenerate（generatePassword length 20） | 已修 | 同上 |
-| 5.3 | 编辑已有条目全部字段 | 桥无 update-item 全字段命令（save_credential 仅更新密码） | 缺失 | 未拆行——依赖 031/033 载荷落地后拆（编辑面=1P 编辑表单对照，代价大，先记账） |
-| 5.4 | 新建其他类型条目（card/note/identity…） | 仅登录项 | 缺失 | 随 028 kind 面拆步 |
+| #   | 1Password 行为                                                | persona 现状                                                                                | 状态 | 证据                                                                        |
+| --- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------- |
+| 5.1 | 顶部 + New Item → 登录项表单（name/username/password/域预填） | **newItemBtn + 新建登录项面**（save_credential 零新协议复用，origin 预填/无 origin 禁提交） | 已修 | EXT-1P-034 `9bb3ca9`；popup-newitem-\*.png；popupNewItem.test.ts            |
+| 5.2 | 表单内调生成器填密码                                          | niGenerate（generatePassword length 20）                                                    | 已修 | 同上                                                                        |
+| 5.3 | 编辑已有条目全部字段                                          | 桥无 update-item 全字段命令（save_credential 仅更新密码）                                   | 缺失 | 未拆行——依赖 031/033 载荷落地后拆（编辑面=1P 编辑表单对照，代价大，先记账） |
+| 5.4 | 新建其他类型条目（card/note/identity…）                       | 仅登录项                                                                                    | 缺失 | 随 028 kind 面拆步                                                          |
 
 ## 六、生成器（Generator）
 
-| # | 1Password 行为 | persona 现状 | 状态 | 证据 |
-|---|---|---|---|---|
-| 6.1 | Characters/Passphrase 双模式分段控件 | seg 分段 + 词数 3-10 与 native 校验对齐 | 对齐 | EXT-1P-017 `d089f4b`；genMode.test.ts |
-| 6.2 | 强度条 | zxcvbn 分数条（genStrength） | 对齐 | popup-strength-demo.png |
-| 6.3 | 生成历史（跨会话保留） | 会话级（popup 关即失） | 偏差 | EXT-1P-041（chrome.storage.local 上限 20 条+清空钮） |
-| 6.4 | 复制并关闭/填充到聚焦框 | genCopy（不自动清）/genFill 已有 | 对齐 | EXT-1P-042 核对行待跑（禁用态细节） |
-| 6.5 | 生成器独立页/侧栏位（1P 左栏 Generator 项） | popup 内嵌生成卡 | 偏差 | 随 036 侧栏档位评估 |
+| #   | 1Password 行为                              | persona 现状                            | 状态 | 证据                                                 |
+| --- | ------------------------------------------- | --------------------------------------- | ---- | ---------------------------------------------------- |
+| 6.1 | Characters/Passphrase 双模式分段控件        | seg 分段 + 词数 3-10 与 native 校验对齐 | 对齐 | EXT-1P-017 `d089f4b`；genMode.test.ts                |
+| 6.2 | 强度条                                      | zxcvbn 分数条（genStrength）            | 对齐 | popup-strength-demo.png                              |
+| 6.3 | 生成历史（跨会话保留）                      | 会话级（popup 关即失）                  | 偏差 | EXT-1P-041（chrome.storage.local 上限 20 条+清空钮） |
+| 6.4 | 复制并关闭/填充到聚焦框                     | genCopy（不自动清）/genFill 已有        | 对齐 | EXT-1P-042 核对行待跑（禁用态细节）                  |
+| 6.5 | 生成器独立页/侧栏位（1P 左栏 Generator 项） | popup 内嵌生成卡                        | 偏差 | 随 036 侧栏档位评估                                  |
 
 ## 七、Watchtower
 
-| # | 1Password 行为 | persona 现状 | 状态 | 证据 |
-|---|---|---|---|---|
-| 7.1 | 弱密码/复用/无 2FA/陈旧 四桶 | 四桶 health_scan 渲染 | 对齐 | popup-watchtower-demo.png；popupWatchtower.test.ts |
-| 7.2 | 泄露检查（HIBP k-匿名） | bridge 路径恒 skipped（不联网） | 缺失 | EXT-1P-029 |
-| 7.3 | 桶点击下钻到条目列表 | 桶只渲染计数 | 缺失 | EXT-1P-043 |
-| 7.4 | http 不安全站点桶 | 无此桶 | 缺失 | 归 043 行内 native 补桶 |
+| #   | 1Password 行为               | persona 现状                    | 状态 | 证据                                               |
+| --- | ---------------------------- | ------------------------------- | ---- | -------------------------------------------------- |
+| 7.1 | 弱密码/复用/无 2FA/陈旧 四桶 | 四桶 health_scan 渲染           | 对齐 | popup-watchtower-demo.png；popupWatchtower.test.ts |
+| 7.2 | 泄露检查（HIBP k-匿名）      | bridge 路径恒 skipped（不联网） | 缺失 | EXT-1P-029                                         |
+| 7.3 | 桶点击下钻到条目列表         | 桶只渲染计数                    | 缺失 | EXT-1P-043                                         |
+| 7.4 | http 不安全站点桶            | 无此桶                          | 缺失 | 归 043 行内 native 补桶                            |
 
 ## 八、设置与锁定
 
-| # | 1Password 行为 | persona 现状 | 状态 | 证据 |
-|---|---|---|---|---|
-| 8.1 | 自动锁定超时档位 | 桥无 get/set_autolock；popup 设置区无锁定项 | 缺失 | EXT-1P-044 |
-| 8.2 | 顶栏常驻锁定按钮 | 无 lock 命令、无锁钮 | 缺失 | EXT-1P-030 |
-| 8.3 | 填充快捷键（1P Ctrl+Shift+L 习惯） | manifest 仅 2 命令 | 缺失 | EXT-1P-045（fill_suggested） |
-| 8.4 | 快捷键面板 | Diagnostics 区有 shortcuts 行 | 对齐 | popup-shortcuts-diag.png（046 核对行待跑） |
-| 8.5 | 域策略（trusted/blocked） | 手动信任/拉黑 + 填充策略门 | 对齐 | Domain security 区；domainPolicy.test.ts |
-| 8.6 | 无痕窗口策略 | 无痕抑制保存/密写，保留填充 | persona 独有实现路径 | EXT-1P-019 `db3e3cb`（1P 亦有无痕处理，行为同位） |
+| #   | 1Password 行为                     | persona 现状                                | 状态                 | 证据                                              |
+| --- | ---------------------------------- | ------------------------------------------- | -------------------- | ------------------------------------------------- |
+| 8.1 | 自动锁定超时档位                   | 桥无 get/set_autolock；popup 设置区无锁定项 | 缺失                 | EXT-1P-044                                        |
+| 8.2 | 顶栏常驻锁定按钮                   | 无 lock 命令、无锁钮                        | 缺失                 | EXT-1P-030                                        |
+| 8.3 | 填充快捷键（1P Ctrl+Shift+L 习惯） | manifest 仅 2 命令                          | 缺失                 | EXT-1P-045（fill_suggested）                      |
+| 8.4 | 快捷键面板                         | Diagnostics 区有 shortcuts 行               | 对齐                 | popup-shortcuts-diag.png（046 核对行待跑）        |
+| 8.5 | 域策略（trusted/blocked）          | 手动信任/拉黑 + 填充策略门                  | 对齐                 | Domain security 区；domainPolicy.test.ts          |
+| 8.6 | 无痕窗口策略                       | 无痕抑制保存/密写，保留填充                 | persona 独有实现路径 | EXT-1P-019 `db3e3cb`（1P 亦有无痕处理，行为同位） |
 
 ## 九、persona 独有（1P 无对应，T3 红线：不得丢）
 
-| # | 能力 | 现状 | 证据 |
-|---|---|---|---|
+| #   | 能力                                                                     | 现状                                                 | 证据                                                      |
+| --- | ------------------------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------- |
 | 9.1 | **设备同步**：SRP 设备注册/登录/设备清单 + 登录感知 herald（新设备告警） | 三端共享 C ABI（Android E2E 已验）；popup Account 区 | MOBILE_HARMONY_BRIDGE.md；account.rs；E2E 台账 2026-11-29 |
-| 9.2 | **加入同步组**（Connect server push/pull/冲突裁决 adopt） | popup cloudConnect + Pull/Push + conflict 行 | cloudSync.test.ts；conflict UI 行 |
-| 9.3 | **NMH 本地桥架构**（native messaging → persona bridge daemon，26 方法） | 全部扩展能力底座 | DESIGN-1PASSWORD.md |
-| 9.4 | passkey provider（create/assert + 桌面审批门） | 协议 v2 passkey 面 | passkey*.rs；contextMenu |
-| 9.5 | 域上下文建议（Stage 4 context hint 行） | context.toml host/project 正则 | suggestions.rs |
+| 9.2 | **加入同步组**（Connect server push/pull/冲突裁决 adopt）                | popup cloudConnect + Pull/Push + conflict 行         | cloudSync.test.ts；conflict UI 行                         |
+| 9.3 | **NMH 本地桥架构**（native messaging → persona bridge daemon，26 方法）  | 全部扩展能力底座                                     | DESIGN-1PASSWORD.md                                       |
+| 9.4 | passkey provider（create/assert + 桌面审批门）                           | 协议 v2 passkey 面                                   | passkey\*.rs；contextMenu                                 |
+| 9.5 | 域上下文建议（Stage 4 context hint 行）                                  | context.toml host/project 正则                       | suggestions.rs                                            |
 
 ## 十、明确不做（出范围）
 
