@@ -269,3 +269,43 @@
 - [x] PERSONA-MOBILE-002 P0 Android 可用包 + DEVALERT 联动（`1290d9f`，2026-11-28）：**桥/代码面**——`core/src/auth/remote_http.rs` 新增 `devices(bearer)`（GET `/api/v1/auth/devices`，Bearer，响应 JSON 原样透传）+ 单测（路径/头/body 往返）；`mobile/rust/src/remote.rs`（新）三 C ABI：`persona_remote_register_device`（引导令牌注册）/ `persona_remote_login`（SRP 登录即设备指纹上报；`data` 含 token 15min TTL / expires_in_secs / session_key_fingerprint，裸 session_key 不过桥）/ `persona_remote_devices`（设备清单）；`with_provider` 统一异步装配（anyhow 错误面）；证据包与 business 层同构 `{"ok":bool,"error"?,"data"?}`；`jni_android.rs` 三显式 JNI 转发 + Kotlin `PersonaBridge` 三 external fun；共享 C ABI 使 iOS/鸿蒙零改动即可接线（P1/P2）；**E2E 实测抓到的桥语义 bug 已修**：parseBusiness 返回整个信封，注册/登录 UI 初始误读顶层字段（显示空设备名/空 token）→ 改读 `data` 子对象。**Android UI**：Settings tab 远程区（服务器/引导令牌/设备名/设备密码 + 注册/SRP 登录/刷新清单三按钮）；设备名默认 `"android-" + Build.MODEL`（白名单清洗，48 字符）；网络调用全在后台线程（JNI 侧阻塞 tokio runtime 不占 UI 线程）；token 仅内存持有。`app/build.gradle.kts` abiFilters 增加 x86_64（模拟器实测；CI 仍仅产 arm64）；README 增桥语义、三端基线差距表（凭据增删改/生物识别/加入同步组/自动锁定等真实缺口如实登记）、NDK/E2E 配方。**门禁**：`cargo test -p persona-mobile` 21 绿、`cargo test -p persona-core --lib --features remote-auth` 1259 绿（含 devices 往返）、两 crate clippy `-D warnings` 0、根 `cargo fmt --all -- --check` 干净、两台 ABI .so 均验含 3 新 JNI 符号、`./gradlew :app:assembleDebug` BUILD SUCCESSFUL。**Android 模拟器实测**（persona-m1 = emulator-5554 x86_64，APK 14.8MB 安装成功）：vault 初始化 → 解锁 → 锁定 → 再解锁 → Data tab 浏览（共 0 条凭据，空库）全走通；设置页填 `http://10.0.2.2:18903` + 引导令牌 + 设备名 + 设备密码 → 注册设备 → SRP 登录 → 设备清单（2 台，行内显示 IP/geo/ok/fail）；server 日志实证 `SRP device registered operator=bootstrap device=android-sdk_gphone64_x86_64` + `SRP login OK device=android-sdk_gphone64_x86_64`；DEVALERT 告警闭环实证：首台设备按设计 INFO 不告警，第二台设备 `android-pixel-7-test` 登录触发 heraldd `[warning] New device login: android-pixel-7-test`（`device: … | ip: 127.0.0.1 | location: v4-127.0.0 | result: success`）。截图 `/tmp/mobile-e2e/shots/01..10-*.png`、herald `New device login` 原文见本行（临时目录）。**设备清单行内 ok=1/fail=0** 与服务器台账一致。**待续**：P1 iOS（imac Xcode 构建/真机）、P2 鸿蒙（napi 层设计先行）；生物识别/iOS AutoFill/同步组加入 UI 已在基线表登记为缺口。
 - [x] PERSONA-MOBILE-002 P1 iOS 代码面（`ba24ef0`，2026-11-28）：共享 C ABI 三远程函数（remote.rs `extern "C"`，静态库直接携带）→ `Persona.h` 三声明（英文注释：信封键名/所有权/NULL 约定/禁 UI 线程调用/裸 session_key 不过桥）→ `PersonaBridge.swift` 三 Swift 包装 + `parseBusiness`（BusinessEnvelope{ok,error,data}，null/非 JSON 落失败臂）+ `ownedString`（const→mutable 指针转换同 persona_version 既有模式）→ `ContentView.swift` 「服务器登录感知」Section（注册/SRP 登录/刷新清单；FFI 阻塞 tokio runtime，全走 `DispatchQueue.global` + 主线程回跳；设备名默认 `ios-<UIDevice.name>` 白名单清洗 48 字符；token 仅内存）→ `BridgeSmokeTests` 四个信封解析纯 Swift 单测（成功/失败/nil/非 JSON，无需桥可在任何编译环境跑）。**构建验收阻塞（如实登记）**：imac 实为 **Windows+WSL2**（实测 `uname`=microsoft-standard-WSL2、无 rustc、更无 Xcode）——「iOS 构建落 imac」的派单前提不成立；`cargo check --target aarch64-apple-ios` 在 Linux 被 cc-rs 的 xcrun 依赖挡死（预期）。剩余：真 macOS 硬件上的静态库链接 + `xcodegen gen` + `xcodebuild test`（含新增四测试）+ 模拟器截图走查。
 - [x] PERSONA-MOBILE-002 P2 鸿蒙设计先行（2026-11-28）：`docs/MOBILE_HARMONY_BRIDGE.md`+`.zh.md` 定稿——**核心决策：裸 N-API C shim 转发既有共享 C ABI，不用 napi-rs**（三端共用一套 native 契约是既有架构不变量：lib.rs+remote.rs 的 extern "C" 平台无关，Android JNI 只是转发、iOS 直链静态库，鸿蒙 shim 与 jni_android.rs 同构成兄弟层；napi-rs 会把重 proc-macro 链拖进 mobile/rust 且多一层重包装易漂移）。要点：OHOS rust target 双 ABI（aarch64/x86_64-unknown-linux-ohos 均 Tier 2，Linux 可交叉构建——这条腿现有舰队机即可启动）+ DevEco 默认模板 cpp/ 目录承载 shim + CMake IMPORTED 链预构建 .so + napi 模块 12 导出全 JSON 信封透传 + PersonaBridge.ets stub 换真调用签名不变 + 同步 napi + ArkTS taskpool（Android 模式的镜像）+ UI 补齐 Android 同款三屏；DEVALERT 联动零特例（同一批函数，Android E2E 已验证）。开放问题三项（napi 模块命名/OHOS SDK 无处部署/HUKS 未来接 BiometricProvider 缝）。实现与 HAP 验收等 DevEco 环境（仅 Windows/macOS）。
+
+## 浏览器扩展对标 1Password：三轮细拆队列（2026-11-29 用户令「继续对标 1P 浏览器插件，对照着抄，先拆很细的 todo」）
+基准：DESIGN-1PASSWORD.md §3–§5 + 2026-11-29 实仓考古（`protocol.rs:135` SuggestionItem 仅 item_id/title/username_hint/match_strength/credential_type/identity、`popupFilter.ts:10` KIND_FILTERS 仅 all/favorite/password/totp/bank_card 五档、`popup.ts:325` genHistory 仅会话级不落盘、`content/icons.ts` 页内 icon+generator icon 已存在、`settings.ts` 无锁定超时项、`manifest.json` commands 仅 2 个、`save.rs:181` save_credential create 分支复用面）——证据内联各行。既有 EXT-1P-000..030 原位不动，本段 031+ 只填它们覆盖之外的面，依赖处标「上游 EXT-1P-0xx」。
+**范围外登记（沿用前两段裁决，本段新裁 4 项）**：SSO/universal-sign-on、devtools panel、tooltip/tutorial、密码显隐（zero-knowledge，native copy+自动清除已替代）；新裁：Share 条目分享（persona 无对等服务面）、多账户/多库切换器（单运营者单库架构，账户命令已有但无 1P 式 avatar 切换 UI）、Chrome app 全页 vault（低优先既有口径）、生成器历史服务端同步（本地持久即可对标）。
+**每行通用门禁**：typecheck + jest 全绿 + 涉及面截图（页内面加 CI 同款 zip 仿真），绿才 push；commit 英文无 AI 痕迹；native 行与扩展行同票。
+**建议动工序**：034（零协议新建条目，最高频 1P 闭环）→ 023 → 031/033（共用 023 的 get_item_detail）→ 024 → 026 → 025/030 → 041 → 042 → 036 → 043 → 044 → 037 → 038 → 039 → 032 → 035 → 048 → 045/047（探路行最后）。
+
+### A. 详情面（1Password 双栏右栏）
+- [ ] EXT-1P-031 详情元数据脚注（上游 023）：1P 详情底部 Added/Updated/Last used 三行；SuggestionItem 无时间戳（protocol.rs:135 实证）→ get_item_detail 载荷带 created_at/updated_at/last_used_at → popupDetail 增 footer 区（i18n en/zh_CN 3 键）→ jest+截图
+- [ ] EXT-1P-032 Open & Fill（上游 026）：1P 详情/建议卡 URL 行点击「打开并填充」：tabs.create → load 等待 → request_fill（loginSteps 序列复用）→ 页内 e2e 仿真
+- [ ] EXT-1P-033 自定义字段面（上游 023）：core `service.custom_fields`/`set_custom_fields`（service/credentials.rs:510/532）已存在、desktop 命令面已有（commands/credentials.rs:322/354）→ get_item_detail 载荷加 fields[]（label/value/copy-only 语义同 §8 field）→ popupDetail fields 区渲染+逐字段 copy → jest+截图
+- [ ] EXT-1P-035 secure note 只读详情（上游 028 kind 落地后）：SecureNoteData 文本全文渲染（copy-only，不显隐）；popupDetail kind 分支出 note 档
+
+### B. 条目创建与编辑（1P「+ New Item」对标）
+- [ ] EXT-1P-034 popup「新建登录项」面：1P 顶部 + 按钮同位。**native 零新协议**——复用 save_credential create 分支（save.rs:181-196：active_identity_id + name_hint + origin→url/username 后补丁 + user_gesture 门）→ popup + 按钮 → 极简表单（name/username/password，URL 预填当前 tab origin；无 tab origin 时禁用提交=与 native origin_to_host 门对齐）→ jest+e2e（建条→列表出现→detail 可开）
+
+### C. 列表面与过滤
+- [ ] EXT-1P-036 分类档位补齐：1P 侧栏 All Items/Logins/Credit Cards/Secure Notes/Identities/Passkeys/SSH/Trash/Watchtower/Generator/Settings；KIND_FILTERS 现五档（popupFilter.ts:10）→ 逐档核缺补 KIND_FILTERS+popupNav 导航位（依赖 028 的 kind 值落地；passkey 档可先行——passkey_list 协议已有）
+- [ ] EXT-1P-037 Trash 档（上游 028 kind 面）：1P 侧栏 Trash：native 新命令 list_deleted + restore（desktop restore_credential_version commands/credentials.rs:444 已有、core service restore 418 已有，桥未出）→ popup Trash 档列表+恢复动作+删除确认沿用既有语义
+- [ ] EXT-1P-038 组合过滤：popupFilter 现单维切换 → fav+tag+kind AND 组合（1P 多维并存的过滤语义）；tag 维依赖 027
+- [ ] EXT-1P-039 大 vault 列表性能：1P 虚拟滚动；persona 列表全量 DOM → __fixtures__ 造 500 项仿真实测（帧率/构建节点数阈值），超阈值惰性渲染（分批 append 或行池）→ jest 性能断言（节点数上限）
+
+### D. 生成器
+- [ ] EXT-1P-040 口令短语/字符双模式核对行：genMode.ts 已双模式（characters/passphrase，words 3-10 与 native 校验对齐）→ 核对 popup.html 生成器区模式切换 UI 是否随 Phase1 落位（gen-* 9 id 与双模式开关）→ 缺则补 UI；预期多为核对通过（快行）
+- [ ] EXT-1P-041 生成器历史持久化：popup.ts:325 现会话级（popup 关即失）；1P 跨会话保留 → chrome.storage.local（上限 20 条，不进 vault=非秘密面，免新协议）+ 设置面清空按钮 + i18n 键 → jest
+- [ ] EXT-1P-042 生成器动作补齐核对行：genCopy/genFill 已有（popup.ts:319-320）→ 核对「复制并关闭」「填充到聚焦框」行为与 1P 一致（fill 无聚焦框时的禁用态）→ 快行
+
+### E. Watchtower 下钻
+- [ ] EXT-1P-043 桶下钻列表：popupWatchtower 现四桶 weak/reused/no_totp/stale（popupWatchtower.ts:37,46）→ 每桶点击→过滤到对应列表（复用 popupFilter 维度）+ breach 桶位随 029 增；health_scan 回包字段核对（unsecure http 站点桶 1P 有、persona 四桶无 → 缺则归 native 侧补桶，行内注明）
+
+### F. 设置与快捷键
+- [ ] EXT-1P-044 自动锁定设置面：settings.ts 无锁定项（grep 实证）；desktop autolock.rs 命令面已有 → 桥新命令 get/set_autolock（桌面配置读写，桥出即可）→ popup 设置区加超时下拉（1P 同档位：立即/1m/5m/15m/1h/从不）→ jest+桥测试
+- [ ] EXT-1P-045 建议填充快捷键：manifest commands 现 2 个（_execute_action/open_search）→ 新增 fill_suggested（默认 Ctrl+Shift+L 对标 1P fill 习惯）→ background 命令处理→当前 tab 最佳建议直接 request_fill → manifest.test 扩断言
+- [ ] EXT-1P-046 快捷键面板：设置区展示已注册 commands 及其键位（chrome.commands.getAll）→ 静态渲染+i18n → jest+截图
+
+### G. 探路行（大件，先立行后拆步）
+- [ ] EXT-1P-047 Identity 档填充探路：1P Identities 填地址/电话/姓名表单 → core IdentityData/Identity 模型考古 + formScanner 地址字段识别可行性 → 结论行（做/不做/降级面），做了再拆步
+- [ ] EXT-1P-048 attachments/Documents 面：core attachments.rs + desktop commands/attachments.rs 已有（桥未出）→ 桥协议 list/download/delete + popup Documents 档（下载走 chrome.downloads 需新权限，行内注明）→ 大件，先 native 后 popup
+- [ ] EXT-1P-049 SSH key kind 探路：persona-ssh-agent 已有密钥管理 → 是否以条目形态进 vault/桥（1P SSH key 面对标）→ 结论行
+- [ ] EXT-1P-050 实站两步登录走查清单：loginSteps 已有引擎 → 建立走查文档（GitHub/Google/两步式银行类 ≥3 站点 × 填充/保存/更新三流程）作为回归验收面，不新增代码则纯文档行
