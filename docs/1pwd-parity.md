@@ -41,15 +41,15 @@
 
 ## 三、Vault 列表与过滤
 
-| #   | 1Password 行为                             | persona 现状                                                            | 状态 | 证据                                                      |
-| --- | ------------------------------------------ | ----------------------------------------------------------------------- | ---- | --------------------------------------------------------- |
-| 3.1 | 分类过滤（All Items/Logins/Credit Cards…） | kindbar 五档（all/favorite/password/totp/bank_card）                    | 偏差 | EXT-1P-036（侧栏档位补齐）+ 028（identity/note/api kind） |
+| #   | 1Password 行为                             | persona 现状                                                                                                                                            | 状态 | 证据                                                                           |
+| --- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------ |
+| 3.1 | 分类过滤（All Items/Logins/Credit Cards…） | kindbar 五档（all/favorite/password/totp/bank_card）                                                                                                    | 偏差 | EXT-1P-036（侧栏档位补齐）+ 028（identity/note/api kind）                      |
 | 3.2 | Favorites ★ 标记与过滤                     | Favorites 档过滤 + **set_favorite（协议 v9 写路径，explicit 目标值幂等 + gesture 门 + identity 门）**；vault 行 ★/☆ toggle + 详情头 ★ toggle 真数据通路 | 已修 | EXT-1P-025 `8f11198`；item_detail.rs set_favorite 用例；popup-favstar-demo.png |
-| 3.3 | Tags 标签与导航位                          | 无 tag 面                                                               | 缺失 | EXT-1P-027（core 考古先行）                               |
-| 3.4 | 多维组合过滤                               | 单维切换                                                                | 缺失 | EXT-1P-038                                                |
-| 3.5 | Trash（已删列表+恢复）                     | 无 Trash 档（desktop/core 有 restore 能力，桥未出）                     | 缺失 | EXT-1P-037                                                |
-| 3.6 | 大 vault 虚拟滚动                          | 全量 DOM 渲染                                                           | 缺失 | EXT-1P-039（500 项仿真定阈值后惰性渲染）                  |
-| 3.7 | 大 vault 列表行信息（标题+用户名+域）      | 行含 title+username+域（tail hostFromMeta 早已有；建议面域由 026 补齐） | 对齐 | EXT-1P-026 `906a207`；renderCloudItems tail               |
+| 3.3 | Tags 标签与导航位                          | 无 tag 面                                                                                                                                               | 缺失 | EXT-1P-027（core 考古先行）                                                    |
+| 3.4 | 多维组合过滤                               | 单维切换                                                                                                                                                | 缺失 | EXT-1P-038                                                                     |
+| 3.5 | Trash（已删列表+恢复）                     | 无 Trash 档（desktop/core 有 restore 能力，桥未出）                                                                                                     | 缺失 | EXT-1P-037                                                                     |
+| 3.6 | 大 vault 虚拟滚动                          | 全量 DOM 渲染                                                                                                                                           | 缺失 | EXT-1P-039（500 项仿真定阈值后惰性渲染）                                       |
+| 3.7 | 大 vault 列表行信息（标题+用户名+域）      | 行含 title+username+域（tail hostFromMeta 早已有；建议面域由 026 补齐）                                                                                 | 对齐 | EXT-1P-026 `906a207`；renderCloudItems tail                                    |
 
 ## 四、条目详情面
 
@@ -75,13 +75,13 @@
 
 ## 六、生成器（Generator）
 
-| #   | 1Password 行为                              | persona 现状                            | 状态 | 证据                                                 |
-| --- | ------------------------------------------- | --------------------------------------- | ---- | ---------------------------------------------------- |
-| 6.1 | Characters/Passphrase 双模式分段控件        | seg 分段 + 词数 3-10 与 native 校验对齐 | 对齐 | EXT-1P-017 `d089f4b`；genMode.test.ts                |
-| 6.2 | 强度条                                      | zxcvbn 分数条（genStrength）            | 对齐 | popup-strength-demo.png                              |
-| 6.3 | 生成历史（跨会话保留）                      | genHistoryStore 持久化 chrome.storage.local（上限 20 条，storage 故障降级会话级）+ 生成卡内 Clear history 钮 | 已修 | EXT-1P-041 `60232fa`；genHistoryStore.test.ts；popup-genhistory-demo.png |
-| 6.4 | 复制并关闭/填充到聚焦框                     | copy/fill 成功后 600ms 反馈即关窗（1P copy&close 同位，失败不关）；genFill 无密码目标时禁用+提示 title（probe 三段链，布尔过境） | 对齐 | EXT-1P-042 `2cf45a2`；popup-genfill-{disabled,enabled}-demo.png |
-| 6.5 | 生成器独立页/侧栏位（1P 左栏 Generator 项） | popup 内嵌生成卡                        | 偏差 | 随 036 侧栏档位评估                                  |
+| #   | 1Password 行为                              | persona 现状                                                                                                                     | 状态 | 证据                                                                     |
+| --- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------ |
+| 6.1 | Characters/Passphrase 双模式分段控件        | seg 分段 + 词数 3-10 与 native 校验对齐                                                                                          | 对齐 | EXT-1P-017 `d089f4b`；genMode.test.ts                                    |
+| 6.2 | 强度条                                      | zxcvbn 分数条（genStrength）                                                                                                     | 对齐 | popup-strength-demo.png                                                  |
+| 6.3 | 生成历史（跨会话保留）                      | genHistoryStore 持久化 chrome.storage.local（上限 20 条，storage 故障降级会话级）+ 生成卡内 Clear history 钮                     | 已修 | EXT-1P-041 `60232fa`；genHistoryStore.test.ts；popup-genhistory-demo.png |
+| 6.4 | 复制并关闭/填充到聚焦框                     | copy/fill 成功后 600ms 反馈即关窗（1P copy&close 同位，失败不关）；genFill 无密码目标时禁用+提示 title（probe 三段链，布尔过境） | 对齐 | EXT-1P-042 `2cf45a2`；popup-genfill-{disabled,enabled}-demo.png          |
+| 6.5 | 生成器独立页/侧栏位（1P 左栏 Generator 项） | popup 内嵌生成卡                                                                                                                 | 偏差 | 随 036 侧栏档位评估                                                      |
 
 ## 七、Watchtower
 
