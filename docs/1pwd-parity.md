@@ -53,16 +53,16 @@
 
 ## 四、条目详情面
 
-| #   | 1Password 行为                                     | persona 现状                               | 状态 | 证据                                                            |
-| --- | -------------------------------------------------- | ------------------------------------------ | ---- | --------------------------------------------------------------- |
-| 4.1 | 登录项详情（用户名/密码掩码/2FA 实码倒计时）       | 三行 + copy 自动清剪贴板倒计时 + totp 实码 | 对齐 | popupDetail.test.ts（ticker/clear 全覆盖）                      |
-| 4.2 | 银行卡详情（卡号/持卡人/有效期；CVV 不显示仅复制） | **get_item_detail（协议 v9）+ 卡片脸六行** | 已修 | EXT-1P-023 `889fc05`；item_detail.rs；popup-carddetail-demo.png |
+| #   | 1Password 行为                                     | persona 现状                                                            | 状态 | 证据                                                            |
+| --- | -------------------------------------------------- | ----------------------------------------------------------------------- | ---- | --------------------------------------------------------------- |
+| 4.1 | 登录项详情（用户名/密码掩码/2FA 实码倒计时）       | 三行 + copy 自动清剪贴板倒计时 + totp 实码                              | 对齐 | popupDetail.test.ts（ticker/clear 全覆盖）                      |
+| 4.2 | 银行卡详情（卡号/持卡人/有效期；CVV 不显示仅复制） | **get_item_detail（协议 v9）+ 卡片脸六行**                              | 已修 | EXT-1P-023 `889fc05`；item_detail.rs；popup-carddetail-demo.png |
 | 4.3 | 详情底部 Added/Updated/Last used 元数据            | get_item_detail 三戳（RFC3339，never-read 省略）+ `.detail-meta` footer | 已修 | EXT-1P-031 `80d1ae7`；item_detail.rs；popup-detailmeta-demo.png |
-| 4.4 | 自定义字段（Custom Fields 区+逐字段复制）          | core/desktop 已有，桥未出                  | 缺失 | EXT-1P-033（fields[] 进 get_item_detail）                       |
-| 4.5 | Secure Note 只读详情                               | kind 值与详情档未落地                      | 缺失 | EXT-1P-035（上游 028）                                          |
-| 4.6 | Identity 详情+填表                                 | 无                                         | 缺失 | EXT-1P-047（探路行）                                            |
-| 4.7 | Documents/Attachments 面                           | core/desktop 已有，桥未出                  | 缺失 | EXT-1P-048                                                      |
-| 4.8 | SSH key 条目面                                     | persona-ssh-agent 独立存在，未以条目进桥   | 缺失 | EXT-1P-049（探路行）                                            |
+| 4.4 | 自定义字段（Custom Fields 区+逐字段复制）          | core/desktop 已有，桥未出                                               | 缺失 | EXT-1P-033（fields[] 进 get_item_detail）                       |
+| 4.5 | Secure Note 只读详情                               | kind 值与详情档未落地                                                   | 缺失 | EXT-1P-035（上游 028）                                          |
+| 4.6 | Identity 详情+填表                                 | 无                                                                      | 缺失 | EXT-1P-047（探路行）                                            |
+| 4.7 | Documents/Attachments 面                           | core/desktop 已有，桥未出                                               | 缺失 | EXT-1P-048                                                      |
+| 4.8 | SSH key 条目面                                     | persona-ssh-agent 独立存在，未以条目进桥                                | 缺失 | EXT-1P-049（探路行）                                            |
 
 ## 五、条目创建与编辑
 
