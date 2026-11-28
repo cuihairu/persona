@@ -424,10 +424,31 @@ if (genHistoryClearButton) {
     });
 }
 
-// Copy the generated password via the page clipboard. This deliberately does
-// NOT go through the native bridge copy command: that path is vault-item
-// scoped and auto-clears; a generated password is not a vault item, so the
-// copied value stays on the clipboard (the button title says so).
+// genFill is only honest when the page can actually take the fill (1P
+// disables "fill in page" without a password target): probe the active tab
+// once at open. The page cannot gain focus while the popup is up, so the
+// answer holds for this popup session; probe failure (no content script,
+// chrome:// pages) means not fillable.
+let genFillAvailable = false;
+void chrome.runtime
+    .sendMessage({ type: 'persona_gen_fill_probe' })
+    .then((response: { ok?: boolean; fillable?: boolean } | null) => {
+        genFillAvailable = Boolean(response?.ok && response?.fillable);
+        genFillButton?.toggleAttribute('disabled', !genFillAvailable);
+        if (!genFillAvailable) {
+            genFillButton?.setAttribute(
+                'title',
+                chrome.i18n.getMessage('popupGenFillNoTargetTitle') || 'No password field on this page'
+            );
+        }
+    })
+    .catch(() => null);
+
+// Copy the generated password via the page clipboard, then close the popup
+// (1P copy-and-close semantics). This deliberately does NOT go through the
+// native bridge copy command: that path is vault-item scoped and
+// auto-clears; a generated password is not a vault item, so the copied
+// value stays on the clipboard (the button title says so).
 let genCopyResetTimer: ReturnType<typeof setTimeout> | null = null;
 if (genCopyButton) {
     genCopyButton.addEventListener('click', async () => {
@@ -439,6 +460,7 @@ if (genCopyButton) {
             return;
         }
         genCopyButton.textContent = chrome.i18n.getMessage('popupGenCopied') || 'Copied';
+        setTimeout(() => window.close(), 600);
         if (genCopyResetTimer !== null) clearTimeout(genCopyResetTimer);
         genCopyResetTimer = setTimeout(() => {
             if (genCopyButton) {
@@ -456,6 +478,7 @@ if (genFillButton) {
     genFillButton.addEventListener('click', async () => {
         const password = genResultEl?.textContent ?? '';
         if (!password || password === '—' || password.startsWith('Error:')) return;
+        if (!genFillAvailable) return;
         const response = await chrome.runtime
             .sendMessage({ type: 'persona_fill_generated', value: password })
             .catch(() => null);
@@ -463,6 +486,9 @@ if (genFillButton) {
         genFillButton.textContent =
             chrome.i18n.getMessage(filled ? 'popupGenFilled' : 'popupGenNoField') ||
             (filled ? 'Filled' : 'No field');
+        // a real fill hands control back to the page (1P semantics); a
+        // "no field" answer keeps the popup up so the user can react
+        if (filled) setTimeout(() => window.close(), 600);
         if (genFillResetTimer !== null) clearTimeout(genFillResetTimer);
         genFillResetTimer = setTimeout(() => {
             if (genFillButton) {

@@ -302,6 +302,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return true;
     }
 
+    // GenFill availability probe for the popup (boolean only — no secret
+    // value rides this path). Same active-tab relay as the fill itself;
+    // tabs without our content script answer not fillable.
+    if (message?.type === 'persona_gen_fill_probe') {
+        chrome.tabs.query({ active: true, currentWindow: true }).then(async (tabs) => {
+            const tabId = tabs[0]?.id;
+            if (!tabId) {
+                sendResponse({ ok: false, fillable: false });
+                return;
+            }
+            try {
+                const res = await chrome.tabs.sendMessage(tabId, { type: 'persona_gen_fill_probe' });
+                sendResponse(res ?? { ok: false, fillable: false });
+            } catch {
+                sendResponse({ ok: false, fillable: false });
+            }
+        });
+        return true;
+    }
+
     // Pending-save hand-off across navigations (memory-backed session area).
     if (message?.type === 'persona_stash_pending_save') {
         handleStashPendingSave(message.entry)

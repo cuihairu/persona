@@ -208,5 +208,8 @@
   },
   "popupGenHistoryRestore": {
     "message": "Restore this generated password"
+  },
+  "popupGenFillNoTargetTitle": {
+    "message": "No password field on this page"
   }
 }

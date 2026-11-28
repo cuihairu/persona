@@ -208,5 +208,8 @@
   },
   "popupGenHistoryRestore": {
     "message": "恢复此生成的密码"
+  },
+  "popupGenFillNoTargetTitle": {
+    "message": "此页面没有密码输入框"
   }
 }

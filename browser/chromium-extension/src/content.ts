@@ -27,7 +27,7 @@ import { isTrustedPasskeyOrigin } from './passkeyOrigin.js';
 import { state } from './content/state.js';
 import { refreshOriginDefaults, fetchSuggestions, getDomainAssessmentCached } from './content/suggestions.js';
 import { maybeAutoFillLogin, handleKeydown, handleInputFocus } from './content/fill.js';
-import { fillGeneratedPassword, trackPasswordFocus } from './content/genFill.js';
+import { fillGeneratedPassword, pickGeneratedFillTarget, trackPasswordFocus } from './content/genFill.js';
 import { handleFillCommand } from './content/fillRequests.js';
 import { requestFill, requestTotp } from './content/fillRequests.js';
 import { showSearchOverlay, showSuggestionsOverlay } from './content/overlay.js';
@@ -84,6 +84,13 @@ function init() {
         if (message?.type === 'persona_fill_generated') {
             const filled = fillGeneratedPassword(String(message.value ?? ''));
             sendResponse({ ok: true, filled });
+        }
+
+        // Fillability probe for the popup's genFill button state: answers
+        // whether this page resolves a generated-password target. Boolean
+        // only — no value ever crosses this boundary.
+        if (message?.type === 'persona_gen_fill_probe') {
+            sendResponse({ ok: true, fillable: pickGeneratedFillTarget() !== null });
         }
 
         // Handle show suggestions command
