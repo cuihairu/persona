@@ -4,7 +4,7 @@ import { hello, requestPairingCode, finalizePairing, getPairingState, generatePa
 import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
-import { KIND_FILTERS, countByFacts, rowVisible, type KindFilter, type RowFacts } from './popupFilter.js';
+import { KIND_FILTERS, countByFacts, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
 import { estimatePasswordStrength, pushRecent } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
@@ -1182,6 +1182,12 @@ function renderSuggestions(
         row.className = 'item';
         row.dataset.action = 'fill';
         row.dataset.kind = kind;
+
+        // 1P-style weak-hit fading: TLD+1/containment-only matches dim.
+        if (isWeakMatch(item.match_strength)) {
+            row.classList.add('weak');
+            row.title = 'Weak site match';
+        }
 
         const glyph = document.createElement('div');
         glyph.className = 'glyph';

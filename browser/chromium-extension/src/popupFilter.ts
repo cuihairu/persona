@@ -47,3 +47,14 @@ export function rowVisible(
     const textOk = !q || rowText.toLowerCase().includes(q);
     return matchesFilter(facts, filter) && textOk;
 }
+
+/** 1Password-style weak-hit fading: suggestion rows whose site match is
+ * looser than a subdomain/exact match (TLD+1 or URL-containment only —
+ * below 90 on the native compute_match_strength scale) render dimmed but
+ * stay clickable. Rows without a strength (older hosts) count as strong
+ * so nothing regresses. */
+export const WEAK_MATCH_THRESHOLD = 90;
+
+export function isWeakMatch(matchStrength: number | undefined): boolean {
+    return typeof matchStrength === 'number' && matchStrength < WEAK_MATCH_THRESHOLD;
+}

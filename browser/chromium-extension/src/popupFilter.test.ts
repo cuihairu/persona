@@ -1,6 +1,7 @@
 import {
     KIND_FILTERS,
     countByFacts,
+    isWeakMatch,
     matchesFilter,
     normalizeKind,
     rowVisible,
@@ -97,5 +98,18 @@ describe('rowVisible', () => {
 describe('KIND_FILTERS', () => {
     it('lists the five shipped filters in display order', () => {
         expect(KIND_FILTERS).toEqual(['all', 'favorite', 'password', 'totp', 'bank_card']);
+    });
+});
+
+describe('isWeakMatch', () => {
+    it('fades TLD+1 and containment matches but not subdomain or exact', () => {
+        expect(isWeakMatch(100)).toBe(false); // exact host
+        expect(isWeakMatch(90)).toBe(false); // subdomain
+        expect(isWeakMatch(80)).toBe(true); // URL containment (legacy fallback)
+        expect(isWeakMatch(60)).toBe(true); // TLD+1 only
+    });
+
+    it('treats a missing strength as strong so old hosts regress nothing', () => {
+        expect(isWeakMatch(undefined)).toBe(false);
     });
 });

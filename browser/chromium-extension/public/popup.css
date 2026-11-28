@@ -370,6 +370,9 @@ body.mode-console .pane-right .detail { display: none; }
 .item:hover { background: var(--surface-alt); }
 .item.selected { background: var(--accent-tint); }
 
+/* 1P-style weak site match: dimmed, still clickable */
+.item.weak { opacity: 0.55; }
+
 .item .minibtn {
   width: var(--minibtn-size);
   height: var(--minibtn-size);
