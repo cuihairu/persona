@@ -251,6 +251,13 @@ pub(super) struct GetItemDetailResponse {
     pub(super) url: Option<String>,
     pub(super) is_favorite: bool,
     pub(super) has_totp: bool,
+    /// RFC3339 creation timestamp (detail-pane metadata footer).
+    pub(super) created_at: String,
+    /// RFC3339 last-modification timestamp.
+    pub(super) updated_at: String,
+    /// RFC3339 last-access timestamp; absent when the item was never read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) last_used_at: Option<String>,
     /// Bank-card display fields. `None` for non-card items.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) card: Option<GetItemDetailCard>,

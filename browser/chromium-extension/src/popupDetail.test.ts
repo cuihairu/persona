@@ -191,6 +191,51 @@ describe('renderDetail', () => {
     });
 });
 
+describe('renderDetail metadata footer', () => {
+    beforeEach(() => {
+        document.body.innerHTML = '';
+        jest.clearAllMocks();
+    });
+
+    it('shows Added/Updated/Last used with the date part only', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({
+                timestamps: {
+                    createdAt: '2026-11-01T08:30:00Z',
+                    updatedAt: '2026-11-28T21:05:12.450Z',
+                    lastUsedAt: '2026-11-29T06:12:44Z'
+                }
+            }),
+            makeActions()
+        );
+
+        const meta = root.querySelector('.detail-meta') as HTMLElement;
+        expect(meta).not.toBeNull();
+        const lines = Array.from(meta.querySelectorAll('div')).map((el) => el.textContent);
+        expect(lines).toEqual(['Added2026-11-01', 'Updated2026-11-28', 'Last used2026-11-29']);
+    });
+
+    it('omits the Last used line and the whole block when absent', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({ timestamps: { createdAt: '2026-11-01T08:30:00Z', updatedAt: '2026-11-28T21:05:12Z' } }),
+            makeActions()
+        );
+        const lines = Array.from(root.querySelectorAll('.detail-meta div')).map((el) => el.textContent);
+        expect(lines).toEqual(['Added2026-11-01', 'Updated2026-11-28']);
+
+        const bare = document.createElement('div');
+        document.body.appendChild(bare);
+        renderDetail(bare, makeTarget(), makeActions());
+        expect(bare.querySelector('.detail-meta')).toBeNull();
+    });
+});
+
 describe('renderDetail 2FA ticker', () => {
     beforeEach(() => {
         document.body.innerHTML = '';

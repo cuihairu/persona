@@ -636,6 +636,9 @@ async fn handle_request(
                     url: cred.url,
                     is_favorite: cred.is_favorite,
                     has_totp: cred.credential_type == CredentialType::TwoFactor,
+                    created_at: cred.created_at.to_rfc3339(),
+                    updated_at: cred.updated_at.to_rfc3339(),
+                    last_used_at: cred.last_accessed.map(|t| t.to_rfc3339()),
                     card,
                 })?,
             ))

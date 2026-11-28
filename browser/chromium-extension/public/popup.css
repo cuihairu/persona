@@ -708,6 +708,19 @@ pre.value {
 
 .detail-note { font-size: 11px; color: var(--text-faint); }
 
+/* Added/Updated/Last used metadata footer (get_item_detail timestamps) */
+.detail-meta {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.detail-meta div { margin-top: 2px; }
+.detail-meta .dlabel {
+  display: inline-block;
+  width: 64px;
+  margin-right: 6px;
+  color: var(--text-sub);
+}
+
 .detail-hints {
   margin-top: auto;
   display: flex;

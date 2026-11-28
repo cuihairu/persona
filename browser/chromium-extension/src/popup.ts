@@ -696,13 +696,19 @@ async function openVaultDetail(item: CloudListItem) {
     const active = await getActiveTabOrigin().catch(() => null);
     const kind = (target.credentialType ?? '').toLowerCase();
 
-    if (kind.includes('card')) {
-        // Card face: pull display fields from the bridge (get_item_detail,
-        // protocol v9). A failed fetch degrades to a copy-only card — no
-        // values, actions still work.
-        const detail = await getItemDetail(item.item_id).catch(() => null);
-        if (detail?.ok && detail.payload?.card) {
-            const c = detail.payload.card;
+    // get_item_detail (protocol v9): metadata timestamps for every kind,
+    // display fields for cards. A failed fetch degrades gracefully — cards
+    // fall back to the copy-only face, the footer just stays hidden.
+    const detail = await getItemDetail(item.item_id).catch(() => null);
+    if (detail?.ok && detail.payload) {
+        const p = detail.payload;
+        target.timestamps = {
+            createdAt: p.created_at,
+            updatedAt: p.updated_at,
+            lastUsedAt: p.last_used_at
+        };
+        if (p.card) {
+            const c = p.card;
             target.card = {
                 cardNumber: c.card_number,
                 cardholderName: c.cardholder_name,
@@ -711,6 +717,9 @@ async function openVaultDetail(item: CloudListItem) {
                 cardType: c.card_type
             };
         }
+    }
+
+    if (kind.includes('card')) {
         const fill = active ? () => void fillFromDetail(item.item_id, 'card') : undefined;
         showDetail(target, { fill, fillLabel: fill ? 'Fill card on page' : undefined });
         return;

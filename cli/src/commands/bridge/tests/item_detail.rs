@@ -94,6 +94,21 @@ async fn bridge_item_detail_login_totp_and_rejections() {
         payload.get("card").is_none(),
         "login items carry no card block"
     );
+    // Metadata footer: creation/update timestamps as RFC3339; a freshly
+    // seeded item was never read, so last_used_at is absent (not null).
+    for key in ["created_at", "updated_at"] {
+        let ts = payload[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("{key} must be an RFC3339 string"));
+        assert!(
+            chrono::DateTime::parse_from_rfc3339(ts).is_ok(),
+            "{key}={ts} must parse as RFC3339"
+        );
+    }
+    assert!(
+        payload.get("last_used_at").is_none(),
+        "never-read items omit last_used_at"
+    );
     // No secret material anywhere in the payload.
     assert!(
         !serde_json::to_string(&payload).unwrap().contains("hunter2"),

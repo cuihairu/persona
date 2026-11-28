@@ -22,7 +22,16 @@ export interface DetailTarget {
      * detail face to the card layout. CVV is deliberately absent —
      * copy-only, never rendered. */
     card?: CardDetailFields;
+    /** Added/Updated/Last used metadata footer (get_item_detail). */
+    timestamps?: DetailTimestamps;
     source: 'vault' | 'suggestion';
+}
+
+export interface DetailTimestamps {
+    createdAt: string;
+    updatedAt: string;
+    /** absent when the item was never read */
+    lastUsedAt?: string;
 }
 
 export interface CardDetailFields {
@@ -157,6 +166,8 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
     status.dataset.role = 'status';
     body.appendChild(status);
 
+    appendMetaFooter(body, target);
+
     const note = document.createElement('div');
     note.className = 'detail-note';
     note.textContent = 'Secrets stay in the native app — copies auto-clear.';
@@ -219,6 +230,32 @@ function appendFieldRow(
 function isCardTarget(target: DetailTarget): boolean {
     if (target.card) return true;
     return (target.credentialType ?? '').toLowerCase().includes('card');
+}
+
+/** Metadata footer (1P-style Added/Updated/Last used) at the bottom of the
+ * detail pane. Date part only — sub-day precision is noise here. Rows are
+ * skipped when the native side has no value (never-read items omit
+ * last_used_at); the whole block is skipped when there is no detail data. */
+function appendMetaFooter(body: HTMLElement, target: DetailTarget): void {
+    const ts = target.timestamps;
+    if (!ts) return;
+    const meta = document.createElement('div');
+    meta.className = 'detail-meta';
+    for (const [label, value] of [
+        ['Added', ts.createdAt],
+        ['Updated', ts.updatedAt],
+        ['Last used', ts.lastUsedAt]
+    ] as Array<[string, string | undefined]>) {
+        if (!value) continue;
+        const line = document.createElement('div');
+        const lab = document.createElement('span');
+        lab.className = 'dlabel';
+        lab.textContent = label;
+        line.appendChild(lab);
+        line.appendChild(document.createTextNode(value.slice(0, 10)));
+        meta.appendChild(line);
+    }
+    if (meta.childElementCount > 0) body.appendChild(meta);
 }
 
 /** Card face: holder/number/expiry rows with per-field copy, a masked

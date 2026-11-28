@@ -791,6 +791,12 @@ export interface GetItemDetailResponsePayload {
     url?: string;
     is_favorite: boolean;
     has_totp: boolean;
+    /** RFC3339 creation timestamp (metadata footer). */
+    created_at: string;
+    /** RFC3339 last-modification timestamp. */
+    updated_at: string;
+    /** RFC3339 last-access timestamp; absent when the item was never read. */
+    last_used_at?: string;
     card?: {
         card_number: string;
         cardholder_name: string;
