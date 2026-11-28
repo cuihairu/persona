@@ -35,7 +35,7 @@
 | 2.4 | 提交表单弹保存条（save/update/never）    | save bar 三键 + 编辑态 + 无痕抑制 + 页侧「·无痕」标注                                           | 对齐 | savebar-\*.png；EXT-1P-019 `db3e3cb`                                    |
 | 2.5 | 右键菜单填充                             | contextMenus 权限 + contextMenu.js 随包                                                         | 对齐 | nightly zip 复验（EXT-1P-000）                                          |
 | 2.6 | 生成密码直接填入聚焦框（generator→fill） | genFill（聚焦密码框填充）                                                                       | 对齐 | popup-genfill-demo.png                                                  |
-| 2.7 | 建议行排序/弱命中淡显                    | match_strength 排序已有 + 弱命中淡显（<90 淡显仍可点，`item.weak`）；URL/notes 搜索字段仍待 026 | 偏差 | EXT-1P-024 `02e5dea`；isWeakMatch；popup-weakmatch-demo.png；剩余归 026 |
+| 2.7 | 建议行排序/弱命中淡显                    | match_strength 排序已有 + 弱命中淡显（<90 淡显仍可点）+ URL 搜索收口（SuggestionItem.url 桥出，副行显示域）；notes 搜索未桥（SnapshotMeta 无 notes，留观） | 对齐 | EXT-1P-024 `02e5dea` + 026 `906a207`；isWeakMatch；popup-weakmatch-demo.png；popup-urlline-demo.png |
 | 2.8 | 两步式登录填充                           | loginSteps 引擎已有；实站回归清单未建                                                           | 偏差 | EXT-1P-050（纯文档走查行）                                              |
 | 2.9 | Open & Fill（详情 URL 行点击开站并填充） | 无                                                                                              | 缺失 | EXT-1P-032                                                              |
 
@@ -49,7 +49,7 @@
 | 3.4 | 多维组合过滤                               | 单维切换                                               | 缺失 | EXT-1P-038                                                |
 | 3.5 | Trash（已删列表+恢复）                     | 无 Trash 档（desktop/core 有 restore 能力，桥未出）    | 缺失 | EXT-1P-037                                                |
 | 3.6 | 大 vault 虚拟滚动                          | 全量 DOM 渲染                                          | 缺失 | EXT-1P-039（500 项仿真定阈值后惰性渲染）                  |
-| 3.7 | 大 vault 列表行信息（标题+用户名+域）      | 行含 title+username_hint；域待 026 桥出                | 偏差 | EXT-1P-026                                                |
+| 3.7 | 大 vault 列表行信息（标题+用户名+域）      | 行含 title+username+域（tail hostFromMeta 早已有；建议面域由 026 补齐） | 对齐 | EXT-1P-026 `906a207`；renderCloudItems tail                     |
 
 ## 四、条目详情面
 
