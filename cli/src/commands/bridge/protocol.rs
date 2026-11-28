@@ -138,6 +138,11 @@ pub(super) struct SuggestionItem {
     pub(super) username_hint: Option<String>,
     pub(super) match_strength: u8,
     pub(super) credential_type: String,
+    /// The credential's stored site URL (protocol v9). Lets the popup show
+    /// the domain on suggestion rows and index it in search, like 1Password.
+    /// Absent for entries without a URL (cards).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) url: Option<String>,
     /// Stage 4: identity name that owns the credential. Always present in
     /// bridge responses so the popup can label entries; it is additive for
     /// older extensions.

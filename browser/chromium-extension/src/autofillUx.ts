@@ -78,21 +78,36 @@ export function pickSuggestion<T extends AutofillCandidate>(
 /**
  * Per-row meta line for the popup. Optional fields come from the bridge
  * (protocol v7+): `identity` labels which identity owns the entry, so users
- * can tell two same-host entries apart. Missing fields keep the old line.
+ * can tell two same-host entries apart. Protocol v9 adds `url` — its host
+ * is shown so rows carry the domain like 1Password. Missing fields keep
+ * the old line.
  */
 export function suggestionMetaLine(
     item: {
         credential_type?: string;
         match_strength?: number;
         username_hint?: string | null;
-        identity?: string | null
+        identity?: string | null;
+        url?: string | null;
     }
 ): string {
     const kind = (item.credential_type ?? 'password').toUpperCase().replace(/_/g, ' ');
     const parts = [`${kind} • match ${item.match_strength ?? '?'}`];
     if (item.username_hint) parts.push(item.username_hint);
+    const host = hostFromUrl(item.url);
+    if (host) parts.push(host);
     if (item.identity) parts.push(item.identity);
     return parts.join(' • ');
+}
+
+/** Host of a stored URL, null when unparseable or absent. */
+export function hostFromUrl(url: string | null | undefined): string | null {
+    if (!url) return null;
+    try {
+        return new URL(url).host || null;
+    } catch {
+        return null;
+    }
 }
 
 /** One-line context hint for the popup header; null when there is none. */

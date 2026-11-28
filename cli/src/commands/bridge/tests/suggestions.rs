@@ -122,6 +122,10 @@ async fn bridge_get_suggestions_filters_and_orders_items() {
     assert_eq!(items[0]["credential_type"], "password");
     assert_eq!(items[0]["username_hint"], "alice@example.com");
     assert_eq!(items[1]["match_strength"], 90);
+    // protocol v9: the stored URL is bridged out so the popup can show the
+    // domain on the row and index it in search (1Password parity).
+    assert_eq!(items[0]["url"], "https://example.com/login");
+    assert_eq!(items[1]["url"], "https://api.example.com/signin");
 
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
 }
@@ -353,6 +357,8 @@ async fn bridge_context_suggestion_card_form_merges_suggested_identity_first() {
     assert_eq!(items[0].title, "OSS Card");
     assert_eq!(items[0].identity.as_deref(), Some("OpenSource"));
     assert_eq!(items[0].credential_type, "bank_card");
+    // cards have no canonical site: the url field stays absent on the wire
+    assert_eq!(items[0].url, None);
     assert_eq!(items[1].title, "Work Card");
     assert_eq!(items[1].identity.as_deref(), Some("Work"));
 }

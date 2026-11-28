@@ -6,6 +6,7 @@ import {
     TOTP_STALE_THRESHOLD_SECONDS,
     contextHintLine,
     freshTotpWaitMs,
+    hostFromUrl,
     pickSuggestion,
     shouldWaitForFreshTotp,
     suggestionMetaLine,
@@ -139,6 +140,37 @@ describe('suggestionMetaLine (stage 4 identity labels)', () => {
         expect(
             suggestionMetaLine({ credential_type: 'bank_card', match_strength: 100, identity: 'Work' })
         ).toBe('BANK CARD • match 100 • Work');
+    });
+
+    it('appends the stored URL host between username and identity (protocol v9)', () => {
+        expect(
+            suggestionMetaLine({
+                match_strength: 100,
+                username_hint: 'a@b.c',
+                url: 'https://github.com/login',
+                identity: 'Work'
+            })
+        ).toBe('PASSWORD • match 100 • a@b.c • github.com • Work');
+        expect(suggestionMetaLine({ match_strength: 60, url: 'https://api.example.com' })).toBe(
+            'PASSWORD • match 60 • api.example.com'
+        );
+    });
+
+    it('keeps the old line when the url is missing or unparseable', () => {
+        expect(suggestionMetaLine({ match_strength: 80, url: null })).toBe('PASSWORD • match 80');
+        expect(suggestionMetaLine({ match_strength: 80, url: 'not a url' })).toBe(
+            'PASSWORD • match 80'
+        );
+    });
+});
+
+describe('hostFromUrl (protocol v9 url field)', () => {
+    it('extracts the host and tolerates junk', () => {
+        expect(hostFromUrl('https://shop.example.com/cart')).toBe('shop.example.com');
+        expect(hostFromUrl('http://localhost:8123/x')).toBe('localhost:8123');
+        expect(hostFromUrl('')).toBeNull();
+        expect(hostFromUrl(null)).toBeNull();
+        expect(hostFromUrl('::::')).toBeNull();
     });
 });
 
