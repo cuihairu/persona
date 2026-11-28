@@ -27,6 +27,9 @@ export interface DetailTarget {
     /** Structured custom fields (get_item_detail fields[]). Concealed
      * values never reach the DOM — copy-only via `custom:<id>`. */
     fields?: DetailCustomField[];
+    /** Favorite flag (get_item_detail / vault meta). Undefined = the
+     * payload predates set_favorite; no star is rendered. */
+    isFavorite?: boolean;
     source: 'vault' | 'suggestion';
 }
 
@@ -73,6 +76,9 @@ export interface DetailActions {
     /** fill the active page tab; label overrides the default button text */
     fill?: () => void;
     fillLabel?: string;
+    /** persist the favorite flip (set_favorite); resolves to the new
+     * state, or null when the native write failed (star stays put) */
+    toggleFavorite?: () => Promise<boolean | null>;
 }
 
 let totpTimer: ReturnType<typeof setInterval> | null = null;
@@ -153,6 +159,30 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
         chip.className = 'chip';
         chip.textContent = target.credentialType;
         head.appendChild(chip);
+    }
+
+    // Favorite star (set_favorite): renders only when the payload carries
+    // the flag; the flip is optimistic-free — the glyph moves only after
+    // the native write answers.
+    if (target.isFavorite !== undefined && actions.toggleFavorite) {
+        const star = document.createElement('button');
+        star.className = 'fav-toggle';
+        star.dataset.role = 'fav-toggle';
+        const paint = (fav: boolean) => {
+            star.textContent = fav ? '★' : '☆';
+            star.title = fav ? 'Remove from favorites' : 'Add to favorites';
+            star.setAttribute('aria-pressed', String(fav));
+        };
+        paint(target.isFavorite);
+        star.addEventListener('click', () => {
+            void (async () => {
+                star.disabled = true;
+                const next = await actions.toggleFavorite?.();
+                star.disabled = false;
+                if (next !== null && next !== undefined) paint(next);
+            })();
+        });
+        head.appendChild(star);
     }
     body.appendChild(head);
 

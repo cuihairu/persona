@@ -428,6 +428,19 @@ body.mode-console .pane-right .detail { display: none; }
 
 .item .fav-star { color: var(--warn); font-size: 11px; line-height: 1; }
 
+/* clickable favorite stars: vault-list row toggle + detail header */
+.item button.fav-star,
+.detail-head .fav-toggle {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 1;
+}
+.detail-head .fav-toggle:disabled { opacity: 0.5; cursor: wait; }
+
 .empty { color: var(--text-sub); font-size: 12px; padding: 6px 2px; }
 
 .context-hint { font-size: 12px; color: var(--accent-readable); padding: 2px; }

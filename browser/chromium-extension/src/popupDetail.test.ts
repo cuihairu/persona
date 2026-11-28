@@ -284,6 +284,66 @@ describe('renderDetail custom fields', () => {
     });
 });
 
+describe('renderDetail favorite star', () => {
+    beforeEach(() => {
+        document.body.innerHTML = '';
+        jest.clearAllMocks();
+    });
+
+    it('renders a pressed star that flips after the native write answers', async () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        let favorite = false;
+        renderDetail(
+            root,
+            makeTarget({ isFavorite: false }),
+            makeActions({
+                toggleFavorite: jest.fn(async () => {
+                    favorite = true;
+                    return true;
+                })
+            })
+        );
+
+        const star = root.querySelector('[data-role="fav-toggle"]') as HTMLButtonElement;
+        expect(star).not.toBeNull();
+        expect(star.textContent).toBe('☆');
+        expect(star.getAttribute('aria-pressed')).toBe('false');
+
+        star.click();
+        await flush();
+        expect(star.textContent).toBe('★');
+        expect(star.getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('keeps the glyph when the native write fails (null outcome)', async () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({ isFavorite: true }),
+            makeActions({ toggleFavorite: jest.fn(async () => null) })
+        );
+        const star = root.querySelector('[data-role="fav-toggle"]') as HTMLButtonElement;
+        star.click();
+        await flush();
+        expect(star.textContent).toBe('★');
+        expect(star.disabled).toBe(false);
+    });
+
+    it('renders no star when the flag or the action is missing', () => {
+        const noFlag = document.createElement('div');
+        document.body.appendChild(noFlag);
+        renderDetail(noFlag, makeTarget(), makeActions({ toggleFavorite: async () => true }));
+        expect(noFlag.querySelector('[data-role="fav-toggle"]')).toBeNull();
+
+        const noAction = document.createElement('div');
+        document.body.appendChild(noAction);
+        renderDetail(noAction, makeTarget({ isFavorite: true }), makeActions());
+        expect(noAction.querySelector('[data-role="fav-toggle"]')).toBeNull();
+    });
+});
+
 describe('renderDetail 2FA ticker', () => {
     beforeEach(() => {
         document.body.innerHTML = '';

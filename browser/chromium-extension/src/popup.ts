@@ -1,6 +1,6 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
-import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp } from './nativeBridge.js';
+import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp } from './nativeBridge.js';
 import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
@@ -598,11 +598,38 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
 
         const tail = document.createElement('div');
         tail.className = 'tail';
-        if (item.meta?.is_favorite === true) {
-            const star = document.createElement('span');
+        if (item.meta) {
+            // Favorite star (set_favorite, protocol v9) — a real write now,
+            // glyph moves only after the native answer. The kind bar counts
+            // favorites, so refresh it after every flip.
+            const star = document.createElement('button');
+            star.type = 'button';
             star.className = 'fav-star';
-            star.textContent = '★';
-            star.title = 'Favorite';
+            const paintStar = (fav: boolean) => {
+                star.textContent = fav ? '★' : '☆';
+                star.title = fav ? 'Remove from favorites' : 'Add to favorites';
+                star.setAttribute('aria-pressed', String(fav));
+            };
+            paintStar(item.meta.is_favorite === true);
+            star.addEventListener('click', async (ev) => {
+                ev.stopPropagation();
+                if (!item.meta) return;
+                star.disabled = true;
+                const resp = await setFavorite(item.item_id, item.meta.is_favorite !== true).catch(() => null);
+                star.disabled = false;
+                if (!resp?.ok || !resp.payload) {
+                    setCloudStatus('favorite update failed');
+                    return;
+                }
+                item.meta.is_favorite = resp.payload.favorite;
+                paintStar(resp.payload.favorite);
+                refreshKindBar(
+                    items.filter((live) => !live.deleted).map((live) => ({
+                        kind: live.meta?.credential_type ?? live.kind,
+                        favorite: live.meta?.is_favorite === true
+                    }))
+                );
+            });
             tail.appendChild(star);
         }
         const host = hostFromMeta(item.meta?.url);
@@ -702,6 +729,7 @@ async function openVaultDetail(item: CloudListItem) {
     const detail = await getItemDetail(item.item_id).catch(() => null);
     if (detail?.ok && detail.payload) {
         const p = detail.payload;
+        target.isFavorite = p.is_favorite;
         target.timestamps = {
             createdAt: p.created_at,
             updatedAt: p.updated_at,
@@ -785,7 +813,16 @@ function showDetail(target: DetailTarget, opts?: { fill?: () => void; fillLabel?
         copyField: (field) => copyFromDetail(target.url, target.itemId, field),
         loadTotp: () => loadTotpFor(target.url, target.itemId),
         fill: opts?.fill,
-        fillLabel: opts?.fillLabel
+        fillLabel: opts?.fillLabel,
+        toggleFavorite:
+            target.isFavorite !== undefined
+                ? async () => {
+                      const resp = await setFavorite(target.itemId, target.isFavorite !== true).catch(() => null);
+                      if (!resp?.ok || !resp.payload) return null;
+                      target.isFavorite = resp.payload.favorite;
+                      return resp.payload.favorite;
+                  }
+                : undefined
     });
     setConsoleMode(false);
     // picking an item leaves the form — the two right-pane views are exclusive

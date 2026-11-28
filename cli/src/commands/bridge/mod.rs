@@ -156,7 +156,7 @@ async fn handle_request(
             let payload = serde_json::json!({
                 "server_version": "0.1.0",
                 "protocol_version": 9,
-                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan"],
+                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan"],
                 "pairing_required": require_pairing && session.is_none(),
                 "paired": session.is_some(),
                 "session_id": session.as_ref().map(|s| s.session_id.clone()),
@@ -678,6 +678,50 @@ async fn handle_request(
                     last_used_at: cred.last_accessed.map(|t| t.to_rfc3339()),
                     fields,
                     card,
+                })?,
+            ))
+        }
+        "set_favorite" => {
+            require_authenticated_session(state_dir, &req)?;
+            let parsed: SetFavoritePayload =
+                serde_json::from_value(req.payload).context("invalid payload for set_favorite")?;
+
+            let require_gesture = gesture_required();
+            if require_gesture && !parsed.user_gesture {
+                warn!(
+                    item_id = %parsed.item_id,
+                    "set_favorite rejected: user_gesture required but not provided"
+                );
+                return Err(anyhow!(
+                    "user_gesture_required: set_favorite must be triggered by explicit user action"
+                ));
+            }
+
+            let item_id = uuid::Uuid::parse_str(&parsed.item_id)
+                .map_err(|e| anyhow!("invalid item_id uuid: {e}"))?;
+            let (service, active_identity_id) = open_unlocked_service(db_path).await?;
+
+            let mut cred = service
+                .get_credential(&item_id)
+                .await?
+                .ok_or_else(|| anyhow!("not_found"))?;
+            if let Some(active) = active_identity_id {
+                if cred.identity_id != active {
+                    return Err(anyhow!(
+                        "wrong_identity: switch active identity to access this credential"
+                    ));
+                }
+            }
+
+            cred.is_favorite = parsed.favorite;
+            service.update_credential(&cred).await?;
+
+            Ok(ok(
+                req.request_id,
+                "set_favorite_response",
+                serde_json::to_value(SetFavoriteResponse {
+                    item_id: cred.id.to_string(),
+                    favorite: cred.is_favorite,
                 })?,
             ))
         }

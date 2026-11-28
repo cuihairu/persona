@@ -238,6 +238,26 @@ pub(super) struct GetItemDetailPayload {
     pub(super) item_id: String,
 }
 
+/// Explicit target value (not a toggle) so retries stay idempotent and
+/// no read-modify-write race can flip a star twice.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct SetFavoritePayload {
+    pub(super) item_id: String,
+    pub(super) favorite: bool,
+    /// Required: this writes the vault, so it must come from an explicit
+    /// user action (the star click), same policy as save_credential.
+    #[serde(default)]
+    pub(super) user_gesture: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct SetFavoriteResponse {
+    pub(super) item_id: String,
+    pub(super) favorite: bool,
+}
+
 /// Display face for the popup detail pane (protocol v9). Deliberately
 /// carries no secret material: passwords/TOTP codes stay behind copy /
 /// get_totp, and the CVV is absent entirely — copy-only by design, never

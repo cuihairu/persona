@@ -839,6 +839,28 @@ export async function getItemDetail(
     );
 }
 
+export interface SetFavoriteResponsePayload {
+    item_id: string;
+    favorite: boolean;
+}
+
+/**
+ * Set an item's favorite flag (the star). Explicit target value, gesture
+ * required — the native side writes the vault. Requires an authenticated
+ * session and the item's identity to be active.
+ */
+export async function setFavorite(
+    itemId: string,
+    favorite: boolean,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<SetFavoriteResponsePayload>> {
+    return sendAuthedNativeMessage<SetFavoriteResponsePayload>(
+        'set_favorite',
+        { item_id: itemId, favorite, user_gesture: true },
+        host
+    );
+}
+
 // ============ Passkeys (bridge protocol v2) ============
 
 /**

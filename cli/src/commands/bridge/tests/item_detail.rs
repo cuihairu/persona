@@ -365,3 +365,169 @@ async fn bridge_item_detail_custom_fields_and_custom_copy() {
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_GESTURE");
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
 }
+
+/// set_favorite (protocol v9): the write path behind the popup star.
+/// Explicit target value (idempotent), gesture-gated like save_credential,
+/// identity-checked like every other vault access.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn bridge_set_favorite_toggles_with_gates() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_PAIRING", "0");
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_GESTURE", "1");
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+
+    let (_dir, db_path, state_dir, identity_id) = seeded_bridge().await;
+    let pw_id = seed_password_credential(
+        &db_path,
+        identity_id,
+        "Star me",
+        Some("https://star.example.com"),
+        Some("alice@example.com"),
+        "hunter2",
+    )
+    .await;
+
+    // Favorite it.
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "set_favorite",
+            serde_json::json!({
+                "item_id": pw_id.to_string(),
+                "favorite": true,
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await
+    .expect("set_favorite must succeed");
+    assert!(resp.ok, "set_favorite must succeed: {:?}", resp.error);
+    assert_eq!(resp.kind, "set_favorite_response");
+    let payload = resp.payload.expect("payload present");
+    assert_eq!(payload["item_id"], pw_id.to_string());
+    assert_eq!(payload["favorite"], true);
+
+    // The write is visible through get_item_detail.
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "get_item_detail",
+            serde_json::json!({ "item_id": pw_id.to_string() }),
+        ),
+    )
+    .await
+    .expect("item detail must succeed");
+    assert_eq!(resp.payload.expect("payload present")["is_favorite"], true);
+
+    // Setting the same value again is idempotent, and clearing works.
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "set_favorite",
+            serde_json::json!({
+                "item_id": pw_id.to_string(),
+                "favorite": true,
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await
+    .expect("re-setting favorite must succeed");
+    assert_eq!(resp.payload.expect("payload present")["favorite"], true);
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "set_favorite",
+            serde_json::json!({
+                "item_id": pw_id.to_string(),
+                "favorite": false,
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await
+    .expect("clearing favorite must succeed");
+    assert_eq!(resp.payload.expect("payload present")["favorite"], false);
+
+    // Missing gesture -> rejected before anything else (vault write).
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "set_favorite",
+            serde_json::json!({
+                "item_id": pw_id.to_string(),
+                "favorite": true
+            }),
+        ),
+    )
+    .await
+    .expect_err("set_favorite without a gesture must fail");
+    assert!(
+        err.to_string().starts_with("user_gesture_required"),
+        "got: {err}"
+    );
+
+    // Unknown item -> not_found.
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "set_favorite",
+            serde_json::json!({
+                "item_id": uuid::Uuid::new_v4().to_string(),
+                "favorite": true,
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await
+    .expect_err("favoriting an unknown item must fail");
+    assert!(err.to_string().contains("not_found"), "got: {err}");
+
+    // Missing payload key -> invalid payload.
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "set_favorite",
+            serde_json::json!({ "item_id": pw_id.to_string() }),
+        ),
+    )
+    .await
+    .expect_err("set_favorite without favorite must fail");
+    assert!(err.to_string().contains("invalid payload"), "got: {err}");
+
+    // Foreign identity -> wrong_identity.
+    let db = open_db(&db_path).await.unwrap();
+    sqlx::query("UPDATE workspaces SET active_identity_id = ?")
+        .bind(uuid::Uuid::new_v4().to_string())
+        .execute(db.pool())
+        .await
+        .unwrap();
+    drop(db);
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "set_favorite",
+            serde_json::json!({
+                "item_id": pw_id.to_string(),
+                "favorite": true,
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await
+    .expect_err("favoriting a foreign identity's item must fail");
+    assert!(err.to_string().starts_with("wrong_identity"), "got: {err}");
+
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_GESTURE");
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}
