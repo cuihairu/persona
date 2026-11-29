@@ -111,6 +111,8 @@ export const POPUP_I18N: PopupI18nEntry[] = [
     { id: 'labelEiApiToken', key: 'popupApiToken' },
     { id: 'labelEiApiPermissions', key: 'popupApiPermissions' },
     { id: 'labelEiApiExpires', key: 'popupApiExpires' },
+    { id: 'labelEiSshPublicKey', key: 'popupSshPublicKey' },
+    { id: 'labelEiSshKeyType', key: 'popupSshKeyType' },
     { id: 'niGenerate', key: 'popupNewItemGenerateTitle', attr: 'title' },
     { id: 'niGenerate', key: 'popupGenerate' },
     { id: 'niSubmit', key: 'popupNewItemSave' },

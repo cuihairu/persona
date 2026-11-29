@@ -1104,7 +1104,11 @@ first write: a rejected block never leaves an earlier block applied, and the
   the popup never holds it (the detail face omits it and the copy path is
   the only egress), so the edit pane cannot prefill it — the same
   leave-blank-to-keep line the `password` block takes. There is no way to
-  clear the CVV through this face.
+  clear the CVV through this face. The same doctrine covers SshKey items
+  (EXT-1P-049): the detail block carries public material only, so a data
+  block with a blank `private_key` keeps the stored one and an absent/
+  null `passphrase` keeps the stored one — the private half never
+  transits the popup and cannot be cleared or rotated through this face.
 
 **Response:** `update_item_response` → `{ "item_id": "uuid", "updated": ["title", "username", "url", "tags", "password", "data"] }`
 (the array lists only the blocks actually applied)

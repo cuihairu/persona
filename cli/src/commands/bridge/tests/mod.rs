@@ -880,3 +880,39 @@ mod sync;
 mod sync_connect;
 mod totp;
 mod update_item;
+
+/// Seed an SSH-key credential (public material only ever leaves the
+/// bridge; the private half stays vault-resident per EXT-1P-049).
+async fn seed_ssh_key_credential(
+    db_path: &Path,
+    identity_id: uuid::Uuid,
+    name: &str,
+) -> uuid::Uuid {
+    use persona_core::models::credential::{SecurityLevel, SshKeyData};
+
+    let db = open_db(db_path).await.unwrap();
+    let mut service = crate::commands::service::new_service(db).await.unwrap();
+    assert_eq!(
+        service.authenticate_user(PASSWORD).await.unwrap(),
+        persona_core::auth::authentication::AuthResult::Success
+    );
+    let mut cred = service
+        .create_credential(
+            identity_id,
+            name.to_string(),
+            CredentialType::SshKey,
+            SecurityLevel::High,
+            &CredentialData::SshKey(SshKeyData {
+                private_key: "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret material\n-----END OPENSSH PRIVATE KEY-----".to_string(),
+                public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI+old public blob".to_string(),
+                key_type: "ed25519".to_string(),
+                passphrase: Some("vault-pass".to_string()),
+            }),
+        )
+        .await
+        .unwrap();
+    cred.url = None;
+    let db = open_db(db_path).await.unwrap();
+    CredentialRepository::new(db).update(&cred).await.unwrap();
+    cred.id
+}

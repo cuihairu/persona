@@ -202,6 +202,12 @@
               <label for="eiNote"><span id="labelEiNote">Note</span></label>
               <textarea id="eiNote" rows="6" spellcheck="false"></textarea>
             </div>
+            <div id="eiSshKeyFields" hidden>
+              <label for="eiSshPublicKey"><span id="labelEiSshPublicKey">Public key</span></label>
+              <textarea id="eiSshPublicKey" rows="4" spellcheck="false"></textarea>
+              <label for="eiSshKeyType"><span id="labelEiSshKeyType">Key type</span></label>
+              <input id="eiSshKeyType" type="text" placeholder="ed25519" autocomplete="off" spellcheck="false" />
+            </div>
             <div id="eiApiKeyFields" hidden>
               <label for="eiApiKey"><span id="labelEiApiKey">API key</span></label>
               <input id="eiApiKey" type="text" autocomplete="off" spellcheck="false" />

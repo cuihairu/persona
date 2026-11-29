@@ -21,7 +21,9 @@ use super::*;
 /// replaces the whole payload (data wins); the shipped popup never sends
 /// both. A BankCard data block with a blank cvv keeps the stored cvv
 /// (the popup never holds it — the same zero-knowledge line as the
-/// detail/copy paths).
+/// detail/copy paths), and an SshKey data block keeps the stored private
+/// key when its field is blank and the stored passphrase when the field
+/// is absent (049: that material never reaches the popup).
 pub(super) async fn run_update_item(
     db_path: &Path,
     request_id: Option<String>,
@@ -171,6 +173,24 @@ pub(super) async fn run_update_item(
                     incoming.cvv = existing.cvv;
                 }
                 CredentialData::BankCard(incoming)
+            }
+            // SSH keys (EXT-1P-049 doctrine): the private key and the
+            // passphrase never reach the popup (the detail block carries
+            // public material only), so blank/absent fields keep their
+            // stored values. There is no way to clear or rotate the
+            // private half through this face — that stays vault-resident.
+            CredentialData::SshKey(mut incoming) => {
+                if let Some(CredentialData::SshKey(existing)) =
+                    service.get_credential_data(&item_id).await?
+                {
+                    if incoming.private_key.trim().is_empty() {
+                        incoming.private_key = existing.private_key;
+                    }
+                    if incoming.passphrase.is_none() {
+                        incoming.passphrase = existing.passphrase;
+                    }
+                }
+                CredentialData::SshKey(incoming)
             }
             other => other,
         };

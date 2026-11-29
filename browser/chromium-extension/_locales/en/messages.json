@@ -281,6 +281,12 @@
   "popupApiExpires": {
     "message": "Expires"
   },
+  "popupSshPublicKey": {
+    "message": "Public key"
+  },
+  "popupSshKeyType": {
+    "message": "Key type"
+  },
   "popupNewItemGenerateTitle": {
     "message": "Fill with a generated password"
   },

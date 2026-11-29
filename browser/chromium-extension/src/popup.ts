@@ -14,6 +14,7 @@ import { buildNoteCreateRequest, buildNoteEditRequest, noteData, type NoteEditPr
 import { buildCardCreateRequest, buildCardEditRequest, type CardEditPrefill, type CardFields } from './cardForm.js';
 import { buildIdentityCreateRequest, buildIdentityEditRequest, type IdentityEditPrefill, type IdentityFields } from './identityForm.js';
 import { buildApiKeyCreateRequest, buildApiKeyEditRequest, apiKeyPrefill, type ApiKeyEditPrefill, type ApiKeyFields } from './apiKeyForm.js';
+import { buildSshKeyEditRequest, sshKeyPrefill, type SshKeyEditPrefill, type SshKeyFields } from './sshKeyForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
 import { commandRows, type RegisteredCommand } from './popupCommands.js';
@@ -997,9 +998,15 @@ async function openVaultDetail(item: CloudListItem) {
         return;
     }
     // ssh key: no web form to fill — the public key is a copy face only,
-    // the private half never leaves the native process (EXT-1P-049)
+    // the private half never leaves the native process (EXT-1P-049);
+    // Edit opens the public-material face (edit-only: there is no create
+    // face — key material enters through native surfaces, not a paste box)
     if (bucket === 'ssh_key') {
-        showDetail(target, { ...attachmentActions });
+        const sk = target.sshKey;
+        const edit = sk
+            ? () => openEditPane(item, target, { sshKey: sshKeyPrefill(sk) })
+            : undefined;
+        showDetail(target, { edit, ...attachmentActions });
         return;
     }
 
@@ -1423,6 +1430,7 @@ function hideEditPane() {
         organization: '', jobTitle: ''
     };
     editApiKeyPrefill = { title: '', apiKey: '', apiSecret: '', token: '', permissions: '', expiresAt: '', expiresWire: '' };
+    editSshKeyPrefill = { title: '', publicKey: '', keyType: '' };
     if (eiNameInput) eiNameInput.value = '';
     if (eiUsernameInput) eiUsernameInput.value = '';
     if (eiPasswordInput) eiPasswordInput.value = '';
@@ -1440,11 +1448,14 @@ function hideEditPane() {
     for (const el of [eiApiKeyInput, eiApiSecretInput, eiApiTokenInput, eiApiPermissionsInput, eiApiExpiresInput]) {
         if (el) el.value = '';
     }
+    if (eiSshPublicKeyInput) eiSshPublicKeyInput.value = '';
+    if (eiSshKeyTypeInput) eiSshKeyTypeInput.value = '';
     if (eiLoginFields) eiLoginFields.hidden = false;
     if (eiNoteFields) eiNoteFields.hidden = true;
     if (eiCardFields) eiCardFields.hidden = true;
     if (eiIdentityFields) eiIdentityFields.hidden = true;
     if (eiApiKeyFields) eiApiKeyFields.hidden = true;
+    if (eiSshKeyFields) eiSshKeyFields.hidden = true;
     setEditStatus('');
 }
 
@@ -1612,6 +1623,9 @@ const eiApiSecretInput = document.getElementById('eiApiSecret') as HTMLInputElem
 const eiApiTokenInput = document.getElementById('eiApiToken') as HTMLInputElement | null;
 const eiApiPermissionsInput = document.getElementById('eiApiPermissions') as HTMLInputElement | null;
 const eiApiExpiresInput = document.getElementById('eiApiExpires') as HTMLInputElement | null;
+const eiSshKeyFields = document.getElementById('eiSshKeyFields');
+const eiSshPublicKeyInput = document.getElementById('eiSshPublicKey') as HTMLTextAreaElement | null;
+const eiSshKeyTypeInput = document.getElementById('eiSshKeyType') as HTMLInputElement | null;
 
 let editTargetId: string | null = null;
 /** Kept so a successful save can re-render the detail face from the state
@@ -1623,7 +1637,7 @@ let editPrefill: EditPrefill = { title: '', username: '', url: '' };
 /** Which face the edit pane shows: login fields, the secure-note body, or
  * the card record (the pane is one set of inputs reused across kinds, mode
  * picked when the detail face's Edit button opens it). */
-let editMode: 'login' | 'secure_note' | 'bank_card' | 'identity' | 'api_key' = 'login';
+let editMode: 'login' | 'secure_note' | 'bank_card' | 'identity' | 'api_key' | 'ssh_key' = 'login';
 /** Note-mode diff baseline (title + note body as stored). */
 let editNotePrefill: NoteEditPrefill = { title: '', note: '' };
 /** Card-mode diff baseline (the five visible fields as stored; the popup
@@ -1637,6 +1651,9 @@ let editCardPrefill: CardEditPrefill = {
     bankName: '',
     cardType: ''
 };
+/** SSH-key-mode diff baseline (public material only — the private half
+ * never transits the popup, 049). */
+let editSshKeyPrefill: SshKeyEditPrefill = { title: '', publicKey: '', keyType: '' };
 /** API-key-mode diff baseline (full prefill from the detail face; the
  * key value itself shows there — copy is the api key's use). */
 let editApiKeyPrefill: ApiKeyEditPrefill = {
@@ -1693,13 +1710,15 @@ function setEditOpen(open: boolean) {
 function openEditPane(
     item: CloudListItem,
     target: DetailTarget,
-    opts?: { noteBody?: string; card?: CardFields; identity?: IdentityFields; apiKey?: ApiKeyEditPrefill }
+    opts?: { noteBody?: string; card?: CardFields; identity?: IdentityFields; apiKey?: ApiKeyEditPrefill; sshKey?: SshKeyFields }
 ) {
     if (!editPaneEl) return;
     const noteMode = opts?.noteBody !== undefined;
     const cardMode = !noteMode && opts?.card !== undefined;
     const identityMode = !noteMode && !cardMode && opts?.identity !== undefined;
     const apiKeyMode = !noteMode && !cardMode && !identityMode && opts?.apiKey !== undefined;
+    const sshKeyMode =
+        !noteMode && !cardMode && !identityMode && !apiKeyMode && opts?.sshKey !== undefined;
     editTargetId = item.item_id;
     editItem = item;
     editMode = noteMode
@@ -1710,7 +1729,9 @@ function openEditPane(
             ? 'identity'
             : apiKeyMode
               ? 'api_key'
-              : 'login';
+              : sshKeyMode
+                ? 'ssh_key'
+                : 'login';
     if (eiNameInput) eiNameInput.value = target.title ?? '';
     if (eiUsernameInput) eiUsernameInput.value = target.subtitle ?? '';
     if (eiUrlInput) eiUrlInput.value = item.meta?.url ?? '';
@@ -1740,11 +1761,14 @@ function openEditPane(
     if (eiApiTokenInput) eiApiTokenInput.value = opts?.apiKey?.token ?? '';
     if (eiApiPermissionsInput) eiApiPermissionsInput.value = opts?.apiKey?.permissions ?? '';
     if (eiApiExpiresInput) eiApiExpiresInput.value = opts?.apiKey?.expiresAt ?? '';
-    if (eiLoginFields) eiLoginFields.hidden = noteMode || cardMode || identityMode || apiKeyMode;
+    if (eiSshPublicKeyInput) eiSshPublicKeyInput.value = opts?.sshKey?.publicKey ?? '';
+    if (eiSshKeyTypeInput) eiSshKeyTypeInput.value = opts?.sshKey?.keyType ?? '';
+    if (eiLoginFields) eiLoginFields.hidden = noteMode || cardMode || identityMode || apiKeyMode || sshKeyMode;
     if (eiNoteFields) eiNoteFields.hidden = !noteMode;
     if (eiCardFields) eiCardFields.hidden = !cardMode;
     if (eiIdentityFields) eiIdentityFields.hidden = !identityMode;
     if (eiApiKeyFields) eiApiKeyFields.hidden = !apiKeyMode;
+    if (eiSshKeyFields) eiSshKeyFields.hidden = !sshKeyMode;
     editPrefill = {
         title: eiNameInput?.value ?? '',
         username: eiUsernameInput?.value ?? '',
@@ -1785,6 +1809,11 @@ function openEditPane(
         expiresAt: opts?.apiKey?.expiresAt ?? '',
         expiresWire: opts?.apiKey?.expiresWire ?? ''
     };
+    editSshKeyPrefill = {
+        title: eiNameInput?.value ?? '',
+        publicKey: opts?.sshKey?.publicKey ?? '',
+        keyType: opts?.sshKey?.keyType ?? ''
+    };
     setEditStatus('');
     if (newItemPaneEl) newItemPaneEl.hidden = true;
     editPaneEl.hidden = false;
@@ -1806,6 +1835,46 @@ eiSubmitButton?.addEventListener('click', async () => {
             cvv: eiCvvInput?.value ?? '',
             bankName: eiBankInput?.value ?? '',
             cardType: eiCardTypeInput?.value ?? ''
+        });
+        if (!shaped.ok) {
+            setEditStatus(`Error: ${shaped.error}`);
+            return;
+        }
+        if (!shaped.changed) {
+            setEditStatus('No changes to save');
+            return;
+        }
+        const extras: UpdateItemRequest = {
+            item_id: editTargetId,
+            user_gesture: true,
+            ...(shaped.title !== undefined ? { title: shaped.title } : {}),
+            ...(shaped.data !== undefined ? { data: shaped.data } : {})
+        };
+        eiSubmitButton?.toggleAttribute('disabled', true);
+        setEditStatus('Saving…');
+        const resp = await updateItem(extras)
+            .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+        eiSubmitButton?.toggleAttribute('disabled', false);
+        if (resp?.ok && resp.payload?.item_id) {
+            const saved = editItem;
+            if (saved?.meta && shaped.title !== undefined) saved.meta.name = shaped.title;
+            setEditOpen(false);
+            setCloudStatus('Saved — pull to refresh');
+            void initCloudVault();
+            void refreshAutofill();
+            if (saved) void openVaultDetail(saved);
+        } else {
+            setEditStatus(`Error: ${resp?.error ?? 'edit failed'}`);
+        }
+        return;
+    }
+    // SSH-key mode (EXT-1P-052): public material only — the data block
+    // always sends private_key '' / passphrase null, which the native
+    // side reads as keep (049: that material never transits the popup).
+    if (editMode === 'ssh_key') {
+        const shaped = buildSshKeyEditRequest(editSshKeyPrefill, eiNameInput?.value ?? '', {
+            publicKey: eiSshPublicKeyInput?.value ?? '',
+            keyType: eiSshKeyTypeInput?.value ?? ''
         });
         if (!shaped.ok) {
             setEditStatus(`Error: ${shaped.error}`);

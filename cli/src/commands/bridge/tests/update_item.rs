@@ -562,3 +562,66 @@ async fn bridge_update_item_card_blank_cvv_keeps_stored() {
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
 }
+
+/// SSH edit (EXT-1P-052, 049 doctrine): the popup edits public material
+/// only — a data block with a blank private_key and absent passphrase
+/// keeps both stored values; the key_type/public_key replace.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn bridge_update_item_ssh_public_edit_keeps_private() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_PAIRING", "0");
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+
+    let (_dir, db_path, state_dir, identity_id) = seeded_bridge().await;
+    let item_id = seed_ssh_key_credential(&db_path, identity_id, "Build server").await;
+
+    let db = open_db(&db_path).await.unwrap();
+    let mut service = crate::commands::service::new_service(db).await.unwrap();
+    assert_eq!(
+        service.authenticate_user(PASSWORD).await.unwrap(),
+        persona_core::auth::authentication::AuthResult::Success
+    );
+
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "update_item",
+            serde_json::json!({
+                "item_id": item_id.to_string(),
+                "user_gesture": true,
+                "data": {
+                    "SshKey": {
+                        "private_key": "",
+                        "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAInew public blob",
+                        "key_type": "ed25519",
+                        "passphrase": null
+                    }
+                }
+            }),
+        ),
+    )
+    .await
+    .expect("ssh public edit must succeed");
+    assert!(resp.ok, "ssh edit: {:?}", resp.error);
+
+    match service.get_credential_data(&item_id).await.unwrap() {
+        Some(persona_core::models::credential::CredentialData::SshKey(k)) => {
+            assert!(
+                k.private_key.contains("secret material"),
+                "blank private_key must keep the stored material, got: {}",
+                k.private_key
+            );
+            assert_eq!(k.passphrase.as_deref(), Some("vault-pass"));
+            assert_eq!(
+                k.public_key,
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAInew public blob"
+            );
+        }
+        other => panic!("expected SshKey payload, got: {other:?}"),
+    }
+
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}

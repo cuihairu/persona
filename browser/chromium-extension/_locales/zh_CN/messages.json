@@ -281,6 +281,12 @@
   "popupApiExpires": {
     "message": "过期日"
   },
+  "popupSshPublicKey": {
+    "message": "公钥"
+  },
+  "popupSshKeyType": {
+    "message": "密钥类型"
+  },
   "popupNewItemGenerateTitle": {
     "message": "生成并填入密码"
   },
