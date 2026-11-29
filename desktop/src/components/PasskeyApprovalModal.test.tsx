@@ -96,4 +96,39 @@ describe('components/PasskeyApprovalModal', () => {
 
     expect(screen.getByTestId('approval-queue-count')).toHaveTextContent('还有 2 个请求等待中');
   });
+
+  it('titles a vault edit as an edit and shows the item id', () => {
+    const editRequest: PasskeyApprovalRequest = {
+      request_id: 'edit-1',
+      operation: 'credential_edit',
+      rp_id: null,
+      origin: 'persona://popup/edit',
+      user_name: null,
+      item_id: '0f0e1d2c-3b4a-4958-8675-309befcba123',
+    };
+    render(<PasskeyApprovalModal request={editRequest} onRespond={jest.fn()} />);
+
+    expect(screen.getByText('编辑密码库条目？')).toBeInTheDocument();
+    expect(screen.getByTestId('approval-item-id')).toHaveTextContent(
+      '0f0e1d2c-3b4a-4958-8675-309befcba123',
+    );
+    // a vault edit is not a passkey sign-in
+    expect(screen.queryByText('通行密钥登录请求')).toBeNull();
+  });
+
+  it('titles a vault save as a save and hides the passkey-for row', () => {
+    const saveRequest: PasskeyApprovalRequest = {
+      request_id: 'save-1',
+      operation: 'credential_save',
+      rp_id: null,
+      origin: 'https://example.com',
+      user_name: 'octo@example.com',
+      item_id: null,
+    };
+    render(<PasskeyApprovalModal request={saveRequest} onRespond={jest.fn()} />);
+
+    expect(screen.getByText('保存登录项到密码库？')).toBeInTheDocument();
+    expect(screen.queryByTestId('approval-item-id')).toBeNull();
+    expect(screen.queryByTestId('approval-rp-id')).toBeNull();
+  });
 });

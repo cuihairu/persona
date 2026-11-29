@@ -19,9 +19,40 @@ const hostnameOf = (origin: string): string | null => {
   }
 };
 
-/** Title i18n key (rendered via t()) */
-const titleFor = (request: PasskeyApprovalRequest): string =>
-  request.operation === 'passkey_create' ? 'passkeyApproval.createTitle' : 'passkeyApproval.assertTitle';
+/** Title i18n key (rendered via t()) — vault ops (extension save/edit) get
+ * their own titles so the prompt states the real action instead of dressing
+ * a vault write up as a passkey sign-in. */
+const titleFor = (request: PasskeyApprovalRequest): string => {
+  switch (request.operation) {
+    case 'passkey_create':
+      return 'passkeyApproval.createTitle';
+    case 'credential_save':
+      return 'passkeyApproval.saveTitle';
+    case 'credential_edit':
+      return 'passkeyApproval.editTitle';
+    default:
+      return 'passkeyApproval.assertTitle';
+  }
+};
+
+/** Description i18n key, mirroring titleFor. */
+const descriptionFor = (request: PasskeyApprovalRequest): string => {
+  switch (request.operation) {
+    case 'passkey_create':
+      return 'passkeyApproval.createDescription';
+    case 'credential_save':
+      return 'passkeyApproval.saveDescription';
+    case 'credential_edit':
+      return 'passkeyApproval.editDescription';
+    default:
+      return 'passkeyApproval.assertDescription';
+  }
+};
+
+/** Vault writes through the extension — the item being written is the
+ * object of the action, so its id is shown. */
+const isVaultOp = (request: PasskeyApprovalRequest): boolean =>
+  request.operation === 'credential_save' || request.operation === 'credential_edit';
 
 /**
  * Passkey approval modal: shown when the bridge (browser extension over a Unix
@@ -49,7 +80,6 @@ const PasskeyApprovalModal: React.FC<PasskeyApprovalModalProps> = ({
 
   if (!request) return null;
 
-  const isCreate = request.operation === 'passkey_create';
   const crossDomain =
     request.rp_id !== null && hostnameOf(request.origin) !== request.rp_id;
 
@@ -72,9 +102,7 @@ const PasskeyApprovalModal: React.FC<PasskeyApprovalModalProps> = ({
 
         <div className="px-5 py-4 space-y-3">
           <p className="text-sm text-gray-600 dark:text-gray-300">
-            {isCreate
-              ? t('passkeyApproval.createDescription')
-              : t('passkeyApproval.assertDescription')}
+            {t(descriptionFor(request))}
           </p>
 
           <dl className="text-sm space-y-2">
@@ -106,6 +134,14 @@ const PasskeyApprovalModal: React.FC<PasskeyApprovalModalProps> = ({
                 {request.operation}
               </dd>
             </div>
+            {isVaultOp(request) && request.item_id !== null && (
+              <div className="flex gap-2">
+                <dt className="text-gray-500 dark:text-gray-400 w-24 shrink-0">{t('passkeyApproval.item')}</dt>
+                <dd className="font-mono text-gray-900 dark:text-gray-100 break-all" data-testid="approval-item-id">
+                  {request.item_id}
+                </dd>
+              </div>
+            )}
           </dl>
 
           {crossDomain && (
