@@ -60,7 +60,7 @@
 | 4.3 | 详情底部 Added/Updated/Last used 元数据            | get_item_detail 三戳（RFC3339，never-read 省略）+ `.detail-meta` footer                        | 已修 | EXT-1P-031 `80d1ae7`；item_detail.rs；popup-detailmeta-demo.png   |
 | 4.4 | 自定义字段（Custom Fields 区+逐字段复制）          | get_item_detail fields[]（text/date 带值，concealed 无值 copy-only）+ Custom Fields 区分节渲染 | 已修 | EXT-1P-033 `3bdf49b`；item_detail.rs；popup-customfields-demo.png |
 | 4.5 | Secure Note 只读详情                               | kind 值与详情档未落地                                                                          | 缺失 | EXT-1P-035（上游 028）                                            |
-| 4.6 | Identity 详情+填表                                 | 无                                                                                             | 缺失 | EXT-1P-047（探路行）                                              |
+| 4.6 | Identity 详情+填表                                 | **get_item_detail identity 块（13 字段，空白可选全省略）+ 详情 identity 脸 12 行全 display-only**（ID 证件照渲染=面板是会话门控的刻意读取；native copy 白名单不带证件字段，无 copy 按钮）；填表未出 | 已修（详情半） | EXT-1P-028 identity 步 `09e89ab`；identity_detail.rs；popupDetail.test.ts；popup-identity-detail.png；填表归 EXT-1P-047 |
 | 4.7 | Documents/Attachments 面                           | core/desktop 已有，桥未出                                                                      | 缺失 | EXT-1P-048                                                        |
 | 4.8 | SSH key 条目面                                     | persona-ssh-agent 独立存在，未以条目进桥                                                       | 缺失 | EXT-1P-049（探路行）                                              |
 
