@@ -1467,6 +1467,12 @@ Example manifest file contents:
 }
 ```
 
+> The host binary may be a copy of `persona.exe` named `persona-bridge.exe`: the CLI injects the
+> `bridge` subcommand from argv[0]. Chrome on Windows passes the extension origin as argv[1]
+> (`chrome-extension://<id>/`); the host absorbs it (`BridgeArgs::browser_origin`), so the same
+> launch shape works whether or not the browser supplies the argument. Requires a CLI with this
+> fix (2026-11-29 `2273d7d`); older builds fail with `unrecognized subcommand` under Chrome.
+
 ## Protocol Version Compatibility
 
 | Protocol Version | CLI Version | Features                                                                                                                                                                                                                       |
@@ -1479,8 +1485,10 @@ Example manifest file contents:
 | 6                | 0.1.0+      | everything in v5 + sync_connect (cloud sync bootstrap, §17): the extension fetches the connection parameters through the bridge and then talks to the data plane over HTTP directly                                            |
 | 7                | 0.1.0+      | everything in v6 + account_login/status/logout (the account-domain trio, §18) + sync_push_now (sync now, §19) + sync_resolve_conflict (conflict adjudication, §20): tokens land only in the keyring and never cross the bridge |
 | 8                | 0.1.0+      | everything in v7 + health_scan (vault health scan, §21): bucketed metadata-only Watchtower report, offline rules only (`breach_status: skipped`)                                                                               |
+| 9                | 0.1.0+      | everything in v8 + get_item_detail (popup detail face: per-kind detail blocks incl. card/identity/secure note/api key/ssh key)                                                                                                |
+| 10               | 0.1.0+      | everything in v9 + update_item (popup edit face, per-kind keep-merge data blocks) + create_item (popup create face for any vault kind)                                                                                        |
 
-> From v2 onward the frame format and the HMAC signing rules are unchanged; only new message types were added and `protocol_version` was bumped. Older extensions still get `unknown_type` for messages the bridge does not know, so compatibility is preserved.
+> From v2 onward the frame format and the HMAC signing rules are unchanged; only new message types were added and `protocol_version` was bumped. Older extensions still get `unknown_type` for messages the bridge does not know, so compatibility is preserved. A bridge whose version trails the extension's answers `unknown_type` for the newer message types — pairing still succeeds (hello/pairing are stable since v1), so the visible symptom is "paired but generation/save/detail all error". Diagnose with the table above; the fix is a current CLI, not an extension downgrade.
 
 ## Installation Scripts
 

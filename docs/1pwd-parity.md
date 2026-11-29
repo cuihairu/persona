@@ -153,11 +153,23 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 - B·nit：附件 section 一处冗余守卫；下载/删除 status 反馈走全局 querySelector（切条目时反馈错位但无害）。
 - B·minor：documents 档与 detail 附件区在两轮刷新间可短暂错位——自愈于下次 pull，「本机视图」语义已文档化。
 
-## imac 实装与并排截图（T4）
+## imac 实装与并排截图（T4，2026-11-29 persona 侧完成）
 
-- [ ] 加载 unpacked（弹窗）——截图 1：弹窗总览
-- [ ] 生成器——截图 2
-- [ ] 填充（save bar / inline menu）——截图 3
-- [ ] 设置——截图 4
-- [ ] 同步组（persona 独有面）——截图 5
-- 阻塞记录：imac 无 Chrome、Edge 无 1Password（见上文「imac 实装实况」）；1Password 侧并排截图待用户补环境。persona 侧截图可先行（Edge 加载 unpacked）。
+执行通道：fleetd `dispatch-file` 派单 imac executor。Chrome **158.0.8127.89**（品牌版，用户当日安装）独立 profile。证据 7 件已回传：`~/.cache/persona-ui-shots/imac-t4/`（源 imac `C:\Users\cui\workspaces\t4-evidence\`）。
+
+- [x] 加载 unpacked（弹窗）——`shot0-extensions.png`（chrome://extensions 实装，ID `nnemicmpigkgcijocffhifgeeofbaejn`）+ `shot1-popup.png`（未配对初始态如实截：Disconnected / Not connected / 生成器在位）。品牌 Chrome 158 忽略 `--load-extension`，实装走 CDP `Extensions.loadUnpacked`（F3）。
+- [x] 生成器——`shot2-generator.png`（字符模式）+ `shot2b-generator-passphrase.png`（词组模式）；两图如实记录桥接生成回 `unknown_type: generate_password`（F2 现场证据）。
+- [x] 填充——`shot3-fill.png`：本地表单提交后 Persona 保存条真实弹出（「保存登录到 Persona? · 127.0.0.1:8788」）；走 about:blank iframe 注入路径（F4）。
+- [x] 设置——`shot4-settings.png`（Autofill settings 全项：聚焦菜单 / 2FA 填充 / 链式 2FA / 信任域 / 最小匹配）。
+- [x] 同步组（persona 独有面）——`shot5-sync.png`：桥配对 **Paired (authenticated)**，Account 区在位。
+- 阶段 2 全通：NMH 注册（`HKCU\Software\Google\Chrome\NativeMessagingHosts\com.persona.native`）+ 测试 vault + popup 发起配对 + `persona bridge --approve-code` 批准。
+- 1Password 并排半边：待用户（agent 不可登录商业 1Password 账号，见「imac 实装实况」）。
+
+### T4 发现与处置（executor 实装过程确证，主会话复核后记录）
+
+| # | 发现 | 判定 | 处置 |
+|---|---|---|---|
+| F1 | Windows 真实 NMH 启动必挂：Chrome 把扩展 origin 作为 argv[1] 传入，argv[0] 注入被 `args.len()==1` 守卫挡住 → clap `unrecognized subcommand` 退出 | **现役产品 bug**（Linux/macOS 启动不带 origin 参数，故此前走查未暴露） | **已修 `2273d7d`**：注入不再限单参数形态，origin 落 BridgeArgs `browser_origin`（trailing_var_arg 本就备好）；实测 persona-bridge 副本 + origin argv[1] → `hello_response ok:true protocol_version:10` |
+| F2 | 「桥协议鸿沟」：扩展发 v8/v9/v10 消息，桥只认 hello/status/pairing 等 8 种 → 配对成功后生成/保存/详情等功能空转 | **陈旧二进制伪影**——执行器仅拿到 2026-07-10 本地 debug 构建（nightly 无 Windows CLI 资产 + release 下载中断），现行桥即 v10/34 能力 | 转台账行：nightly 补 Windows CLI 资产（EXT-1P-053） |
+| F3 | Chrome 158 品牌版忽略 `--load-extension`（DisableLoadExtension 拦截） | 环境事实，非产品 bug | 实装口径以 CDP `Extensions.loadUnpacked` 为准（NOTES.md 记录） |
+| F4 | manifest 无 `host_permissions`（仅 optional）：普通网页 content script 默认不注入；http 站 developerPrivate 授权被拒，https 站授权气泡需可见窗口 | 与 1Password（`<all_urls>`）的真实姿态差异：persona 走 per-site opt-in + about:blank 注入兜底 | 立此存照为设计差异；shot3 证明 about:blank 路径可用；若用户后续要求 1P 级填充体验再开行 |
