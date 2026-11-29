@@ -63,6 +63,7 @@
 | 4.6 | Identity 详情+填表                                 | **get_item_detail identity 块（13 字段，空白可选全省略）+ 详情 identity 脸 12 行全 display-only**（ID 证件照渲染=面板是会话门控的刻意读取；native copy 白名单不带证件字段，无 copy 按钮）；填表未出 | 已修（详情半） | EXT-1P-028 identity 步 `09e89ab`；identity_detail.rs；popupDetail.test.ts；popup-identity-detail.png；填表归 EXT-1P-047 |
 | 4.7 | Documents/Attachments 面                           | core/desktop 已有，桥未出                                                                                                                                                                           | 缺失           | EXT-1P-048                                                                                                              |
 | 4.8 | SSH key 条目面                                     | persona-ssh-agent 独立存在，未以条目进桥                                                                                                                                                            | 缺失           | EXT-1P-049（探路行）                                                                                                    |
+| 4.9 | API Credentials 详情（key/secret/token/权限/过期） | **get_item_detail api_key 块 + 详情脸五行**：key 明文渲染，secret/token 掩码 ••• copy-only（机密不进 DOM），permissions/expiry 仅显示；copy 白名单加 api_key/api_secret/token 三臂（空白可选拒绝 not_found，非 key 项 unsupported） | 已修           | EXT-1P-028 api-key 步 `20f20ce`；api_key_detail.rs（面+copy 两测）；popupDetail.test.ts；popup-apikey-detail.png        |
 
 ## 五、条目创建与编辑
 
@@ -71,7 +72,7 @@
 | 5.1 | 顶部 + New Item → 登录项表单（name/username/password/域预填） | **newItemBtn + 新建登录项面**（save_credential 零新协议复用，origin 预填/无 origin 禁提交） | 已修 | EXT-1P-034 `9bb3ca9`；popup-newitem-\*.png；popupNewItem.test.ts            |
 | 5.2 | 表单内调生成器填密码                                          | niGenerate（generatePassword length 20）                                                    | 已修 | 同上                                                                        |
 | 5.3 | 编辑已有条目全部字段                                          | 桥无 update-item 全字段命令（save_credential 仅更新密码）                                   | 缺失 | 未拆行——依赖 031/033 载荷落地后拆（编辑面=1P 编辑表单对照，代价大，先记账） |
-| 5.4 | 新建其他类型条目（card/note/identity…）                       | 仅登录项                                                                                    | 缺失 | 随 028 kind 面拆步                                                          |
+| 5.4 | 新建其他类型条目（card/note/identity…）                       | 仅登录项（028 kind 读面已全落：identity/note/api_key 详情+copy 见 4.5/4.6/4.9；新建表单是独立面） | 缺失 | 未拆行——028 读面完成（`20f20ce` 等），创建表单代价大先记账                 |
 
 ## 六、生成器（Generator）
 
