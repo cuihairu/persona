@@ -35,7 +35,7 @@
 - 审计：`passkey_asserted` 携带 `via=extension|os_provider` 元数据
   （P4.4，协议测试已锁）。
 
-复核方式：`browser/chromium-extension` 内 `npx jest`（11 套件 129 例全绿）
+复核方式：`browser/chromium-extension` 内 `npx jest`（41 套件 458 例全绿——2026-11-29 复测）
 
 - `npx tsc --noEmit`；扩展测试含 manifest 契约测试（webauthnHook 仅顶层、
   content.js 全 frame、ISOLATED world）。

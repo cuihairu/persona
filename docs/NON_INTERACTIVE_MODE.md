@@ -11,7 +11,7 @@ and other scenarios where user interaction is not possible.
 
 | Variable                  | Description                                                                     | Example              | Default      |
 | ------------------------- | ------------------------------------------------------------------------------- | -------------------- | ------------ |
-| `PERSONA_NON_INTERACTIVE` | Disable all interactive prompts                                                 | `1` or `true`        | `false`      |
+| `PERSONA_NON_INTERACTIVE` | Suppress prompt-driven input where the command has a non-interactive path (confirmation prompts still fire — see below) | `1` or `true`        | `false`      |
 | `PERSONA_WORKSPACE_PATH`  | Workspace directory path                                                        | `/path/to/workspace` | `~/.persona` |
 | `PERSONA_MASTER_PASSWORD` | Master password for authentication                                              | `your-password`      | -            |
 | `PERSONA_DB_PATH`         | Database path override for the SSH agent child process (not read by CLI config) | `/path/to/db.sqlite` | -            |
@@ -26,9 +26,11 @@ and other scenarios where user interaction is not possible.
 
 ### Security Configuration
 
-| Variable                     | Description               | Example           | Default |
-| ---------------------------- | ------------------------- | ----------------- | ------- |
-| `PERSONA_ENCRYPTION_ENABLED` | Enable/disable encryption | `true` or `false` | `true`  |
+| Variable                      | Description                                                       | Example           | Default |
+| ----------------------------- | ----------------------------------------------------------------- | ----------------- | ------- |
+| `PERSONA_ENCRYPTION_ENABLED`  | Enable/disable encryption                                         | `true` or `false` | `true`  |
+| `PERSONA_PAYLOAD_PASSPHRASE`  | Import/backup passphrase (blank falls through to the prompt)       | `passphrase`      | -       |
+| `PERSONA_CREDENTIAL_SECRET`   | Credential secret for automation (blank falls through to prompt)   | `secret`          | -       |
 
 ## CI/CD Integration
 
@@ -161,8 +163,8 @@ persona export \
 export PERSONA_NON_INTERACTIVE=1
 export PERSONA_MASTER_PASSWORD="your-password"
 
-# Provide passphrase via environment or stdin
-echo "passphrase" | persona import \
+# Provide the backup passphrase via environment (stdin piping is not read)
+PERSONA_PAYLOAD_PASSPHRASE="passphrase" persona import \
   backup.json \
   --decrypt \
   --mode merge \
@@ -179,12 +181,12 @@ export PERSONA_MASTER_PASSWORD="your-password"
 persona credential add \
   --identity "CI User" \
   --name "API Key" \
-  --credential-type api_key \
+  --credential-type api-key \
   --secret "$API_KEY"
 
-# List credentials in JSON format
-export PERSONA_OUTPUT_FORMAT=json
-persona credential list --identity "CI User"
+# List credentials in JSON format (credential list takes its own --format flag;
+# PERSONA_OUTPUT_FORMAT is not consulted here)
+persona credential list --identity "CI User" --format json
 ```
 
 ### SSH Agent (Non-Interactive)
@@ -333,7 +335,7 @@ for cred in credentials:
 In non-interactive mode, the CLI will:
 
 1. **Exit with a non-zero code** on errors
-2. **Suppress interactive confirmation prompts** (`ui.confirm`) - most commands accept `--yes`/`--force` to skip them
+2. **Confirmation prompts (`ui.confirm`) still fire even with `PERSONA_NON_INTERACTIVE=1`** — only commands exposing `--yes` (init, add) skip them; `persona export` has no `--yes` flag and always confirms (cli/src/commands/export/mod.rs:75,99), so headless export needs a `--yes` flag added to export first
 3. **Text input prompts still fire** - `PERSONA_NON_INTERACTIVE` only sets `ui.interactive = false` (cli/src/config/mod.rs:140); commands that require a value not supplied on the command line (e.g. `credential add` without `--note`/`--secret`) still call `ui.input` → dialoguer `interact_text()` (cli/src/utils/terminal_ui.rs:16). Provide all required fields on the command line or the prompt will block/fail on a non-TTY stdin.
 
 ### Exit Codes

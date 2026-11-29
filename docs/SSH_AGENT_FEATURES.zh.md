@@ -164,7 +164,7 @@ max_connections_per_hour = 20
 
 - 使用 `BiometricProvider` trait 进行抽象
 - 内置 `MockBiometricProvider` 默认 `available=true` / `force_fail=false`（core/src/auth/biometric.rs:49-57）
-- 未注入真实平台实现时（provider 不可用）降级为手动确认，不直接拒绝签名（agents/ssh-agent/src/lib.rs:304-325，与 §5.2 流程一致）
+- 宿主注入真实 provider 前，agent 刻意构造 fail-closed mock（`available=false`、`force_fail=true`；agents/ssh-agent/src/agent/mod.rs:34-39）。生物识别不可用时降级为手动确认，绝不静默放行（agent/mod.rs:294-316，与 §5.2 一致）
 - 桌面/移动应用可注入真实的平台特定实现
 
 ### 6. 速率限制
@@ -223,16 +223,16 @@ max_connections_per_hour = 20
 
 ### 9. 测试覆盖
 
-#### 9.1 单元测试 (78 个)
+#### 9.1 单元测试 (Linux 88 个，Windows 89 个)
 
-按模块分布: `policy.rs` 30、`lib.rs` 37、`transport.rs` 5、`daemon.rs` 3、
+按模块分布: `tests/` 41、`policy/` 34、`transport.rs` 6、`daemon.rs` 4、
 `approval.rs` 3。覆盖默认策略放行、`deny_all` 紧急锁定、速率限制
 (间隔/每小时/每日/每主机)、每密钥与每主机策略、glob 匹配、时间窗限制、
 known_hosts 强制与未知主机确认、TOML/环境变量策略加载与回退等。
 
-#### 9.2 集成测试 (13 个)
+#### 9.2 集成测试 (14 个)
 
-**协议/E2E** (`agents/ssh-agent/tests/e2e_test.rs`, 10 个):
+**协议/E2E** (`agents/ssh-agent/tests/e2e_test.rs`, 11 个):
 
 - `test_ssh_protocol_format`: SSH 协议编码/解码
 - `test_ed25519_public_key_encoding`: ed25519 公钥编码
@@ -247,7 +247,7 @@ known_hosts 强制与未知主机确认、TOML/环境变量策略加载与回退
 **daemon** (`agents/ssh-agent/tests/daemon_test.rs`, 3 个): 守护进程启动与
 身份/签名处理
 
-**总计**: 91 个测试(单元 78 + 集成 13), 除 2 个默认 `#[ignore]` 的联网
+**总计**: 102 个测试(单元 88 + 集成 14), 除 2 个默认 `#[ignore]` 的联网
 用例外全部通过
 
 ### 10. 环境变量配置
@@ -309,10 +309,14 @@ PERSONA_KNOWN_HOSTS_FILE=~/.ssh/my_known_hosts
 agents/ssh-agent/
 ├── src/
 │   ├── main.rs          # 入口 shim(6 行, 调 lib 的 run_agent)
-│   ├── lib.rs           # Agent 核心(协议处理、签名逻辑、密钥加载)
+│   ├── lib.rs           # 59 行 re-export facade
+│   ├── agent/           # Agent 核心(协议处理、签名、密钥加载)
+│   ├── keys/            # 密钥解析与公钥 blob
+│   ├── protocol/        # SSH agent 消息编解码
+│   ├── context/         # 连接上下文
 │   ├── daemon.rs        # 守护进程(监听循环、sock/pid 状态文件)
 │   ├── approval.rs      # 签名确认处理器(TtyApprovalHandler 等)
-│   ├── policy.rs        # 策略系统(PolicyEnforcer、决策逻辑)
+│   ├── policy/          # 策略系统(PolicyEnforcer、决策逻辑 + tests)
 │   └── transport.rs     # 跨平台传输层(Unix/Windows)
 ├── tests/
 │   ├── e2e_test.rs      # 协议/E2E 测试
@@ -548,7 +552,7 @@ remove 只删除本工具写入的行（按 key blob 字段匹配）、`--list` 
 2. **加密存储**: 所有密钥在数据库中加密存储
 3. **审计完整**: 所有签名操作都有审计日志
 4. **策略优先**: 策略拒绝优先于任何其他决策
-5. **生物识别回退**: 不可用时 fail-closed(默认拒绝签名)或按策略降级
+5. **生物识别回退**: 不可用时降级为手动确认（绝不静默放行）
 6. **速率限制**: 多层次防护防止滥用
 7. **known_hosts 检查**: 可选的主机验证
 

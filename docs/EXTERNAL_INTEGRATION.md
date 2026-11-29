@@ -301,7 +301,7 @@ indistinguishable from a fabricated id), so existence is never leaked.
 | verbs              | Only `read` can be granted and HTTP exposes only `read`; `use` is already in the authorization model but **has no consumer endpoint yet** (reserved, do not rely on it); `export` / `sign` can never be granted to a token principal                             |
 | Excluded types     | ssh-key / crypto-wallet / custom can **never be authorized** (they are not in the authorizable type set); passkeys do not go through this endpoint (they use a separate Unix socket approval channel)                                                            |
 | Authorizable types | password / api_key / totp / note / bank_card / server_config / certificate / game_account / identity / software_license                                                                                                                                          |
-| Network surface    | TCP transport: listens only on `127.0.0.1`, a `Host` header other than `127.0.0.1`/`localhost` → 421. Unix transport: no TCP port; socket file `0600` + accept-time peer-uid check. Either way, a request carrying an `Origin` header (browser-originated) → 403 |
+| Network surface    | TCP transport: listens only on `127.0.0.1`, a `Host` header other than `127.0.0.1`/`localhost`/`[::1]` → 421. Unix transport: no TCP port; socket file `0600` + accept-time peer-uid check. Either way, a request carrying an `Origin` header (browser-originated) → 403 |
 | Rate               | 120 requests/minute per token (fixed window); exceeding it → 429                                                                                                                                                                                                 |
 | Locking            | Locked vault → 503 `vault_locked`, does not consume the rate limit                                                                                                                                                                                               |
 | Auditing           | Every token validation/rejection leaves an audit record; the decryption path is the same one the desktop/CLI display uses                                                                                                                                        |
@@ -343,7 +343,7 @@ unlock); 429 backs off per minute window.
 - **`persona secrets` (direct CLI reads)**: use this when same-machine shell/CI
   would rather not stand up HTTP. The reference syntax is
   `IDENTITY/ITEM/FIELD`; for the four subcommands (run / resolve / k8s /
-  terraform-external) see
+  external) see
   [`STORAGE_AND_SYNC.md`](./STORAGE_AND_SYNC.md#secrets-automation-direct-cli-read).
 - **Remote persona-server**: cross-machine reads belong to the **E2EE sync
   client** world ([`E2EE_SYNC_DESIGN.md`](./E2EE_SYNC_DESIGN.md) /

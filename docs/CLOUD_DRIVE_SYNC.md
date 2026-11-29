@@ -50,7 +50,7 @@ stance as the cross-device mode).
 ```
 
 - **`dev-<device_id>.jsonl`**: one JSON `SyncOp` per line, appended by that
-  device only. Append-only; never physically pruned (see §4).
+  device only. Append-only within a cycle; consumed prefixes are reclaimed by shard-rewrite GC on new snapshots (§4).
 - **`snapshot-<seq>-<device_id>.bin`**: the group-key-encrypted whole-vault
   snapshot (same payload as the server transport's snapshot). Content-addressed
   by `(seq, device_id)`, so concurrent devices never write the same file and no
@@ -249,7 +249,7 @@ folder picker (`@tauri-apps/plugin-dialog`), backed by these fields.
 | seq                 | server AUTOINCREMENT        | synthesized `(lamport, device_id)`   |
 | cursor              | rank `(seq, op_id)`         | per-shard line-count watermark       |
 | late low-lamport op | never (server order)        | never skipped (watermark)            |
-| compaction          | snapshot prunes covered ops | none (immutable, shards append-only) |
+| compaction          | snapshot prunes covered ops | shard-rewrite GC on new snapshot (§4) |
 | snapshot CAS        | 409 gate                    | content-addressed filename           |
 | device roster       | server table                | `registry.json` + `env-*.bin`        |
 | trust               | relay zero-knowledge        | provider sees ciphertext only        |

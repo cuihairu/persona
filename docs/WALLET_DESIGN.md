@@ -115,8 +115,8 @@ Decisions:
   `encrypted_private_key`, xpub only).
 - **Activation semantics unchanged**: `persona switch` only moves the persona
   pointer; it does not unlock a wallet and does not change wallet visibility;
-  signing always requires the wallet password (or the desktop item-password
-  second factor `wallet_set_item_password`).
+  signing always requires the wallet password; the desktop item-password second
+  factor (`wallet_set_item_password`) guards seed/secret reveal, not signing.
 - **The Context suggestion track does not apply to wallets** (v1): the candidates
   offered by suggest are personas, not wallets; wallet selection is always an
   explicit action (`--wallet` / desktop dropdown).
@@ -133,10 +133,10 @@ Invariants (enforced by the backend; the UI is only a presentation layer):
    recover-to-address comparison); on failure nothing is ever persisted; a BTC
    assembly failure degrades to an audit record only (`audit:<sha256>`) and never
    produces a broadcastable artifact.
-2. **Mandatory fields on the confirmation panel**: from (the full signing address),
+2. **Confirmation-panel target fields (planned)**: from (the full signing address),
    to (full address + EIP-55 checksum), amount + precision, fees (gas × price or fee
-   rate), chain id (EVM), network. Missing any one of them does not allow a signature
-   to be submitted.
+   rate), chain id (EVM), network. The current modal enforces only
+   to/amount/fee/password, and the backend does not enforce panel completeness.
 3. **Address-poisoning heuristics moved to the backend** (**implemented 2026-10-13**):
    core `crypto/address_poisoning.rs`'s `detect_address_poisoning` (first 6 + last 6
    characters identical, middle different, case-insensitive, never panics on
@@ -152,8 +152,9 @@ Invariants (enforced by the backend; the UI is only a presentation layer):
 4. **The password never leaves the panel**: the desktop password is entered inside
    the modal and cleared in `finally`; the CLI uses the standard password prompt;
    neither is written to logs (the redaction policy has tests).
-5. **Audit**: each signature records a digest-level summary (to/amount/fee/chain id
-   hash), at the same granularity as SSH signing.
+5. **Audit (partial)**: only the Bitcoin audit-only fallback stores a digest
+   (`audit:<sha256>` of the signature); wallet signing does not yet write an
+   SSH-style `audit_log` row.
 
 The CLI and the desktop share the `signing_key_for_address → sign_transaction → verify →
 persist` chain; the only policy difference is the form of confirmation (desktop modal

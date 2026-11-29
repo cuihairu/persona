@@ -91,7 +91,7 @@ pub struct PasskeyItem {
 }
 ```
 
-- 落盘：`encrypted_private_key`（item key 加密的 AES-256-GCM 密文）与 `wrapped_item_key`（主密钥包裹的 item key）两字段——与 `KEY_HIERARCHY.md` 完全一致，无需新加密路径；`user_handle` 等敏感字段同走 payload 加密
+- 落盘：`encrypted_private_key`（item key 加密的 AES-256-GCM 密文）与 `wrapped_item_key`（主密钥包裹的 item key）两字段——与 `KEY_HIERARCHY.md` 完全一致，无需新加密路径；`user_handle` 等非秘密字段按明文列原样存储（仅 `encrypted_private_key` 经 item-key 加密）
 - `credential_id` 加唯一索引（同一库内不重复；与 RP 侧无全局注册）
 - 同一 identity + 同一 rp_id + 同一 user_name 允许多条（站点本身支持多 passkey），选择 UI 去重展示
 - 条目历史（item versioning）：**未实现**——`EntityType` 没有 Passkey 变体（`change_history.rs`），passkey 轮换/字段变更不进 change_history/item history

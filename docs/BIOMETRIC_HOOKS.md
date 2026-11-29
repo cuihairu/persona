@@ -78,9 +78,10 @@ inherent exposure of the direct-storage design.
 - **deb**: `bundle.linux.deb.files` in `tauri.conf.json` installs
   `polkit/com.persona.desktop.biometric-unlock.policy` to
   `/usr/share/polkit-1/actions/`.
-- **rpm / AppImage / `pnpm tauri dev`**: no action file shipped →
-  `CheckAuthorization` returns ActionUnknown → biometric fails closed and degrades
-  to unavailable (the button is not rendered; the settings page shows a hint).
+- **rpm / AppImage / `pnpm tauri dev`**: no action file shipped → availability
+  stays true while the polkit daemon runs; `CheckAuthorization` then returns
+  ActionUnknown at tap time and the unlock attempt errors out (the button is
+  still rendered; the settings page shows a hint).
   For dev, install manually:
   `sudo install -Dm644 polkit/com.persona.desktop.biometric-unlock.policy /usr/share/polkit-1/actions/`
 - Linux on-device verification script (negative paths included):

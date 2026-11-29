@@ -113,7 +113,7 @@ keyring（service 名 `persona-device`，与既有 `persona-biometric`/`persona-
 
 ### DR-4 冲突解决：LWW + 客户端 Lamport 时钟（否决：服务器裁决 / CRDT）
 
-- **全序**：每条 item 携带 `(lamport: u64, device_id: u128)`。本地写 = 本机
+- **全序**：每条 item 携带 `(lamport: u64, device_id: UUID)`。本地写 = 本机
   lamport + 1；pull 时本机 lamport = max(本机, 收到值)。比较：lamport 大者赢；
   相等则 device_id 字典序定胜负——**两端独立计算结果必然一致**。
 - **时钟来源**：只信客户端 Lamport 计数，不信任何服务器/墙钟；时间戳仅展示。
@@ -129,7 +129,8 @@ keyring（service 名 `persona-device`，与既有 `persona-biometric`/`persona-
 ## 4. 密钥层级（全图）
 
 ```
-主密码 ──Argon2id──> master key ──包──> item key ──加密──> 本地载荷与元数据   （本地存储，现状不变）
+主密码 ──PBKDF2-HMAC-SHA256 (600k)──> master key ──包──> item key ──加密──> 本地载荷与元数据
+                                        （本地存储，现状不变；Argon2id 仅用于密码校验哈希）
                      (验证: Argon2 哈希)    │
                                             └──加密──> 附件文件体            （现状不变）
 group key（随机 256b，不落盘不明文上服务器）
@@ -311,7 +312,7 @@ travel 激活期间上传直接报错拒绝、装包整体跳过（与 pull 同�
   本来就能读全部密文，自建组不放大信任面。已知边界：两台设备在彼此
   可见前先后见到空组会各自建组，重复一侧 leave 重走即可。
 - **授权**：任一既有设备拆出 group key，为新设备包信封并上传（桌面给设备管理
-  页一行确认；CLI 无 sync 子命令（授权经桌面/服务器完成））。未授权设备 pull 不到
+  页一行确认；`persona sync authorize <id>`（CLI）或桌面设备管理页）。未授权设备 pull 不到
   group key，也解不开任何条目——fail-closed。
 - **吊销**：设备管理页/CLI 删除该设备：服务器删其公钥与信封，级联删除
   同名 SRP 登记并**即刻吊销**其已签发的短期令牌与未决握手（2026-09 吊销
@@ -350,8 +351,8 @@ device 不同的第二条 → 降级为冲突副本（`conflict_of` 指向主位
 | 局域网自建中转 | 同一 `persona-server` 绑到现场设备的局域网地址                      | `http://局域网IP:port`        | 零外网   |
 
 三形态共用**同一客户端协议**（core `SyncRemote` 的 wire 语义：
-`PUT/GET /sync/snapshot`、`POST /sync/push`、`GET /sync/pull`、
-`GET /sync/head`、设备信封分发端点），三形态是**同一 `persona-server`
+`PUT/GET /api/v1/sync/snapshot`、`POST/GET /api/v1/sync/oplog`、
+`GET /api/v1/sync/status`、设备信封分发端点），三形态是**同一 `persona-server`
 二进制的三种部署**，不复刻三份实现；局域网自建中转只是它绑定在现场设备上。
 
 **验收口径**：三形态一致性测试——同一份 core 集成场景（push/pull/

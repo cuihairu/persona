@@ -40,7 +40,7 @@ explicit non-goals (§4).
 - Audit: `passkey_asserted` carries `via=extension|os_provider` metadata (P4.4, locked by
   the protocol tests).
 
-Verification: `npx jest` inside `browser/chromium-extension` (11 suites, 129 cases, all green)
+Verification: `npx jest` inside `browser/chromium-extension` (41 suites, 458 cases, all green — re-verified 2026-11-29)
 
 - `npx tsc --noEmit`; the extension tests include a manifest contract test (webauthnHook
   top-frame only, content.js all frames, ISOLATED world).

@@ -150,10 +150,10 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
 ```
 
 > 备注：当已经完成配对时，`pairing_required=false` 且会返回 `session_id`（短期会话，默认 24h）。
-> 服务器回自身支持的 `protocol_version`（当前 7，见 `cli/src/commands/bridge.rs` hello 负载）；声明旧版本的扩展对不认识的新消息
+> 服务器回自身支持的 `protocol_version`（当前 10，见 `cli/src/commands/bridge/mod.rs` hello 负载）；声明旧版本的扩展对不认识的新消息
 > 会得到 `unknown_type`，向后兼容。
 > `connect_available` / `connect_port`：本机 desktop/CLI Connect server 的探测
-> 结果（读 `~/.persona/connect.port` 并探活 `/health`，可用 `PERSONA_CONNECT_PORT`
+> 结果（读 `~/.persona/connect.port` 并探活 `/api/v1/connect/health`，可用 `PERSONA_CONNECT_PORT`
 > 覆盖），用于解锁联动；无运行中的 server 时为 `false` / `null`。
 
 ### 2. pairing_request - 申请配对码

@@ -74,7 +74,7 @@ a standalone local resident process would instead introduce cross-process
 - **Dependencies**: axum 0.8 (same version as server/connect-server, an existing workspace precedent;
   desktop's separate workspace has 0.7 — each location's version is decided by its own lockfile) +
   the existing tokio. The bind address is hardcoded to `127.0.0.1`,
-  the port defaults to `0` (OS-assigned) plus an explicit config option; **any non-loopback configuration is rejected**
+  the port defaults to `0` (OS-assigned) plus an explicit CLI flag (`--port`; no config-file key); **any non-loopback configuration is rejected**
   (fail-closed: if one is set, startup fails with an error — no silent fallback).
   _Update 2026-11-07_: a second transport landed — `--unix-socket` serves a Unix domain
   socket (file `0600` + accept-time peer-uid check, no TCP port, Host allowlist not

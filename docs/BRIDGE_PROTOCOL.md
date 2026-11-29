@@ -165,7 +165,7 @@ Initializes the session and retrieves the server's capabilities.
 
 > Note: when pairing is already complete, `pairing_required=false` and a `session_id` is returned (short-lived session, 24h by default).
 > The server returns its own supported `protocol_version` (currently 10; see the hello payload in `cli/src/commands/bridge/mod.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
-> `connect_available` / `connect_port`: the probe result for the local desktop/CLI Connect server (reads `~/.persona/connect.port` and pings `/health`, overridable via `PERSONA_CONNECT_PORT`), used for unlock integration; `false` / `null` when no server is running.
+> `connect_available` / `connect_port`: the probe result for the local desktop/CLI Connect server (reads `~/.persona/connect.port` and pings `/api/v1/connect/health`, overridable via `PERSONA_CONNECT_PORT`), used for unlock integration; `false` / `null` when no server is running.
 
 ### 2. pairing_request - Request a pairing code
 
@@ -472,8 +472,9 @@ Asks for a specific field to be copied to the clipboard (performed by the CLI/De
 > The clipboard is never cleared automatically: after a copy the user is responsible for clearing it (`clear_after_seconds`
 > is never returned).
 
-**`field` values:** `username`, `password`, `totp`, plus the BankCard fields
-`card_number` / `cardholder_name` / `expiry_date` / `cvv` (since 2026-09).
+**`field` values:** `username`, `password`, `totp`, BankCard fields
+`card_number` / `cardholder_name` / `expiry_date` / `cvv`, `api_key` / `api_secret` /
+`token`, `ssh_public_key`, and `custom:<field-id>`.
 Card fields require the credential to be a BankCard and the corresponding field to be non-empty (an empty string returns `not_found`);
 a card has no URL, so origin binding always passes for cards.
 
@@ -625,9 +626,11 @@ only the message name and the audit semantics differ.
 ```json
 {
   "type": "passkey_credential_provider_list",
-  "origin": "https://example.com",
-  "user_gesture": true,
-  "payload": { "rp_id": "example.com" }
+  "payload": {
+    "origin": "https://example.com",
+    "user_gesture": true,
+    "rp_id": "example.com"
+  }
 }
 ```
 
@@ -1010,7 +1013,17 @@ always `"skipped"`.
       "days": 400
     }
   ],
-  "counts": { "high": 4, "medium": 0, "low": 3 },
+  "insecure": [
+    {
+      "item_id": "018f…",
+      "name": "Old portal",
+      "severity": "medium",
+      "detail": "stored site URL uses http://",
+      "site": "http://example.com"
+    }
+  ],
+  "breached": [],
+  "counts": { "high": 4, "medium": 1, "low": 3 },
   "breach_status": "skipped"
 }
 ```
@@ -1021,7 +1034,10 @@ always `"skipped"`.
   `no_totp` = a login on a directory site (offline curated subset of
   2fa.directory) with no TOTP-like credential covering that site;
   `stale` = untouched longer than the staleness window (default 365 days).
-  Expiry/breach findings surface in `counts` only — no dedicated bucket.
+  `insecure` = stored site URL served over plain HTTP; `breached` = breach-corpus
+  matches (empty on `health_scan` — the offline bridge scan never consults the
+  corpus; the desktop online path fills it). `breach_status: skipped` records that
+  same offline boundary.
 - The host writes one aggregate `SecurityScanPerformed` audit entry per scan.
 
 ### 22. set_favorite - Toggle the favorite star (protocol v9)
@@ -1210,7 +1226,7 @@ active identity (a foreign item refuses with `wrong_identity`).
   (metadata rows only, no bytes)
 - `download_attachment` → `{ "attachment_id": "uuid", "user_gesture": true }` ⇒
   `download_attachment_response` → `{ "attachment_id", "filename", "mime_type", "size", "data_b64" }`
-  (25 MB cap by default, `PERSONA_ATTACHMENT_MAX_BYTES` to override;
+  (25 MB cap by default, `PERSONA_BRIDGE_MAX_ATTACHMENT_MB` to override;
   encrypted attachments are decrypted with the item's per-item key before
   base64)
 - `delete_attachment` → `{ "attachment_id": "uuid", "user_gesture": true }` ⇒
@@ -1296,7 +1312,7 @@ On denial or unreachability the bridge returns an error for that request, with a
 `passkey_desktop_approval_required: ...` (desktop unreachable in `require` mode).
 
 This protocol is a local implementation detail and does not consume a bridge protocol version number (`protocol_version` is carried by the hello
-response, currently 5; see `CLIENT_COMMUNICATION_ARCHITECTURE.md` for the direction of the next version).
+response, currently 10; see `CLIENT_COMMUNICATION_ARCHITECTURE.md` for the direction of the next version).
 
 ### Session management (optional)
 
@@ -1395,8 +1411,8 @@ log events, not rows in the database `audit_log` table.
 | `save_desktop_denied`               | Save/update denied by desktop approval (v4)                            |
 | `unsupported_credential_type`       | The entry type does not support this operation                         |
 | `invalid_payload`                   | Payload validation failed (e.g. empty password)                        |
-| `invalid_request`                   | Parameter validation failed (bridge.rs:1297/1300)                      |
-| `passkey_assert_failed`             | Passkey assertion orchestration failed (bridge.rs:1336)                |
+| `invalid_request`                   | Parameter validation failed (cli/src/commands/bridge/mod.rs, `dispatch`)                      |
+| `passkey_assert_failed`             | Passkey assertion orchestration failed (cli/src/commands/bridge/passkey.rs)                |
 | `sync_not_configured`               | Sync not configured (token/URL/workspace missing) (v6)                 |
 | `sync_not_joined`                   | The vault has not joined sync (v6)                                     |
 | `sync_not_authorized`               | The device has no group key envelope yet (awaiting authorization) (v6) |

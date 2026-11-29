@@ -416,8 +416,8 @@ platforms is developed with its own **platform-native technology** — iOS
 Swift/SwiftUI, Android Kotlin/Jetpack Compose, HarmonyOS ArkTS/ArkUI
 (HarmonyOS NEXT is incompatible with Android APKs, so native it is; older
 Harmony also aligns with the native route, with no APK-compatibility
-dependency). **No Flutter/Rust FFI middleman**: biometrics and key storage are
-deep platform features, and only native APIs give the full semantics
+dependency). **No Flutter middleman; biometrics and key storage are native-only**: biometrics
+and key storage are deep platform features, and only native APIs give the full semantics
 (`biometryCurrentSet`, `setInvalidatedByBiometricEnrollment`); a middleman
 layer only loses semantics and widens the attack surface. This design's trait
 contract (capability tiers, envelope format, fallback-chain semantics) serves
@@ -445,9 +445,9 @@ dependency:
   record the challenge flow, the invalidation granularity, and whether
   EquivalentX/SecureEnclave-grade hardware isolation is supported). The
   wrapped blob is stored from the ArkTS side in HUKS/local encrypted storage.
-- The end-to-end encrypted sync protocol across the three platforms (envelope
-  format, key-derivation parameters) is implemented natively per the protocol
-  spec; cross-platform interoperability is settled by protocol conformance.
+- The end-to-end encrypted sync protocol lives in the shared Rust core and is
+  exposed over FFI (`persona_configure_sync`); there is no per-platform native
+  implementation of the envelope/key-derivation yet.
 
 ## 8. Landing checklist for this round (2026-09-26)
 

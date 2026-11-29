@@ -162,7 +162,7 @@ CLI 的 backup 命令只认自己的 env。想在桌面和 CLI 共用一台服�
 - **已实现（S1 桌面接线）**：同步组动态密码配对——
   一端出示 9 位短时效动态密码，另一端输入后经 PAKE 换出组密钥入组，
   双端比对 6 位短指纹防中间人，全程零账号（`docs/sync-group-mode.md`）。
-  协议核心、无账号中转信箱与中转客户端已落（`core/src/sync/pairing.rs`、
+  协议核心、无账号中转信箱与中转客户端已落（`core/src/sync/pairing/`、
   服务器 `/api/v1/pairing/*`），桌面设置页出码/输码/指纹比对/入组界面已接线（`desktop/src/components/SyncGroupSection.tsx` + `desktop/src-tauri/src/commands.rs` 七个 `sync_group_*` 命令）。
 
 ### 它不同步什么（诚实边界）
@@ -301,14 +301,15 @@ Mode」激活期间同步整体暂停（推拉双停），被移出的身份不�
 **核心传输**层落地：加密指令流、组密钥信封与快照可以放进云盘目录替代
 persona-server 中转。设计见
 [`CLOUD_DRIVE_SYNC.zh.md`](./CLOUD_DRIVE_SYNC.zh.md)，其中如实登记了与
-server 传输的差异（无物理压缩、每分片水位游标）。桌面接线——选目录、
-切传输的设置 UI 与变更 watcher——是跟进项；核心传输与配置字段已就位。）
+server 传输的差异（新快照时 shard-rewrite GC、每分片水位游标）。桌面接线已落地：
+`SyncTransportSection`（传输选择 + 目录选取）与 `sync_watcher.rs`
+（notify 主路径、30s mtime 兜底、5s supervisor）。）
 
 ## 多设备与 Travel Mode
 
 - 多台设备各自 init、各自独立成库。多设备协作现在有三条路：
   **凭据级 E2EE 同步**（见上文专节，增量、自动收敛）、**备份版本池 +
-  整库恢复**（每台设备用自己的令牌 push，版本按设备归组；整库快照、
+  整库恢复**（每台设备用自己的令牌 push，版本全局计数（跨设备）；整库快照、
   手动）、网盘冷备（密文成品手动拷贝）。
 - 把一台设备的库恢复成另一台的备份 = **整库替换**（含现有数据被
   `.bak` 换下），不是合并；要增量保持一致请用凭据同步。

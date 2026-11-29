@@ -83,7 +83,7 @@ tail) or `uci set persona.main.enabled='1' && /etc/init.d/persona restart`.
 Token values never appear in UCI and never in the package payload, so the
 packaging surface stays zero-knowledge; a missing or unreadable token file
 leaves the service fail-closed (the process still starts and `/api/v1` answers
-503, while `/health` stays 200 — `server/src/lib.rs:449`).
+503, while `/health` stays 200 — `server/src/auth.rs` and `packaging/openwrt/etc/init.d/persona`).
 
 ## Environment variable reference
 

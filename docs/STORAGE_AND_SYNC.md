@@ -114,7 +114,7 @@ variables:
 | `PERSONA_SERVER_TOKENS`                | —                     | **Multi-device tokens**: `"laptop:tok1,phone:tok2"`; an invalid format fails at startup                                                                                                                  |
 | `PERSONA_SERVER_TOKEN`                 | —                     | Legacy single token (treated as the "default" device); migrating to TOKENS is recommended                                                                                                                |
 | `PERSONA_SERVER_BACKUP_DIR`            | `<DB dir>/backups`    | Directory where backup ciphertext is stored                                                                                                                                                              |
-| `PERSONA_SERVER_BACKUP_MAX_VERSIONS`   | `0` (no limit)        | Per-device cap on retained versions; oldest deleted beyond the cap                                                                                                                                       |
+| `PERSONA_SERVER_BACKUP_MAX_VERSIONS`   | `0` (no limit)        | Global cap on retained versions across all devices; oldest deleted beyond the cap                                                                                                                                       |
 | `PERSONA_SERVER_OPS_RETENTION_DAYS`    | `0` (no cleanup)      | Retention days for sync relay logs. Opening a window = giving up the responsibility to replay history to devices offline longer than the window; **must be ≥ the offline period of your slowest device** |
 | `PERSONA_SERVER_EVENTS_RETENTION_DAYS` | `0` (no cleanup)      | Retention days for the audit-event copy; set per your SIEM ingestion cycle                                                                                                                               |
 
@@ -148,8 +148,9 @@ flip the switch on. The token's real value lives in the OS keychain (service
 `identities.db` to another machine does not carry the token with it, so it
 must be re-entered. Disabling sync clears the keychain entry.
 
-**CLI**: honors environment variables only and **deliberately persists
-nothing** —
+**CLI**: `persona sync` reads the server URL from vault settings (`settings.sync`)
+and the token from the OS keyring (`persona-sync`); backup subcommands use the
+environment below —
 
 ```bash
 export PERSONA_SERVER_URL="https://your-server:8443"
@@ -158,11 +159,10 @@ export PERSONA_PAYLOAD_PASSPHRASE="..."     # backup passphrase (interactive inp
 persona backup push
 ```
 
-The two channels are **independent of each other**: the desktop Settings page's
-sync configuration drives both event reporting and E2EE sync (the
-Settings → Sync `sync_now` and the sync management commands share this one
-URL + token), while the CLI's backup commands only read their own env. To use
-one server from both the desktop app and the CLI, configure each side once.
+The channels are separate: the desktop Settings page's sync configuration
+drives event reporting and E2EE sync, while CLI backup commands read their
+own env (`PERSONA_SERVER_URL`, `PERSONA_SERVER_TOKEN`,
+`PERSONA_PAYLOAD_PASSPHRASE`). Configure each side once.
 
 ## End-to-End Encrypted Credential Sync (Multi-Device)
 
@@ -197,7 +197,7 @@ key or any plaintext**; it only relays ciphertext oplogs.
   complete the join, then compare a 6-digit short fingerprint on both sides
   to guard against man-in-the-middle, with no account anywhere in the flow
   (`docs/sync-group-mode.md`). The protocol core, the account-free relay
-  mailbox, and the relaying client are implemented (`core/src/sync/pairing.rs`,
+  mailbox, and the relaying client are implemented (`core/src/sync/pairing/`,
   server `/api/v1/pairing/*`); the desktop settings page wires up the
   display-code, enter-code, fingerprint-comparison, and join UI
   (`desktop/src/components/SyncGroupSection.tsx` plus seven `sync_group_*`
@@ -396,10 +396,10 @@ pushes/pulls encrypted blobs automatically — is now implemented at the **core
 transport** level: the encrypted command stream, group-key envelopes, and
 snapshots can live in a cloud-drive folder instead of a persona-server relay.
 See [`CLOUD_DRIVE_SYNC.md`](./CLOUD_DRIVE_SYNC.md) for the transport design and
-its honest deviations from the server transport (no physical compaction,
-per-shard watermark cursor). The desktop wiring — a settings UI to pick the
-folder and choose the transport, plus a change watcher — is the follow-up; the
-core transport and the config fields are in place.)
+its honest deviations from the server transport (shard-rewrite GC on new
+snapshots, per-shard watermark cursor). The desktop wiring is landed:
+`SyncTransportSection` (transport selector + folder picker) and `sync_watcher.rs`
+(notify primary, 30s mtime fallback, 5s supervisor).)
 
 ## Multiple Devices and Travel Mode
 

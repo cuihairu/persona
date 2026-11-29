@@ -73,7 +73,7 @@ persona-sync token 同款 per-vault 模式）；改密成功联动更新条目�
   `polkit/com.persona.desktop.biometric-unlock.policy` 装到
   `/usr/share/polkit-1/actions/`。
 - **rpm / AppImage / `pnpm tauri dev`**：不带 action 文件 →
-  `CheckAuthorization` 报 ActionUnknown → biometric fail-closed 降级为不可用
-  （按钮不渲染，设置页提示）。dev 手工装：
+  polkit 守护进程在跑时可用性仍为 true；点击时 `CheckAuthorization` 报
+  ActionUnknown，解锁尝试报错（按钮仍渲染，设置页提示）。dev 手工装：
   `sudo install -Dm644 polkit/com.persona.desktop.biometric-unlock.policy /usr/share/polkit-1/actions/`
 - Linux 实机验证脚本（含负路径）：`scripts/verify-biometric-linux.md`。

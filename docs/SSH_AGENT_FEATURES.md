@@ -167,7 +167,7 @@ Features:
 
 - Abstracted behind the `BiometricProvider` trait
 - Built-in `MockBiometricProvider` defaults to `available=true` / `force_fail=false` (core/src/auth/biometric.rs:49-57)
-- When no real platform implementation is injected (provider unavailable), it degrades to manual confirmation rather than refusing the signature outright (agents/ssh-agent/src/lib.rs:304-325, consistent with the §5.2 flow)
+- Until a host injects a real provider the agent deliberately constructs the mock fail-closed (`available=false`, `force_fail=true`; `agents/ssh-agent/src/agent/mod.rs:34-39`). When biometrics is unavailable the signature degrades to manual confirmation, never silently passing (`agent/mod.rs:294-316`, consistent with §5.2)
 - Desktop and mobile apps can inject real platform-specific implementations
 
 ### 6. Rate Limiting
@@ -226,17 +226,17 @@ A multi-layered rate limiting mechanism:
 
 ### 9. Test Coverage
 
-#### 9.1 Unit Tests (78)
+#### 9.1 Unit Tests (88 on Linux, 89 on Windows)
 
-Distribution by module: `policy.rs` 30, `lib.rs` 37, `transport.rs` 5, `daemon.rs` 3,
+Distribution by module: `tests/` 41, `policy/` 34, `transport.rs` 6, `daemon.rs` 4,
 `approval.rs` 3. Covers default-policy allow, `deny_all` emergency lock, rate limits
 (interval/hourly/daily/per-host), per-key and per-host policies, glob matching, time-window
 limits, known_hosts enforcement and unknown-host confirmation, TOML and environment-variable
 policy loading with fallback, and similar.
 
-#### 9.2 Integration Tests (13)
+#### 9.2 Integration Tests (14)
 
-**Protocol/E2E** (`agents/ssh-agent/tests/e2e_test.rs`, 10 tests):
+**Protocol/E2E** (`agents/ssh-agent/tests/e2e_test.rs`, 11 tests):
 
 - `test_ssh_protocol_format`: SSH protocol encoding/decoding
 - `test_ed25519_public_key_encoding`: ed25519 public key encoding
@@ -251,7 +251,7 @@ policy loading with fallback, and similar.
 **daemon** (`agents/ssh-agent/tests/daemon_test.rs`, 3 tests): daemon startup and
 identity/signature handling
 
-**Total**: 91 tests (78 unit + 13 integration), all passing except the 2 networked
+**Total**: 102 tests (88 unit + 14 integration), all passing except the 2 networked
 cases marked `#[ignore]` by default
 
 ### 10. Environment Variable Configuration
@@ -313,10 +313,14 @@ PERSONA_KNOWN_HOSTS_FILE=~/.ssh/my_known_hosts
 agents/ssh-agent/
 ├── src/
 │   ├── main.rs          # 入口 shim(6 行, 调 lib 的 run_agent)
-│   ├── lib.rs           # Agent 核心(协议处理、签名逻辑、密钥加载)
+│   ├── lib.rs           # 59 行 re-export facade
+│   ├── agent/           # Agent 核心(协议处理、签名、密钥加载)
+│   ├── keys/            # 密钥解析与公钥 blob
+│   ├── protocol/        # SSH agent 消息编解码
+│   ├── context/         # 连接上下文
+│   ├── policy/          # 策略系统(PolicyEnforcer、决策逻辑 + tests)
 │   ├── daemon.rs        # 守护进程(监听循环、sock/pid 状态文件)
 │   ├── approval.rs      # 签名确认处理器(TtyApprovalHandler 等)
-│   ├── policy.rs        # 策略系统(PolicyEnforcer、决策逻辑)
 │   └── transport.rs     # 跨平台传输层(Unix/Windows)
 ├── tests/
 │   ├── e2e_test.rs      # 协议/E2E 测试
@@ -495,8 +499,8 @@ ssh user@dev-server.company.com
 
 ### 5. git commit Signing (SSHSIG)
 
-A vault SSH key in Persona can sign git commits directly (SSHSIG format, compatible with
-`ssh-keygen -Y sign`). Copy or symlink the CLI as `persona-ssh-sign` and git will invoke it
+An ed25519 vault SSH key in Persona can sign git commits directly (SSHSIG format,
+compatible with `ssh-keygen -Y sign`); RSA/ECDSA keys are agent-only. Copy or symlink the CLI as `persona-ssh-sign` and git will invoke it
 as the signer:
 
 ```bash
@@ -563,8 +567,8 @@ operation records an audit entry `ssh_authorize` (host + action).
 2. **Encrypted storage**: all keys are stored encrypted in the database
 3. **Full audit trail**: every signing operation is logged
 4. **Policy first**: a policy denial overrides every other decision
-5. **Biometric fallback**: fails closed when unavailable (signature refused by default) or
-   degrades per policy
+5. **Biometric fallback**: when biometrics is unavailable the signature degrades to
+   manual confirmation (never silently passes)
 6. **Rate limiting**: layered protection against abuse
 7. **known_hosts verification**: optional host validation
 
@@ -581,7 +585,8 @@ operation records an audit entry `ssh_authorize` (host + action).
 1. **More curves**: ECDSA P-384/P-521 and others
 2. **Full protocol**: support `SSH_AGENTC_ADD_IDENTITY`, `SSH_AGENTC_REMOVE_IDENTITY`
 3. **Smart card integration**: support hardware security modules such as YubiKey
-4. **Desktop UI**: graphical signature confirmation and policy configuration
+4. **Desktop UI**: graphical signature confirmation is implemented (desktop injects
+   a GUI approval handler); policy configuration UI is still planned
 5. **Cloud KMS**: integrate AWS KMS and Google Cloud KMS
 6. **Session Recording**: record SSH sessions for auditing
 7. **Conditional Access**: location-, time-, and device-based conditional access

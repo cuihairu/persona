@@ -10,7 +10,7 @@ Persona CLI 支持非交互（无头）模式，用于 CI/CD 流水线、自动�
 
 | 变量                      | 描述                                                     | 示例                 | 默认         |
 | ------------------------- | -------------------------------------------------------- | -------------------- | ------------ |
-| `PERSONA_NON_INTERACTIVE` | 禁用所有交互提示                                         | `1` 或 `true`        | `false`      |
+| `PERSONA_NON_INTERACTIVE` | 仅在命令存在非交互路径时抑制提示输入（确认提示仍会弹出——见下文）                                         | `1` 或 `true`        | `false`      |
 | `PERSONA_WORKSPACE_PATH`  | 工作区目录路径                                           | `/path/to/workspace` | `~/.persona` |
 | `PERSONA_MASTER_PASSWORD` | 用于身份验证的主密码                                     | `your-password`      | -            |
 | `PERSONA_DB_PATH`         | SSH agent 子进程的数据库路径覆盖项（CLI 配置不读取此项） | `/path/to/db.sqlite` | -            |
@@ -161,7 +161,7 @@ export PERSONA_NON_INTERACTIVE=1
 export PERSONA_MASTER_PASSWORD="your-password"
 
 # Provide passphrase via environment or stdin
-echo "passphrase" | persona import \
+PERSONA_PAYLOAD_PASSPHRASE="passphrase" persona import \
   backup.json \
   --decrypt \
   --mode merge \
@@ -178,7 +178,7 @@ export PERSONA_MASTER_PASSWORD="your-password"
 persona credential add \
   --identity "CI User" \
   --name "API Key" \
-  --credential-type api_key \
+  --credential-type api-key \
   --secret "$API_KEY"
 
 # List credentials in JSON format

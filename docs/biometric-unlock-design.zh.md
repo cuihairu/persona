@@ -355,7 +355,7 @@ fprintd D-Bus 直调（system bus `net.reactivated.fprint`，对象
 开发——iOS Swift/SwiftUI、Android Kotlin/Jetpack Compose、
 HarmonyOS ArkTS/ArkUI（HarmonyOS NEXT 不兼容 Android APK，只能原生；
 旧版 Harmony 亦按原生路线对齐，不做 APK 兼容依赖）。**不经
-Flutter/Rust FFI 中转**：生物识别与密钥存储是深度平台特性，原生 API
+Flutter 中转、生物识别与密钥存储原生实现**：生物识别与密钥存储是深度平台特性，原生 API
 才能拿到完整语义（`biometryCurrentSet`、`setInvalidatedByBiometricEnrollment`），
 中转层只会损耗语义并扩大攻击面。本设计的 trait 契约（capability 分档、
 信封格式、回退链语义）作为三端原生实现的规格依据，而非代码依赖：

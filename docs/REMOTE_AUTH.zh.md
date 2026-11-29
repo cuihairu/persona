@@ -42,4 +42,4 @@ mock provider 仅服务于测试/UI 串联；服务器实现将提供真正的 S
 同一套 SRP 运算还支撑另外两个远程认证面：
 
 - **账号域** — `POST /api/v1/accounts/{id}/srp/register|challenge|verify`（服务器：`server/src/api/accounts.rs`）：persona-account 线的口令认证，配套 Passkey（WebAuthn）仪式、一次性恢复码，以及账号作用域的设备/会话管理。bearer 门禁的写路径：srp/register、恢复码生成、devices、sessions。红线验证脚本：`scripts/verify-account-redline.sh`（10 条在线断言：公开 register、fail-closed 401、一次性恢复码、session-evidence 422、设备/会话族 401）。
-- **同步组配对中继客户端** — `core/src/sync/pairing.rs::relay`（同一个 `remote-auth` feature）：`PairingRelayClient` 驱动零账号配对邮箱（`/api/v1/pairing/*`，无 bearer）完成动态口令 PAKE 握手；状态见 `docs/sync-group-mode.md` §四。验证脚本：`scripts/verify-sync-group-pairing.sh`。
+- **同步组配对中继客户端** — `core/src/sync/pairing/relay.rs`（同一个 `remote-auth` feature）：`PairingRelayClient` 驱动零账号配对邮箱（`/api/v1/pairing/*`，无 bearer）完成动态口令 PAKE 握手；状态见 `docs/sync-group-mode.md` §四。验证脚本：`scripts/verify-sync-group-pairing.sh`。

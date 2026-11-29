@@ -2,7 +2,7 @@
 
 # 上下文感知的分身建议 — 设计
 
-> 状态：**阶段 1+2 已实现**（2026-10-12：core `ContextService` + `context.toml`
+> 状态：**阶段 1–4 已实现**（阶段 4 desktop tray candidate 仍在）（2026-10-12：core `ContextService` + `context.toml`
 > 解析 + `persona suggest [--json]` + `persona context map/get/unmap/status`；
 > 2026-10-13 阶段 2：`persona shell-hook`（bash/zsh 片段，PS1 前缀 ⛵ 候选）+
 > `persona use`（= switch 别名，确认首位建议时审计带 reason）+ 历史学习
@@ -60,11 +60,11 @@ core: ContextService（纯函数，可单测）
 | 终端   | `cwd`                                                         | `std::env::current_dir`                   | 脚本可伪造，但建议不授权所以无害 | 已实现           |
 | Git    | `cwd` 上溯到 `.git`，读 `remote origin` → forge 与 owner/repo | shell 调用 git 或 `git2`                  | 高                               | 已实现           |
 | 终端   | `hostname`                                                    | `gethostname` / `PERSONA_HOST` 覆盖       | 高（可通过环境变量改，见下）     | 已实现           |
-| 终端   | 父进程链（shell 是否交互）                                    | `/proc/<ppid>/comm` 启发式                | 中；交互 TTY 才提示，脚本不打扰  | 阶段 2    |
+| 终端   | shell 是否交互                                                | shell 片段 guard：bash `$PS1` 已设 / zsh `-o interactive`（cli/src/commands/shell_hook.rs） | 中；交互 TTY 才提示，脚本不打扰  | 阶段 2    |
 | SSH    | agent 请求的 host / key                                       | 已有 agent 策略输入                       | 高                               | 已实现（阶段 3） |
 | 浏览器 | page origin / 每站点默认                                      | 已有 autofillDefaults                     | 高                               | 阶段 4    |
 | 桌面   | 当前窗口/项目                                                 | Tauri 侧                                  | 中                               | 阶段 4    |
-| 设备   | 机器角色（dev-pc / laptop / server）                          | 主机名约定或 `~/.persona/machine-profile` | 用户自声明                       | 已实现（可选）   |
+| 设备   | 机器角色（dev-pc / laptop / server）                          | 主机名约定（machine-profile 文件：规划中） | 用户自声明                       | 规划中   |
 
 隐私边界：信号全部本地计算，永不外发；建议历史不进同步、不进服务器；
 审计只记「用户确认了哪个建议」（复用已有 switch 审计），不记信号本身。

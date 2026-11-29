@@ -98,8 +98,8 @@ BIP39 助记词 ──(BIP39 seed, 可选 passphrase)──▶ 64 字节 seed
   不属于工作区；列钱包按分身过滤，`watch_only` 钱包同样落在此模型
   （无 `encrypted_private_key`，仅 xpub）。
 - **激活语义沿用现状**：`persona switch` 只切分身指针，不解锁钱包、
-  不改钱包可见性；签名始终需要钱包口令（或桌面 item password 二要素
-  `wallet_set_item_password`）。
+  不改钱包可见性；签名始终需要钱包口令；桌面 item password 二要素
+  （`wallet_set_item_password`）守护的是种子/密钥展示，不参与签名。
 - **上下文建议轨道不作用于钱包**（v1）：suggest 的候选是分身，不是
   钱包；钱包选择永远是显式动作（`--wallet` / 桌面下拉）。
 - 同一分身可挂多链多钱包；删除分身时钱包行级联（现状
@@ -113,9 +113,9 @@ BIP39 助记词 ──(BIP39 seed, 可选 passphrase)──▶ 64 字节 seed
    （`verify_ethereum_transaction` / `verify_solana_transaction`，含
    recover-to-address 比对），失败一律不落库；BTC 组装失败降级为
    仅审计记录（`audit:<sha256>`），绝不产出可广播假象。
-2. **确认面板必列**：from（签名地址全文）、to（全文 + EIP-55 校验和）、
+2. **确认面板目标字段（规划）**：from（签名地址全文）、to（全文 + EIP-55 校验和）、
    金额 + 精度、费用（gas × price 或 fee rate）、chain id（EVM）、
-   网络。缺任何一项不允许提交签名。
+   网络。当前 modal 仅强校验 to/amount/fee/password，后端不强制面板完整性。
 3. **防投毒启发式后端化**（**已实现 2026-10-13**）：core
    `crypto/address_poisoning.rs` 的 `detect_address_poisoning`（首 6 + 末 6
    字符相同、中段不同，大小写不敏感，按字符切分永不 panic）+
@@ -127,8 +127,8 @@ BIP39 助记词 ──(BIP39 seed, 可选 passphrase)──▶ 64 字节 seed
    钱包全部地址（本实现口径）；「+ 用户标记」仍开放。
 4. **口令不离面板**：桌面口令在 modal 内输入、`finally` 清理；CLI 走
    标准口令 prompt；两者都不落日志（脱敏策略已有测试）。
-5. **审计**：每次签名记录 digest 级摘要（to/amount/fee/chain id hash），
-   与 SSH 签名同粒度。
+5. **审计（部分）**：仅 Bitcoin 的 audit-only fallback 存摘要
+   （签名 `audit:<sha256>`）；钱包签名尚未写 SSH 式 `audit_log` 行。
 
 CLI 与桌面共用 `signing_key_for_address → sign_transaction → verify →
 persist` 链；策略差异只在确认形式（桌面 modal vs CLI 提示），验证与

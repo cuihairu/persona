@@ -256,7 +256,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $B/items/<id>/totp
 | verbs      | 仅 `read` 可授予且 HTTP 仅暴露 `read`；`use` 已入授权模型但**暂无消费端点**（预留，勿依赖）；`export` / `sign` 对 token 主体不可授予                                                     |
 | 类型排除   | ssh-key / crypto-wallet / custom **永不可授权**（不在可授权类型集）；passkey 不走此端点（独立 Unix socket 审批通道）                                                                     |
 | 可授权类型 | password / api_key / totp / note / bank_card / server_config / certificate / game_account / identity / software_license                                                                  |
-| 网络面     | TCP 传输：只监听 `127.0.0.1`，`Host` 头非 `127.0.0.1`/`localhost` → 421；Unix 传输：不开端口，socket 文件 `0600` + accept 层属主 uid 核对。两种传输下带 `Origin` 头（浏览器侧请求）→ 403 |
+| 网络面     | TCP 传输：只监听 `127.0.0.1`，`Host` 头非 `127.0.0.1`/`localhost`/`[::1]` → 421；Unix 传输：不开端口，socket 文件 `0600` + accept 层属主 uid 核对。两种传输下带 `Origin` 头（浏览器侧请求）→ 403 |
 | 速率       | 每 token 120 请求/分钟（固定窗），超限 429                                                                                                                                               |
 | 锁定       | 保险库锁定 → 503 `vault_locked`，不消耗限额                                                                                                                                              |
 | 审计       | 每次 token 校验/拒绝留审计记录；解密路径与桌面/CLI 展示相同                                                                                                                              |
@@ -269,7 +269,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $B/items/<id>/totp
 | 401  | `unauthorized`     | `invalid token`                               | 未知、已吊销、已过期的 token（三者同形）                                       |
 | 403  | `origin_forbidden` | `browser-originated requests are not allowed` | 请求带 `Origin` 头                                                             |
 | 404  | `not_found`        | `item not found`                              | 条目不存在 / 已归档 / scope 外（同形）                                         |
-| 421  | `bad_host`         | `host not allowed`                            | `Host` 头非 `127.0.0.1`/`localhost`（仅 TCP 传输；unix socket 上该检查不生效） |
+| 421  | `bad_host`         | `host not allowed`                            | `Host` 头非 `127.0.0.1`/`localhost`/`[::1]`（仅 TCP 传输；unix socket 上该检查不生效） |
 | 429  | `rate_limited`     | —                                             | 超过 120 req/min                                                               |
 | 503  | `vault_locked`     | —                                             | 保险库锁定（不耗限额）                                                         |
 
@@ -285,7 +285,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $B/items/<id>/totp
 
 ## 边界之外的形态
 
-- **`persona secrets`（CLI 直读）**：同机 shell/CI 不想起 HTTP 时用。引用语法 `IDENTITY/ITEM/FIELD`，四个子命令（run / resolve / k8s / terraform-external）见 [`STORAGE_AND_SYNC.md`](https://github.com/cuihairu/persona/blob/main/docs/STORAGE_AND_SYNC.md#secrets-automation-direct-cli-read)。
+- **`persona secrets`（CLI 直读）**：同机 shell/CI 不想起 HTTP 时用。引用语法 `IDENTITY/ITEM/FIELD`，四个子命令（run / resolve / k8s / external）见 [`STORAGE_AND_SYNC.md`](https://github.com/cuihairu/persona/blob/main/docs/STORAGE_AND_SYNC.md#secrets-automation-direct-cli-read)。
 - **远程 persona-server**：跨机器读取是 **E2EE 同步客户端**领域（[`E2EE_SYNC_DESIGN.md`](https://github.com/cuihairu/persona/blob/main/docs/E2EE_SYNC_DESIGN.md) / [`REMOTE_AUTH.md`](https://github.com/cuihairu/persona/blob/main/docs/REMOTE_AUTH.md)），不是普通 REST——Connect API 的 token/端点模型**不适用**于远程，勿混用。
 - **浏览器扩展**：走 Native Messaging Host 桥（[`BRIDGE_PROTOCOL.md`](https://github.com/cuihairu/persona/blob/main/docs/BRIDGE_PROTOCOL.md)），**不经** Connect API。
 

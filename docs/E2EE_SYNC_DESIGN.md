@@ -156,7 +156,7 @@ pure mock):
 
 ### DR-4 Conflict resolution: LWW + client Lamport clocks (rejected: server adjudication / CRDT)
 
-- **Total order**: every item carries `(lamport: u64, device_id: u128)`. Local write
+- **Total order**: every item carries `(lamport: u64, device_id: UUID)`. Local write
   = local lamport + 1; on pull, local lamport = max(local, received). Comparison:
   higher lamport wins; on ties, lexicographic device_id breaks it — **both ends
   computing independently necessarily reach the same result**.
@@ -179,9 +179,10 @@ pure mock):
 ## 4. Key Hierarchy (full diagram)
 
 ```
-master password ──Argon2id──> master key ──wrap──> item key ──encrypt──> local payload & metadata   (local storage, unchanged)
-                     (verify: Argon2 hash)    │
-                                            └──encrypt──> attachment file body            (unchanged)
+master password ──PBKDF2-HMAC-SHA256 (600k)──> master key ──wrap──> item key ──encrypt──> local payload & metadata
+                                                │                                          (local storage, unchanged)
+                                                └──encrypt──> attachment file body
+verify hash: Argon2id (password verification only, not the master key path)
 group key (random 256b, never written to disk, never sent to the server in plaintext)
   ├──wrap──> item key (sync transport format)
   └──wrapped by each device's X25519 public key──> device envelope (this is what the server stores)
@@ -416,8 +417,7 @@ acceptable at personal-vault scale (a few MB).
   the duplicate side and redo the flow.
 - **Authorization**: any existing device unwraps the group key, wraps an
   envelope for the new device, and uploads it (desktop adds a one-line
-  confirmation on the device management page; the CLI has no sync subcommand
-  (authorization goes through desktop/server)). An unauthorized device cannot
+  confirmation on the device management page; `persona sync authorize <id>` (CLI) or the desktop device page). An unauthorized device cannot
   pull the group key or decrypt any entry — fail-closed.
 - **Revocation**: the device management page / CLI deletes the device: the
   server deletes its public key and envelope, cascades deletion of the SRP
@@ -463,8 +463,8 @@ snapshot compaction; from the client's perspective there is no distinction of
 | LAN self-hosted relay | the same `persona-server` bound to the on-site device's LAN address        | `http://<LAN IP>:port`                    | Zero external network |
 
 All three forms share **the same client protocol** (the wire semantics of core
-`SyncRemote`: `PUT/GET /sync/snapshot`, `POST /sync/push`, `GET /sync/pull`,
-`GET /sync/head`, device-envelope distribution endpoints); the three forms are
+`SyncRemote`: `PUT/GET /api/v1/sync/snapshot`, `POST/GET /api/v1/sync/oplog`,
+`GET /api/v1/sync/status`, device-envelope distribution endpoints); the three forms are
 **three deployments of the same `persona-server` binary** — no three separate
 implementations; LAN self-hosted relay is just it bound to the on-site device.
 

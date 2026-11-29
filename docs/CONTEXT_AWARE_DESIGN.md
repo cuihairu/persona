@@ -2,7 +2,7 @@
 
 > [English](CONTEXT_AWARE_DESIGN.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/CONTEXT_AWARE_DESIGN.zh.md)
 
-Status: **Stages 1+2 implemented** (2026-10-12: core `ContextService` + `context.toml`
+Status: **Stages 1–4 implemented** (stage 4 desktop tray candidate remains) (2026-10-12: core `ContextService` + `context.toml`
 parsing + `persona suggest [--json]` + `persona context map/get/unmap/status`;
 2026-10-13, stage 2: `persona shell-hook` (bash/zsh snippet, PS1 prefix ⛵ candidate) +
 `persona use` (= an alias for switch;
@@ -64,11 +64,11 @@ User confirms → persona switch (the only identity-change path, audited)
 | Terminal  | `cwd`                                                                     | `std::env::current_dir`                              | Scripts can forge it, but suggestions do not authorize, so it is harmless | 已实现            |
 | Git       | Walk up from `cwd` to `.git`, read `remote origin` → forge and owner/repo | Shell call into git, or `git2`                       | High                                                                      | 已实现            |
 | Terminal  | `hostname`                                                                | `gethostname` / `PERSONA_HOST` override              | High (can be changed via env var; see below)                              | 已实现            |
-| Terminal  | Parent process chain (is the shell interactive)                           | `/proc/<ppid>/comm` heuristic                        | Medium; only prompt on an interactive TTY, leave scripts alone            | Stage 2    |
+| Terminal  | Is the shell interactive                                                  | shell snippet guard: bash `$PS1` set / zsh `-o interactive` (cli/src/commands/shell_hook.rs) | Medium; only prompt on an interactive TTY, leave scripts alone            | Stage 2    |
 | SSH       | Host / key requested by the agent                                         | Existing agent policy input                          | High                                                                      | yes (stage 3)  |
 | Browser   | page origin / per-site default                                            | Existing autofillDefaults                            | High                                                                      | Stage 4    |
 | Desktop   | Current window/project                                                    | Tauri side                                           | Medium                                                                    | Stage 4    |
-| Device    | Machine role (dev-pc / laptop / server)                                   | Hostname convention, or `~/.persona/machine-profile` | User self-declared                                                        | yes (optional) |
+| Device    | Machine role (dev-pc / laptop / server)                                   | Hostname convention (machine-profile file: planned)  | User self-declared                                                        | planned    |
 
 Privacy boundary: all signals are computed locally and never leave the machine;
 suggestion history never enters sync and never enters the server;
