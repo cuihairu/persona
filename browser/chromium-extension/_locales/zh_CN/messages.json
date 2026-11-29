@@ -191,6 +191,9 @@
   "popupNewItemTitleIdentity": {
     "message": "新建身份"
   },
+  "popupNewItemTitleApiKey": {
+    "message": "新建 API 密钥"
+  },
   "popupNewItemName": {
     "message": "名称"
   },
@@ -262,6 +265,21 @@
   },
   "popupIdentityJobTitle": {
     "message": "职位"
+  },
+  "popupApiKeyField": {
+    "message": "API 密钥"
+  },
+  "popupApiSecret": {
+    "message": "Secret"
+  },
+  "popupApiToken": {
+    "message": "Token"
+  },
+  "popupApiPermissions": {
+    "message": "权限（逗号分隔）"
+  },
+  "popupApiExpires": {
+    "message": "过期日"
   },
   "popupNewItemGenerateTitle": {
     "message": "生成并填入密码"
@@ -373,5 +391,8 @@
   },
   "popupNewKindIdentity": {
     "message": "身份"
+  },
+  "popupNewKindApiKey": {
+    "message": "API 密钥"
   }
 }

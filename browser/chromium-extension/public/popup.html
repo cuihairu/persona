@@ -103,6 +103,7 @@
             <button id="niKindNote" class="seg-btn" aria-pressed="false" title="Encrypted secure note">Secure note</button>
             <button id="niKindCard" class="seg-btn" aria-pressed="false" title="Bank card with number and CVV">Card</button>
             <button id="niKindIdentity" class="seg-btn" aria-pressed="false" title="Identity with name and documents">Identity</button>
+            <button id="niKindApiKey" class="seg-btn" aria-pressed="false" title="API key with secret and permissions">API key</button>
           </div>
           <div class="sec">
             <label for="niName"><span id="labelNiName">Name</span></label>
@@ -121,6 +122,18 @@
             <div id="niNoteFields" hidden>
               <label for="niNote"><span id="labelNiNote">Note</span></label>
               <textarea id="niNote" rows="6" spellcheck="false"></textarea>
+            </div>
+            <div id="niApiKeyFields" hidden>
+              <label for="niApiKey"><span id="labelNiApiKey">API key</span></label>
+              <input id="niApiKey" type="text" autocomplete="off" spellcheck="false" />
+              <label for="niApiSecret"><span id="labelNiApiSecret">Secret</span></label>
+              <input id="niApiSecret" type="text" autocomplete="off" spellcheck="false" />
+              <label for="niApiToken"><span id="labelNiApiToken">Token</span></label>
+              <input id="niApiToken" type="text" autocomplete="off" spellcheck="false" />
+              <label for="niApiPermissions"><span id="labelNiApiPermissions">Permissions (comma-separated)</span></label>
+              <input id="niApiPermissions" type="text" placeholder="read, write" autocomplete="off" spellcheck="false" />
+              <label for="niApiExpires"><span id="labelNiApiExpires">Expires</span></label>
+              <input id="niApiExpires" type="date" autocomplete="off" spellcheck="false" />
             </div>
             <div id="niIdentityFields" hidden>
               <label for="niFirstName"><span id="labelNiFirstName">First name</span></label>
@@ -188,6 +201,18 @@
             <div id="eiNoteFields" hidden>
               <label for="eiNote"><span id="labelEiNote">Note</span></label>
               <textarea id="eiNote" rows="6" spellcheck="false"></textarea>
+            </div>
+            <div id="eiApiKeyFields" hidden>
+              <label for="eiApiKey"><span id="labelEiApiKey">API key</span></label>
+              <input id="eiApiKey" type="text" autocomplete="off" spellcheck="false" />
+              <label for="eiApiSecret"><span id="labelEiApiSecret">Secret</span></label>
+              <input id="eiApiSecret" type="text" autocomplete="off" spellcheck="false" />
+              <label for="eiApiToken"><span id="labelEiApiToken">Token</span></label>
+              <input id="eiApiToken" type="text" autocomplete="off" spellcheck="false" />
+              <label for="eiApiPermissions"><span id="labelEiApiPermissions">Permissions (comma-separated)</span></label>
+              <input id="eiApiPermissions" type="text" placeholder="read, write" autocomplete="off" spellcheck="false" />
+              <label for="eiApiExpires"><span id="labelEiApiExpires">Expires</span></label>
+              <input id="eiApiExpires" type="date" autocomplete="off" spellcheck="false" />
             </div>
             <div id="eiIdentityFields" hidden>
               <label for="eiFirstName"><span id="labelEiFirstName">First name</span></label>

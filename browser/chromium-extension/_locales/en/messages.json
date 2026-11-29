@@ -191,6 +191,9 @@
   "popupNewItemTitleIdentity": {
     "message": "New identity"
   },
+  "popupNewItemTitleApiKey": {
+    "message": "New API key"
+  },
   "popupNewItemName": {
     "message": "Name"
   },
@@ -262,6 +265,21 @@
   },
   "popupIdentityJobTitle": {
     "message": "Job title"
+  },
+  "popupApiKeyField": {
+    "message": "API key"
+  },
+  "popupApiSecret": {
+    "message": "Secret"
+  },
+  "popupApiToken": {
+    "message": "Token"
+  },
+  "popupApiPermissions": {
+    "message": "Permissions (comma-separated)"
+  },
+  "popupApiExpires": {
+    "message": "Expires"
   },
   "popupNewItemGenerateTitle": {
     "message": "Fill with a generated password"
@@ -373,5 +391,8 @@
   },
   "popupNewKindIdentity": {
     "message": "Identity"
+  },
+  "popupNewKindApiKey": {
+    "message": "API key"
   }
 }

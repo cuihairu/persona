@@ -13,6 +13,7 @@ import { shapeEdit, type EditPrefill } from './editForm.js';
 import { buildNoteCreateRequest, buildNoteEditRequest, noteData, type NoteEditPrefill } from './noteForm.js';
 import { buildCardCreateRequest, buildCardEditRequest, type CardEditPrefill, type CardFields } from './cardForm.js';
 import { buildIdentityCreateRequest, buildIdentityEditRequest, type IdentityEditPrefill, type IdentityFields } from './identityForm.js';
+import { buildApiKeyCreateRequest, buildApiKeyEditRequest, apiKeyPrefill, type ApiKeyEditPrefill, type ApiKeyFields } from './apiKeyForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
 import { commandRows, type RegisteredCommand } from './popupCommands.js';
@@ -984,9 +985,15 @@ async function openVaultDetail(item: CloudListItem) {
         showDetail(target, { edit, ...attachmentActions });
         return;
     }
-    // api key: secrets are copy-only — there is no page shape to fill
+    // api key: secrets are copy-only — there is no page shape to fill;
+    // Edit opens the record face (the detail block carries the full
+    // payload, so the prefill is complete)
     if (bucket === 'api_key') {
-        showDetail(target, { ...attachmentActions });
+        const key = target.apiKey;
+        const edit = key
+            ? () => openEditPane(item, target, { apiKey: apiKeyPrefill(key) })
+            : undefined;
+        showDetail(target, { edit, ...attachmentActions });
         return;
     }
     // ssh key: no web form to fill — the public key is a copy face only,
@@ -1310,6 +1317,12 @@ const niDriverLicenseInput = document.getElementById('niDriverLicense') as HTMLI
 const niTaxIdInput = document.getElementById('niTaxId') as HTMLInputElement | null;
 const niOrganizationInput = document.getElementById('niOrganization') as HTMLInputElement | null;
 const niJobTitleInput = document.getElementById('niJobTitle') as HTMLInputElement | null;
+const niApiKeyFields = document.getElementById('niApiKeyFields');
+const niApiKeyInput = document.getElementById('niApiKey') as HTMLInputElement | null;
+const niApiSecretInput = document.getElementById('niApiSecret') as HTMLInputElement | null;
+const niApiTokenInput = document.getElementById('niApiToken') as HTMLInputElement | null;
+const niApiPermissionsInput = document.getElementById('niApiPermissions') as HTMLInputElement | null;
+const niApiExpiresInput = document.getElementById('niApiExpires') as HTMLInputElement | null;
 const niLoginFields = document.getElementById('niLoginFields');
 const niNoteFields = document.getElementById('niNoteFields');
 const niNoteInput = document.getElementById('niNote') as HTMLTextAreaElement | null;
@@ -1322,7 +1335,7 @@ const niBankInput = document.getElementById('niBank') as HTMLInputElement | null
 const niCardTypeInput = document.getElementById('niCardType') as HTMLInputElement | null;
 const titleNewItemEl = document.getElementById('titleNewItem');
 
-type NewItemKind = 'login' | 'secure_note' | 'bank_card' | 'identity';
+type NewItemKind = 'login' | 'secure_note' | 'bank_card' | 'identity' | 'api_key';
 
 let newItemKind: NewItemKind = 'login';
 
@@ -1330,14 +1343,16 @@ const NEW_ITEM_KINDS: { kind: NewItemKind; button: HTMLButtonElement | null }[] 
     { kind: 'login', button: niKindLoginButton },
     { kind: 'secure_note', button: niKindNoteButton },
     { kind: 'bank_card', button: niKindCardButton },
-    { kind: 'identity', button: niKindIdentityButton }
+    { kind: 'identity', button: niKindIdentityButton },
+    { kind: 'api_key', button: document.getElementById('niKindApiKey') as HTMLButtonElement | null }
 ];
 
 const NEW_ITEM_TITLES: Record<NewItemKind, { key: string; fallback: string }> = {
     login: { key: 'popupNewItemTitle', fallback: 'New login item' },
     secure_note: { key: 'popupNewItemTitleNote', fallback: 'New secure note' },
     bank_card: { key: 'popupNewItemTitleCard', fallback: 'New card' },
-    identity: { key: 'popupNewItemTitleIdentity', fallback: 'New identity' }
+    identity: { key: 'popupNewItemTitleIdentity', fallback: 'New identity' },
+    api_key: { key: 'popupNewItemTitleApiKey', fallback: 'New API key' }
 };
 
 function setNewItemKind(kind: NewItemKind) {
@@ -1346,6 +1361,7 @@ function setNewItemKind(kind: NewItemKind) {
     if (niNoteFields) niNoteFields.hidden = kind !== 'secure_note';
     if (niCardFields) niCardFields.hidden = kind !== 'bank_card';
     if (niIdentityFields) niIdentityFields.hidden = kind !== 'identity';
+    if (niApiKeyFields) niApiKeyFields.hidden = kind !== 'api_key';
     for (const { kind: k, button } of NEW_ITEM_KINDS) {
         button?.setAttribute('aria-pressed', k === kind ? 'true' : 'false');
     }
@@ -1383,6 +1399,9 @@ function setNewItemOpen(open: boolean) {
         for (const el of [niFirstNameInput, niLastNameInput, niIdentityUsernameInput, niEmailInput, niPhoneInput, niBirthdayInput, niAddressInput, niIdNumberInput, niPassportNumberInput, niDriverLicenseInput, niTaxIdInput, niOrganizationInput, niJobTitleInput]) {
             if (el) el.value = '';
         }
+        for (const el of [niApiKeyInput, niApiSecretInput, niApiTokenInput, niApiPermissionsInput, niApiExpiresInput]) {
+            if (el) el.value = '';
+        }
         setNewItemStatus('');
     }
 }
@@ -1403,6 +1422,7 @@ function hideEditPane() {
         address: '', idNumber: '', passportNumber: '', driverLicense: '', taxId: '',
         organization: '', jobTitle: ''
     };
+    editApiKeyPrefill = { title: '', apiKey: '', apiSecret: '', token: '', permissions: '', expiresAt: '', expiresWire: '' };
     if (eiNameInput) eiNameInput.value = '';
     if (eiUsernameInput) eiUsernameInput.value = '';
     if (eiPasswordInput) eiPasswordInput.value = '';
@@ -1417,10 +1437,14 @@ function hideEditPane() {
     for (const el of [eiFirstNameInput, eiLastNameInput, eiIdentityUsernameInput, eiEmailInput, eiPhoneInput, eiBirthdayInput, eiAddressInput, eiIdNumberInput, eiPassportNumberInput, eiDriverLicenseInput, eiTaxIdInput, eiOrganizationInput, eiJobTitleInput]) {
         if (el) el.value = '';
     }
+    for (const el of [eiApiKeyInput, eiApiSecretInput, eiApiTokenInput, eiApiPermissionsInput, eiApiExpiresInput]) {
+        if (el) el.value = '';
+    }
     if (eiLoginFields) eiLoginFields.hidden = false;
     if (eiNoteFields) eiNoteFields.hidden = true;
     if (eiCardFields) eiCardFields.hidden = true;
     if (eiIdentityFields) eiIdentityFields.hidden = true;
+    if (eiApiKeyFields) eiApiKeyFields.hidden = true;
     setEditStatus('');
 }
 
@@ -1477,21 +1501,29 @@ niSubmitButton?.addEventListener('click', async () => {
                         bankName: niBankInput?.value ?? '',
                         cardType: niCardTypeInput?.value ?? ''
                     })
-                  : buildIdentityCreateRequest(niNameInput?.value ?? '', {
-                        firstName: niFirstNameInput?.value ?? '',
-                        lastName: niLastNameInput?.value ?? '',
-                        username: niIdentityUsernameInput?.value ?? '',
-                        email: niEmailInput?.value ?? '',
-                        phone: niPhoneInput?.value ?? '',
-                        birthday: niBirthdayInput?.value ?? '',
-                        address: niAddressInput?.value ?? '',
-                        idNumber: niIdNumberInput?.value ?? '',
-                        passportNumber: niPassportNumberInput?.value ?? '',
-                        driverLicense: niDriverLicenseInput?.value ?? '',
-                        taxId: niTaxIdInput?.value ?? '',
-                        organization: niOrganizationInput?.value ?? '',
-                        jobTitle: niJobTitleInput?.value ?? ''
-                    });
+                  : newItemKind === 'identity'
+                    ? buildIdentityCreateRequest(niNameInput?.value ?? '', {
+                          firstName: niFirstNameInput?.value ?? '',
+                          lastName: niLastNameInput?.value ?? '',
+                          username: niIdentityUsernameInput?.value ?? '',
+                          email: niEmailInput?.value ?? '',
+                          phone: niPhoneInput?.value ?? '',
+                          birthday: niBirthdayInput?.value ?? '',
+                          address: niAddressInput?.value ?? '',
+                          idNumber: niIdNumberInput?.value ?? '',
+                          passportNumber: niPassportNumberInput?.value ?? '',
+                          driverLicense: niDriverLicenseInput?.value ?? '',
+                          taxId: niTaxIdInput?.value ?? '',
+                          organization: niOrganizationInput?.value ?? '',
+                          jobTitle: niJobTitleInput?.value ?? ''
+                      })
+                    : buildApiKeyCreateRequest(niNameInput?.value ?? '', {
+                          apiKey: niApiKeyInput?.value ?? '',
+                          apiSecret: niApiSecretInput?.value ?? '',
+                          token: niApiTokenInput?.value ?? '',
+                          permissions: niApiPermissionsInput?.value ?? '',
+                          expiresAt: niApiExpiresInput?.value ?? ''
+                      });
         if (!shaped.ok) {
             setNewItemStatus(shaped.error);
             return;
@@ -1574,6 +1606,12 @@ const eiDriverLicenseInput = document.getElementById('eiDriverLicense') as HTMLI
 const eiTaxIdInput = document.getElementById('eiTaxId') as HTMLInputElement | null;
 const eiOrganizationInput = document.getElementById('eiOrganization') as HTMLInputElement | null;
 const eiJobTitleInput = document.getElementById('eiJobTitle') as HTMLInputElement | null;
+const eiApiKeyFields = document.getElementById('eiApiKeyFields');
+const eiApiKeyInput = document.getElementById('eiApiKey') as HTMLInputElement | null;
+const eiApiSecretInput = document.getElementById('eiApiSecret') as HTMLInputElement | null;
+const eiApiTokenInput = document.getElementById('eiApiToken') as HTMLInputElement | null;
+const eiApiPermissionsInput = document.getElementById('eiApiPermissions') as HTMLInputElement | null;
+const eiApiExpiresInput = document.getElementById('eiApiExpires') as HTMLInputElement | null;
 
 let editTargetId: string | null = null;
 /** Kept so a successful save can re-render the detail face from the state
@@ -1585,7 +1623,7 @@ let editPrefill: EditPrefill = { title: '', username: '', url: '' };
 /** Which face the edit pane shows: login fields, the secure-note body, or
  * the card record (the pane is one set of inputs reused across kinds, mode
  * picked when the detail face's Edit button opens it). */
-let editMode: 'login' | 'secure_note' | 'bank_card' | 'identity' = 'login';
+let editMode: 'login' | 'secure_note' | 'bank_card' | 'identity' | 'api_key' = 'login';
 /** Note-mode diff baseline (title + note body as stored). */
 let editNotePrefill: NoteEditPrefill = { title: '', note: '' };
 /** Card-mode diff baseline (the five visible fields as stored; the popup
@@ -1598,6 +1636,17 @@ let editCardPrefill: CardEditPrefill = {
     cvv: '',
     bankName: '',
     cardType: ''
+};
+/** API-key-mode diff baseline (full prefill from the detail face; the
+ * key value itself shows there — copy is the api key's use). */
+let editApiKeyPrefill: ApiKeyEditPrefill = {
+    title: '',
+    apiKey: '',
+    apiSecret: '',
+    token: '',
+    permissions: '',
+    expiresAt: '',
+    expiresWire: ''
 };
 /** Identity-mode diff baseline (the full record — every field shows in
  * the detail face, so the prefill is complete and blank means clear). */
@@ -1644,15 +1693,24 @@ function setEditOpen(open: boolean) {
 function openEditPane(
     item: CloudListItem,
     target: DetailTarget,
-    opts?: { noteBody?: string; card?: CardFields; identity?: IdentityFields }
+    opts?: { noteBody?: string; card?: CardFields; identity?: IdentityFields; apiKey?: ApiKeyEditPrefill }
 ) {
     if (!editPaneEl) return;
     const noteMode = opts?.noteBody !== undefined;
     const cardMode = !noteMode && opts?.card !== undefined;
     const identityMode = !noteMode && !cardMode && opts?.identity !== undefined;
+    const apiKeyMode = !noteMode && !cardMode && !identityMode && opts?.apiKey !== undefined;
     editTargetId = item.item_id;
     editItem = item;
-    editMode = noteMode ? 'secure_note' : cardMode ? 'bank_card' : identityMode ? 'identity' : 'login';
+    editMode = noteMode
+        ? 'secure_note'
+        : cardMode
+          ? 'bank_card'
+          : identityMode
+            ? 'identity'
+            : apiKeyMode
+              ? 'api_key'
+              : 'login';
     if (eiNameInput) eiNameInput.value = target.title ?? '';
     if (eiUsernameInput) eiUsernameInput.value = target.subtitle ?? '';
     if (eiUrlInput) eiUrlInput.value = item.meta?.url ?? '';
@@ -1677,10 +1735,16 @@ function openEditPane(
     if (eiTaxIdInput) eiTaxIdInput.value = opts?.identity?.taxId ?? '';
     if (eiOrganizationInput) eiOrganizationInput.value = opts?.identity?.organization ?? '';
     if (eiJobTitleInput) eiJobTitleInput.value = opts?.identity?.jobTitle ?? '';
-    if (eiLoginFields) eiLoginFields.hidden = noteMode || cardMode || identityMode;
+    if (eiApiKeyInput) eiApiKeyInput.value = opts?.apiKey?.apiKey ?? '';
+    if (eiApiSecretInput) eiApiSecretInput.value = opts?.apiKey?.apiSecret ?? '';
+    if (eiApiTokenInput) eiApiTokenInput.value = opts?.apiKey?.token ?? '';
+    if (eiApiPermissionsInput) eiApiPermissionsInput.value = opts?.apiKey?.permissions ?? '';
+    if (eiApiExpiresInput) eiApiExpiresInput.value = opts?.apiKey?.expiresAt ?? '';
+    if (eiLoginFields) eiLoginFields.hidden = noteMode || cardMode || identityMode || apiKeyMode;
     if (eiNoteFields) eiNoteFields.hidden = !noteMode;
     if (eiCardFields) eiCardFields.hidden = !cardMode;
     if (eiIdentityFields) eiIdentityFields.hidden = !identityMode;
+    if (eiApiKeyFields) eiApiKeyFields.hidden = !apiKeyMode;
     editPrefill = {
         title: eiNameInput?.value ?? '',
         username: eiUsernameInput?.value ?? '',
@@ -1712,6 +1776,15 @@ function openEditPane(
         organization: opts?.identity?.organization ?? '',
         jobTitle: opts?.identity?.jobTitle ?? ''
     };
+    editApiKeyPrefill = {
+        title: eiNameInput?.value ?? '',
+        apiKey: opts?.apiKey?.apiKey ?? '',
+        apiSecret: opts?.apiKey?.apiSecret ?? '',
+        token: opts?.apiKey?.token ?? '',
+        permissions: opts?.apiKey?.permissions ?? '',
+        expiresAt: opts?.apiKey?.expiresAt ?? '',
+        expiresWire: opts?.apiKey?.expiresWire ?? ''
+    };
     setEditStatus('');
     if (newItemPaneEl) newItemPaneEl.hidden = true;
     editPaneEl.hidden = false;
@@ -1733,6 +1806,49 @@ eiSubmitButton?.addEventListener('click', async () => {
             cvv: eiCvvInput?.value ?? '',
             bankName: eiBankInput?.value ?? '',
             cardType: eiCardTypeInput?.value ?? ''
+        });
+        if (!shaped.ok) {
+            setEditStatus(`Error: ${shaped.error}`);
+            return;
+        }
+        if (!shaped.changed) {
+            setEditStatus('No changes to save');
+            return;
+        }
+        const extras: UpdateItemRequest = {
+            item_id: editTargetId,
+            user_gesture: true,
+            ...(shaped.title !== undefined ? { title: shaped.title } : {}),
+            ...(shaped.data !== undefined ? { data: shaped.data } : {})
+        };
+        eiSubmitButton?.toggleAttribute('disabled', true);
+        setEditStatus('Saving…');
+        const resp = await updateItem(extras)
+            .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+        eiSubmitButton?.toggleAttribute('disabled', false);
+        if (resp?.ok && resp.payload?.item_id) {
+            const saved = editItem;
+            if (saved?.meta && shaped.title !== undefined) saved.meta.name = shaped.title;
+            setEditOpen(false);
+            setCloudStatus('Saved — pull to refresh');
+            void initCloudVault();
+            void refreshAutofill();
+            if (saved) void openVaultDetail(saved);
+        } else {
+            setEditStatus(`Error: ${resp?.error ?? 'edit failed'}`);
+        }
+        return;
+    }
+    // API-key mode (EXT-1P-052): full prefill (the key value shows in the
+    // detail face — copy is its use), blank means clear; expires travels
+    // as a date that rewrites at midnight UTC.
+    if (editMode === 'api_key') {
+        const shaped = buildApiKeyEditRequest(editApiKeyPrefill, eiNameInput?.value ?? '', {
+            apiKey: eiApiKeyInput?.value ?? '',
+            apiSecret: eiApiSecretInput?.value ?? '',
+            token: eiApiTokenInput?.value ?? '',
+            permissions: eiApiPermissionsInput?.value ?? '',
+            expiresAt: eiApiExpiresInput?.value ?? ''
         });
         if (!shaped.ok) {
             setEditStatus(`Error: ${shaped.error}`);
