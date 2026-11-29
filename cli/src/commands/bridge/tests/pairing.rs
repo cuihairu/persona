@@ -195,6 +195,7 @@ async fn bridge_hello_bad_payload_and_pairing_disabled() {
         "download_attachment",
         "delete_attachment",
         "list_attachment_items",
+        "update_item",
     ] {
         assert!(
             caps.iter().any(|c| c == capability),

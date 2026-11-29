@@ -472,6 +472,53 @@ pub(super) struct SaveCredentialResponse {
     pub(super) name: String,
 }
 
+/// update_item (EXT-1P-051): full-field edit of one existing item. Every
+/// block is optional — absent means "leave untouched", present means
+/// "replace". `data` is the kind-specific payload as an externally-tagged
+/// `CredentialData` (`{"SshKey": {...}}`); its variant must match the
+/// item's existing type — edits never change an item's kind. There is no
+/// origin field: edits are issued from the popup's detail pane (an
+/// explicit user action on a user-picked item), not from page context,
+/// so the attribution guard save_credential needs does not apply here.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct UpdateItemPayload {
+    pub(super) item_id: String,
+    /// Explicit user action (the Edit form's Save click). Required — the
+    /// host refuses to write the vault behind a silent page event.
+    #[serde(default)]
+    pub(super) user_gesture: bool,
+    #[serde(default)]
+    pub(super) title: Option<String>,
+    /// Present ⇒ replace; empty/blank ⇒ clear the field.
+    #[serde(default)]
+    pub(super) username: Option<String>,
+    #[serde(default)]
+    pub(super) url: Option<String>,
+    /// Present ⇒ replace the whole tag list (empty list clears).
+    #[serde(default)]
+    pub(super) tags: Option<Vec<String>>,
+    /// New password for a Password item — merged into the existing payload
+    /// (email/security questions survive untouched), same semantics as the
+    /// save_credential update branch. The popup edit face never receives
+    /// the current password, so "leave blank to keep" is its only mode;
+    /// this field carries that change. Refused on non-Password items.
+    #[serde(default)]
+    pub(super) password: Option<String>,
+    #[serde(default)]
+    pub(super) data: Option<CredentialData>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct UpdateItemResponse {
+    pub(super) item_id: String,
+    /// Which blocks were applied, in application order (metadata first,
+    /// then the password merge, then the full payload): "title",
+    /// "username", "url", "tags", "password", "data".
+    pub(super) updated: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) struct GeneratePasswordPayload {

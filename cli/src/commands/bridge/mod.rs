@@ -35,6 +35,7 @@ mod attachments;
 mod autolock;
 mod breach;
 mod clipboard;
+mod edit;
 mod health;
 mod lock;
 mod pairing;
@@ -160,7 +161,7 @@ async fn handle_request(
             let payload = serde_json::json!({
                 "server_version": "0.1.0",
                 "protocol_version": 9,
-                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now", "check_breaches", "list_attachments", "download_attachment", "delete_attachment", "list_attachment_items"],
+                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "update_item", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now", "check_breaches", "list_attachments", "download_attachment", "delete_attachment", "list_attachment_items"],
                 "pairing_required": require_pairing && session.is_none(),
                 "paired": session.is_some(),
                 "session_id": session.as_ref().map(|s| s.session_id.clone()),
@@ -906,6 +907,15 @@ async fn handle_request(
             let parsed: SaveCredentialPayload = serde_json::from_value(req.payload)
                 .context("invalid payload for save_credential")?;
             run_save_credential(db_path, req.request_id, parsed).await
+        }
+        // update_item (EXT-1P-051): full-field edit of one existing item.
+        // Session + gesture gated like saves; the desktop approval uses
+        // its own "credential_edit" op so the prompt names the action.
+        "update_item" => {
+            require_authenticated_session(state_dir, &req)?;
+            let parsed: UpdateItemPayload =
+                serde_json::from_value(req.payload).context("invalid payload for update_item")?;
+            edit::run_update_item(db_path, req.request_id, parsed).await
         }
         "generate_password" => {
             require_authenticated_session(state_dir, &req)?;
