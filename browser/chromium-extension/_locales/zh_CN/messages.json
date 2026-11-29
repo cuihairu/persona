@@ -188,6 +188,9 @@
   "popupNewItemTitleCard": {
     "message": "新建银行卡"
   },
+  "popupNewItemTitleIdentity": {
+    "message": "新建身份"
+  },
   "popupNewItemName": {
     "message": "名称"
   },
@@ -220,6 +223,45 @@
   },
   "popupCardType": {
     "message": "卡种"
+  },
+  "popupIdentityFirstName": {
+    "message": "名"
+  },
+  "popupIdentityLastName": {
+    "message": "姓"
+  },
+  "popupIdentityUsername": {
+    "message": "用户名"
+  },
+  "popupIdentityEmail": {
+    "message": "邮箱"
+  },
+  "popupIdentityPhone": {
+    "message": "电话"
+  },
+  "popupIdentityBirthday": {
+    "message": "生日"
+  },
+  "popupIdentityAddress": {
+    "message": "地址"
+  },
+  "popupIdentityIdNumber": {
+    "message": "身份证号"
+  },
+  "popupIdentityPassport": {
+    "message": "护照号"
+  },
+  "popupIdentityDriverLicense": {
+    "message": "驾照号"
+  },
+  "popupIdentityTaxId": {
+    "message": "税号"
+  },
+  "popupIdentityOrganization": {
+    "message": "机构"
+  },
+  "popupIdentityJobTitle": {
+    "message": "职位"
   },
   "popupNewItemGenerateTitle": {
     "message": "生成并填入密码"
@@ -328,5 +370,8 @@
   },
   "popupNewKindCard": {
     "message": "银行卡"
+  },
+  "popupNewKindIdentity": {
+    "message": "身份"
   }
 }

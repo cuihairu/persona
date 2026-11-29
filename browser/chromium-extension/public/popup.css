@@ -830,6 +830,7 @@ pre.value {
 /* generator mode segmented control (Characters / Passphrase) */
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
   border: 1px solid var(--border-02);
   border-radius: 6px;
   overflow: hidden;

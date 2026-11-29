@@ -188,6 +188,9 @@
   "popupNewItemTitleCard": {
     "message": "New card"
   },
+  "popupNewItemTitleIdentity": {
+    "message": "New identity"
+  },
   "popupNewItemName": {
     "message": "Name"
   },
@@ -220,6 +223,45 @@
   },
   "popupCardType": {
     "message": "Type"
+  },
+  "popupIdentityFirstName": {
+    "message": "First name"
+  },
+  "popupIdentityLastName": {
+    "message": "Last name"
+  },
+  "popupIdentityUsername": {
+    "message": "Username"
+  },
+  "popupIdentityEmail": {
+    "message": "Email"
+  },
+  "popupIdentityPhone": {
+    "message": "Phone"
+  },
+  "popupIdentityBirthday": {
+    "message": "Birthday"
+  },
+  "popupIdentityAddress": {
+    "message": "Address"
+  },
+  "popupIdentityIdNumber": {
+    "message": "ID number"
+  },
+  "popupIdentityPassport": {
+    "message": "Passport number"
+  },
+  "popupIdentityDriverLicense": {
+    "message": "Driver license"
+  },
+  "popupIdentityTaxId": {
+    "message": "Tax ID"
+  },
+  "popupIdentityOrganization": {
+    "message": "Organization"
+  },
+  "popupIdentityJobTitle": {
+    "message": "Job title"
   },
   "popupNewItemGenerateTitle": {
     "message": "Fill with a generated password"
@@ -328,5 +370,8 @@
   },
   "popupNewKindCard": {
     "message": "Card"
+  },
+  "popupNewKindIdentity": {
+    "message": "Identity"
   }
 }

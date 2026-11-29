@@ -12,6 +12,7 @@ import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
 import { shapeEdit, type EditPrefill } from './editForm.js';
 import { buildNoteCreateRequest, buildNoteEditRequest, noteData, type NoteEditPrefill } from './noteForm.js';
 import { buildCardCreateRequest, buildCardEditRequest, type CardEditPrefill, type CardFields } from './cardForm.js';
+import { buildIdentityCreateRequest, buildIdentityEditRequest, type IdentityEditPrefill, type IdentityFields } from './identityForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
 import { commandRows, type RegisteredCommand } from './popupCommands.js';
@@ -946,9 +947,32 @@ async function openVaultDetail(item: CloudListItem) {
         });
         return;
     }
-    // identity: display face only — form filling stays out (EXT-1P-047)
+    // identity: display face only — form filling stays out (EXT-1P-047);
+    // Edit opens the record face when the payload is loaded (full prefill,
+    // every field visible — no concealed values)
     if (bucket === 'identity') {
-        showDetail(target, { ...attachmentActions });
+        const id = target.identity;
+        const edit = id
+            ? () =>
+                  openEditPane(item, target, {
+                      identity: {
+                          firstName: id.first_name ?? '',
+                          lastName: id.last_name ?? '',
+                          username: id.username ?? '',
+                          email: id.email ?? '',
+                          phone: id.phone ?? '',
+                          birthday: id.birthday ?? '',
+                          address: id.address ?? '',
+                          idNumber: id.id_number ?? '',
+                          passportNumber: id.passport_number ?? '',
+                          driverLicense: id.driver_license ?? '',
+                          taxId: id.tax_id ?? '',
+                          organization: id.organization ?? '',
+                          jobTitle: id.job_title ?? ''
+                      }
+                  })
+            : undefined;
+        showDetail(target, { edit, ...attachmentActions });
         return;
     }
     // secure note: nothing to fill on a page; Edit opens the note-mode
@@ -1271,6 +1295,21 @@ let newItemOrigin: string | null = null;
 const niKindLoginButton = document.getElementById('niKindLogin') as HTMLButtonElement | null;
 const niKindNoteButton = document.getElementById('niKindNote') as HTMLButtonElement | null;
 const niKindCardButton = document.getElementById('niKindCard') as HTMLButtonElement | null;
+const niKindIdentityButton = document.getElementById('niKindIdentity') as HTMLButtonElement | null;
+const niIdentityFields = document.getElementById('niIdentityFields');
+const niFirstNameInput = document.getElementById('niFirstName') as HTMLInputElement | null;
+const niLastNameInput = document.getElementById('niLastName') as HTMLInputElement | null;
+const niIdentityUsernameInput = document.getElementById('niIdentityUsername') as HTMLInputElement | null;
+const niEmailInput = document.getElementById('niEmail') as HTMLInputElement | null;
+const niPhoneInput = document.getElementById('niPhone') as HTMLInputElement | null;
+const niBirthdayInput = document.getElementById('niBirthday') as HTMLInputElement | null;
+const niAddressInput = document.getElementById('niAddress') as HTMLTextAreaElement | null;
+const niIdNumberInput = document.getElementById('niIdNumber') as HTMLInputElement | null;
+const niPassportNumberInput = document.getElementById('niPassportNumber') as HTMLInputElement | null;
+const niDriverLicenseInput = document.getElementById('niDriverLicense') as HTMLInputElement | null;
+const niTaxIdInput = document.getElementById('niTaxId') as HTMLInputElement | null;
+const niOrganizationInput = document.getElementById('niOrganization') as HTMLInputElement | null;
+const niJobTitleInput = document.getElementById('niJobTitle') as HTMLInputElement | null;
 const niLoginFields = document.getElementById('niLoginFields');
 const niNoteFields = document.getElementById('niNoteFields');
 const niNoteInput = document.getElementById('niNote') as HTMLTextAreaElement | null;
@@ -1283,20 +1322,22 @@ const niBankInput = document.getElementById('niBank') as HTMLInputElement | null
 const niCardTypeInput = document.getElementById('niCardType') as HTMLInputElement | null;
 const titleNewItemEl = document.getElementById('titleNewItem');
 
-type NewItemKind = 'login' | 'secure_note' | 'bank_card';
+type NewItemKind = 'login' | 'secure_note' | 'bank_card' | 'identity';
 
 let newItemKind: NewItemKind = 'login';
 
 const NEW_ITEM_KINDS: { kind: NewItemKind; button: HTMLButtonElement | null }[] = [
     { kind: 'login', button: niKindLoginButton },
     { kind: 'secure_note', button: niKindNoteButton },
-    { kind: 'bank_card', button: niKindCardButton }
+    { kind: 'bank_card', button: niKindCardButton },
+    { kind: 'identity', button: niKindIdentityButton }
 ];
 
 const NEW_ITEM_TITLES: Record<NewItemKind, { key: string; fallback: string }> = {
     login: { key: 'popupNewItemTitle', fallback: 'New login item' },
     secure_note: { key: 'popupNewItemTitleNote', fallback: 'New secure note' },
-    bank_card: { key: 'popupNewItemTitleCard', fallback: 'New card' }
+    bank_card: { key: 'popupNewItemTitleCard', fallback: 'New card' },
+    identity: { key: 'popupNewItemTitleIdentity', fallback: 'New identity' }
 };
 
 function setNewItemKind(kind: NewItemKind) {
@@ -1304,6 +1345,7 @@ function setNewItemKind(kind: NewItemKind) {
     if (niLoginFields) niLoginFields.hidden = kind !== 'login';
     if (niNoteFields) niNoteFields.hidden = kind !== 'secure_note';
     if (niCardFields) niCardFields.hidden = kind !== 'bank_card';
+    if (niIdentityFields) niIdentityFields.hidden = kind !== 'identity';
     for (const { kind: k, button } of NEW_ITEM_KINDS) {
         button?.setAttribute('aria-pressed', k === kind ? 'true' : 'false');
     }
@@ -1338,6 +1380,9 @@ function setNewItemOpen(open: boolean) {
         if (niCvvInput) niCvvInput.value = '';
         if (niBankInput) niBankInput.value = '';
         if (niCardTypeInput) niCardTypeInput.value = '';
+        for (const el of [niFirstNameInput, niLastNameInput, niIdentityUsernameInput, niEmailInput, niPhoneInput, niBirthdayInput, niAddressInput, niIdNumberInput, niPassportNumberInput, niDriverLicenseInput, niTaxIdInput, niOrganizationInput, niJobTitleInput]) {
+            if (el) el.value = '';
+        }
         setNewItemStatus('');
     }
 }
@@ -1353,6 +1398,11 @@ function hideEditPane() {
     editMode = 'login';
     editNotePrefill = { title: '', note: '' };
     editCardPrefill = { title: '', cardNumber: '', cardholderName: '', expiryDate: '', cvv: '', bankName: '', cardType: '' };
+    editIdentityPrefill = {
+        title: '', firstName: '', lastName: '', username: '', email: '', phone: '', birthday: '',
+        address: '', idNumber: '', passportNumber: '', driverLicense: '', taxId: '',
+        organization: '', jobTitle: ''
+    };
     if (eiNameInput) eiNameInput.value = '';
     if (eiUsernameInput) eiUsernameInput.value = '';
     if (eiPasswordInput) eiPasswordInput.value = '';
@@ -1364,9 +1414,13 @@ function hideEditPane() {
     if (eiCvvInput) eiCvvInput.value = '';
     if (eiBankInput) eiBankInput.value = '';
     if (eiCardTypeInput) eiCardTypeInput.value = '';
+    for (const el of [eiFirstNameInput, eiLastNameInput, eiIdentityUsernameInput, eiEmailInput, eiPhoneInput, eiBirthdayInput, eiAddressInput, eiIdNumberInput, eiPassportNumberInput, eiDriverLicenseInput, eiTaxIdInput, eiOrganizationInput, eiJobTitleInput]) {
+        if (el) el.value = '';
+    }
     if (eiLoginFields) eiLoginFields.hidden = false;
     if (eiNoteFields) eiNoteFields.hidden = true;
     if (eiCardFields) eiCardFields.hidden = true;
+    if (eiIdentityFields) eiIdentityFields.hidden = true;
     setEditStatus('');
 }
 
@@ -1410,18 +1464,34 @@ niSubmitButton?.addEventListener('click', async () => {
     // Structured kinds go through create_item (EXT-1P-052): no site
     // binding, the kind rides the payload variant. Logins keep
     // save_credential.
-    if (newItemKind === 'secure_note' || newItemKind === 'bank_card') {
+    if (newItemKind !== 'login') {
         const shaped =
             newItemKind === 'secure_note'
                 ? buildNoteCreateRequest(niNameInput?.value ?? '', niNoteInput?.value ?? '')
-                : buildCardCreateRequest(niNameInput?.value ?? '', {
-                      cardNumber: niCardNumberInput?.value ?? '',
-                      cardholderName: niCardholderInput?.value ?? '',
-                      expiryDate: niExpiryInput?.value ?? '',
-                      cvv: niCvvInput?.value ?? '',
-                      bankName: niBankInput?.value ?? '',
-                      cardType: niCardTypeInput?.value ?? ''
-                  });
+                : newItemKind === 'bank_card'
+                  ? buildCardCreateRequest(niNameInput?.value ?? '', {
+                        cardNumber: niCardNumberInput?.value ?? '',
+                        cardholderName: niCardholderInput?.value ?? '',
+                        expiryDate: niExpiryInput?.value ?? '',
+                        cvv: niCvvInput?.value ?? '',
+                        bankName: niBankInput?.value ?? '',
+                        cardType: niCardTypeInput?.value ?? ''
+                    })
+                  : buildIdentityCreateRequest(niNameInput?.value ?? '', {
+                        firstName: niFirstNameInput?.value ?? '',
+                        lastName: niLastNameInput?.value ?? '',
+                        username: niIdentityUsernameInput?.value ?? '',
+                        email: niEmailInput?.value ?? '',
+                        phone: niPhoneInput?.value ?? '',
+                        birthday: niBirthdayInput?.value ?? '',
+                        address: niAddressInput?.value ?? '',
+                        idNumber: niIdNumberInput?.value ?? '',
+                        passportNumber: niPassportNumberInput?.value ?? '',
+                        driverLicense: niDriverLicenseInput?.value ?? '',
+                        taxId: niTaxIdInput?.value ?? '',
+                        organization: niOrganizationInput?.value ?? '',
+                        jobTitle: niJobTitleInput?.value ?? ''
+                    });
         if (!shaped.ok) {
             setNewItemStatus(shaped.error);
             return;
@@ -1490,6 +1560,20 @@ const eiExpiryInput = document.getElementById('eiExpiry') as HTMLInputElement | 
 const eiCvvInput = document.getElementById('eiCvv') as HTMLInputElement | null;
 const eiBankInput = document.getElementById('eiBank') as HTMLInputElement | null;
 const eiCardTypeInput = document.getElementById('eiCardType') as HTMLInputElement | null;
+const eiIdentityFields = document.getElementById('eiIdentityFields');
+const eiFirstNameInput = document.getElementById('eiFirstName') as HTMLInputElement | null;
+const eiLastNameInput = document.getElementById('eiLastName') as HTMLInputElement | null;
+const eiIdentityUsernameInput = document.getElementById('eiIdentityUsername') as HTMLInputElement | null;
+const eiEmailInput = document.getElementById('eiEmail') as HTMLInputElement | null;
+const eiPhoneInput = document.getElementById('eiPhone') as HTMLInputElement | null;
+const eiBirthdayInput = document.getElementById('eiBirthday') as HTMLInputElement | null;
+const eiAddressInput = document.getElementById('eiAddress') as HTMLTextAreaElement | null;
+const eiIdNumberInput = document.getElementById('eiIdNumber') as HTMLInputElement | null;
+const eiPassportNumberInput = document.getElementById('eiPassportNumber') as HTMLInputElement | null;
+const eiDriverLicenseInput = document.getElementById('eiDriverLicense') as HTMLInputElement | null;
+const eiTaxIdInput = document.getElementById('eiTaxId') as HTMLInputElement | null;
+const eiOrganizationInput = document.getElementById('eiOrganization') as HTMLInputElement | null;
+const eiJobTitleInput = document.getElementById('eiJobTitle') as HTMLInputElement | null;
 
 let editTargetId: string | null = null;
 /** Kept so a successful save can re-render the detail face from the state
@@ -1501,7 +1585,7 @@ let editPrefill: EditPrefill = { title: '', username: '', url: '' };
 /** Which face the edit pane shows: login fields, the secure-note body, or
  * the card record (the pane is one set of inputs reused across kinds, mode
  * picked when the detail face's Edit button opens it). */
-let editMode: 'login' | 'secure_note' | 'bank_card' = 'login';
+let editMode: 'login' | 'secure_note' | 'bank_card' | 'identity' = 'login';
 /** Note-mode diff baseline (title + note body as stored). */
 let editNotePrefill: NoteEditPrefill = { title: '', note: '' };
 /** Card-mode diff baseline (the five visible fields as stored; the popup
@@ -1514,6 +1598,24 @@ let editCardPrefill: CardEditPrefill = {
     cvv: '',
     bankName: '',
     cardType: ''
+};
+/** Identity-mode diff baseline (the full record — every field shows in
+ * the detail face, so the prefill is complete and blank means clear). */
+let editIdentityPrefill: IdentityEditPrefill = {
+    title: '',
+    firstName: '',
+    lastName: '',
+    username: '',
+    email: '',
+    phone: '',
+    birthday: '',
+    address: '',
+    idNumber: '',
+    passportNumber: '',
+    driverLicense: '',
+    taxId: '',
+    organization: '',
+    jobTitle: ''
 };
 
 function setEditStatus(text: string) {
@@ -1539,13 +1641,18 @@ function setEditOpen(open: boolean) {
  * verbatim — target.url is origin-truncated for copy/totp scoping, and
  * prefilling that truncated form would silently rewrite every untouched
  * url on save. */
-function openEditPane(item: CloudListItem, target: DetailTarget, opts?: { noteBody?: string; card?: CardFields }) {
+function openEditPane(
+    item: CloudListItem,
+    target: DetailTarget,
+    opts?: { noteBody?: string; card?: CardFields; identity?: IdentityFields }
+) {
     if (!editPaneEl) return;
     const noteMode = opts?.noteBody !== undefined;
     const cardMode = !noteMode && opts?.card !== undefined;
+    const identityMode = !noteMode && !cardMode && opts?.identity !== undefined;
     editTargetId = item.item_id;
     editItem = item;
-    editMode = noteMode ? 'secure_note' : cardMode ? 'bank_card' : 'login';
+    editMode = noteMode ? 'secure_note' : cardMode ? 'bank_card' : identityMode ? 'identity' : 'login';
     if (eiNameInput) eiNameInput.value = target.title ?? '';
     if (eiUsernameInput) eiUsernameInput.value = target.subtitle ?? '';
     if (eiUrlInput) eiUrlInput.value = item.meta?.url ?? '';
@@ -1557,9 +1664,23 @@ function openEditPane(item: CloudListItem, target: DetailTarget, opts?: { noteBo
     if (eiCvvInput) eiCvvInput.value = '';
     if (eiBankInput) eiBankInput.value = opts?.card?.bankName ?? '';
     if (eiCardTypeInput) eiCardTypeInput.value = opts?.card?.cardType ?? '';
-    if (eiLoginFields) eiLoginFields.hidden = noteMode || cardMode;
+    if (eiFirstNameInput) eiFirstNameInput.value = opts?.identity?.firstName ?? '';
+    if (eiLastNameInput) eiLastNameInput.value = opts?.identity?.lastName ?? '';
+    if (eiIdentityUsernameInput) eiIdentityUsernameInput.value = opts?.identity?.username ?? '';
+    if (eiEmailInput) eiEmailInput.value = opts?.identity?.email ?? '';
+    if (eiPhoneInput) eiPhoneInput.value = opts?.identity?.phone ?? '';
+    if (eiBirthdayInput) eiBirthdayInput.value = opts?.identity?.birthday ?? '';
+    if (eiAddressInput) eiAddressInput.value = opts?.identity?.address ?? '';
+    if (eiIdNumberInput) eiIdNumberInput.value = opts?.identity?.idNumber ?? '';
+    if (eiPassportNumberInput) eiPassportNumberInput.value = opts?.identity?.passportNumber ?? '';
+    if (eiDriverLicenseInput) eiDriverLicenseInput.value = opts?.identity?.driverLicense ?? '';
+    if (eiTaxIdInput) eiTaxIdInput.value = opts?.identity?.taxId ?? '';
+    if (eiOrganizationInput) eiOrganizationInput.value = opts?.identity?.organization ?? '';
+    if (eiJobTitleInput) eiJobTitleInput.value = opts?.identity?.jobTitle ?? '';
+    if (eiLoginFields) eiLoginFields.hidden = noteMode || cardMode || identityMode;
     if (eiNoteFields) eiNoteFields.hidden = !noteMode;
     if (eiCardFields) eiCardFields.hidden = !cardMode;
+    if (eiIdentityFields) eiIdentityFields.hidden = !identityMode;
     editPrefill = {
         title: eiNameInput?.value ?? '',
         username: eiUsernameInput?.value ?? '',
@@ -1574,6 +1695,22 @@ function openEditPane(item: CloudListItem, target: DetailTarget, opts?: { noteBo
         cvv: '',
         bankName: opts?.card?.bankName ?? '',
         cardType: opts?.card?.cardType ?? ''
+    };
+    editIdentityPrefill = {
+        title: eiNameInput?.value ?? '',
+        firstName: opts?.identity?.firstName ?? '',
+        lastName: opts?.identity?.lastName ?? '',
+        username: opts?.identity?.username ?? '',
+        email: opts?.identity?.email ?? '',
+        phone: opts?.identity?.phone ?? '',
+        birthday: opts?.identity?.birthday ?? '',
+        address: opts?.identity?.address ?? '',
+        idNumber: opts?.identity?.idNumber ?? '',
+        passportNumber: opts?.identity?.passportNumber ?? '',
+        driverLicense: opts?.identity?.driverLicense ?? '',
+        taxId: opts?.identity?.taxId ?? '',
+        organization: opts?.identity?.organization ?? '',
+        jobTitle: opts?.identity?.jobTitle ?? ''
     };
     setEditStatus('');
     if (newItemPaneEl) newItemPaneEl.hidden = true;
@@ -1596,6 +1733,56 @@ eiSubmitButton?.addEventListener('click', async () => {
             cvv: eiCvvInput?.value ?? '',
             bankName: eiBankInput?.value ?? '',
             cardType: eiCardTypeInput?.value ?? ''
+        });
+        if (!shaped.ok) {
+            setEditStatus(`Error: ${shaped.error}`);
+            return;
+        }
+        if (!shaped.changed) {
+            setEditStatus('No changes to save');
+            return;
+        }
+        const extras: UpdateItemRequest = {
+            item_id: editTargetId,
+            user_gesture: true,
+            ...(shaped.title !== undefined ? { title: shaped.title } : {}),
+            ...(shaped.data !== undefined ? { data: shaped.data } : {})
+        };
+        eiSubmitButton?.toggleAttribute('disabled', true);
+        setEditStatus('Saving…');
+        const resp = await updateItem(extras)
+            .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+        eiSubmitButton?.toggleAttribute('disabled', false);
+        if (resp?.ok && resp.payload?.item_id) {
+            const saved = editItem;
+            if (saved?.meta && shaped.title !== undefined) saved.meta.name = shaped.title;
+            setEditOpen(false);
+            setCloudStatus('Saved — pull to refresh');
+            void initCloudVault();
+            void refreshAutofill();
+            if (saved) void openVaultDetail(saved);
+        } else {
+            setEditStatus(`Error: ${resp?.error ?? 'edit failed'}`);
+        }
+        return;
+    }
+    // Identity mode (EXT-1P-052): full prefill, so the diff is exact —
+    // blank means clear (no concealed fields, unlike the card's cvv).
+    if (editMode === 'identity') {
+        const shaped = buildIdentityEditRequest(editIdentityPrefill, eiNameInput?.value ?? '', {
+            firstName: eiFirstNameInput?.value ?? '',
+            lastName: eiLastNameInput?.value ?? '',
+            username: eiIdentityUsernameInput?.value ?? '',
+            email: eiEmailInput?.value ?? '',
+            phone: eiPhoneInput?.value ?? '',
+            birthday: eiBirthdayInput?.value ?? '',
+            address: eiAddressInput?.value ?? '',
+            idNumber: eiIdNumberInput?.value ?? '',
+            passportNumber: eiPassportNumberInput?.value ?? '',
+            driverLicense: eiDriverLicenseInput?.value ?? '',
+            taxId: eiTaxIdInput?.value ?? '',
+            organization: eiOrganizationInput?.value ?? '',
+            jobTitle: eiJobTitleInput?.value ?? ''
         });
         if (!shaped.ok) {
             setEditStatus(`Error: ${shaped.error}`);
