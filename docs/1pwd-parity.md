@@ -173,3 +173,41 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 | F2  | 「桥协议鸿沟」：扩展发 v8/v9/v10 消息，桥只认 hello/status/pairing 等 8 种 → 配对成功后生成/保存/详情等功能空转                                  | **陈旧二进制伪影**——执行器仅拿到 2026-07-10 本地 debug 构建（nightly 无 Windows CLI 资产 + release 下载中断），现行桥即 v10/34 能力 | 转台账行：nightly 补 Windows CLI 资产（EXT-1P-053）                                                                                                                                                    |
 | F3  | Chrome 158 品牌版忽略 `--load-extension`（DisableLoadExtension 拦截）                                                                            | 环境事实，非产品 bug                                                                                                                | 实装口径以 CDP `Extensions.loadUnpacked` 为准（NOTES.md 记录）                                                                                                                                         |
 | F4  | manifest 无 `host_permissions`（仅 optional）：普通网页 content script 默认不注入；http 站 developerPrivate 授权被拒，https 站授权气泡需可见窗口 | 与 1Password（`<all_urls>`）的真实姿态差异：persona 走 per-site opt-in + about:blank 注入兜底                                       | 立此存照为设计差异；shot3 证明 about:blank 路径可用；若用户后续要求 1P 级填充体验再开行                                                                                                                |
+
+## Android 模拟器对照（2026-11-29，文档级）
+
+用户裁定口径：本机网络对 Google 全域不可达（`google.com` / `play.google.com` / `android.clients.google.com` / `f-droid.org` 实测均 000；本机 ：8888 探测非通 Google 代理）→ 1Password Android 无合规 APK 来源（官方仅 Play 分发，第三方镜像按红线拒用）→ **1P 侧按官方文档对齐，无实机截图**；persona 侧实机走查。
+
+- persona 实机：本机 KVM AVD `persona-m1`（android-33 google_apis x86_64 320x640，无 Play Store），冷启动，APK `app-debug.apk`（24.6MB）。新鲜度证明：gradle `:app:assembleDebug` 全任务 UP-TO-DATE ＝ APK 输入与 `1290d9f` 源码树逐字节一致（含 mobile/rust 原生库），未重编。
+- 证据 9 件：`~/.cache/persona-ui-shots/android-m3/`（ps0-ps7 + NOTES.md；demo 主密码在 NOTES）。
+
+### persona Android 实拍面
+
+| 面   | 文件             | 内容                                                                           |
+| ---- | ---------------- | ------------------------------------------------------------------------------ |
+| ps0  | ps0-launch.png   | 首装面：桥已连通 · persona 0.1.0 + 主密码字段 + 初始化/解锁（FFI 桥真加载）    |
+| ps1  | ps1-init.png     | 初始化成功（已解锁），数据 tab 空态「共 0 条凭据」（ps1-init-result.png 为 userdata 未清时的旧 vault 残留教训件） |
+| ps2  | ps2-vault-empty.png | 数据 tab 空态                                                               |
+| ps3  | ps3-tools.png    | 工具 tab：重新加载凭据列表 + 锁定（仅此二钮）                                  |
+| ps4  | ps4-settings.png | 设置 tab：桥状态/桥版本/保险库路径/凭据数（本地桥透明度）                      |
+| ps5  | ps5-remote.png   | 设置远程区：服务器地址 + 引导令牌 + 设备名/密码（SRP 注册，登录即上报设备指纹） |
+| ps6  | ps6-locked.png   | 锁定后回首装面（头部「已锁定」）                                               |
+| ps7  | ps7-unlocked.png | demo 主密码解锁成功                                                             |
+
+### 能力对照（1P 列＝官方 getting-started-android，2026-07-28 版）
+
+| 能力                     | 1Password Android（官方文档）                | persona Android（实拍）                          | 判定          |
+| ------------------------ | -------------------------------------------- | ------------------------------------------------ | ------------- |
+| 条目创建/编辑            | 移动端 New Item → 分类 → 保存                | 无创建 UI（数据 tab 只读列表）                   | gap           |
+| 自动填充                 | 系统 Autofill 框架填 app 与浏览器            | 无                                               | gap           |
+| 生成器                   | 内置                                         | 无（工具 tab 仅 重载/锁定）                      | gap           |
+| 生物识别/通行码解锁      | 指纹/面部/通行码                             | 仅主密码（MOBILE-002 已记）                      | gap           |
+| Watchtower / 分享链接 / 归档回收站 / 收藏标签集合 | 全套                                | 无                                               | gap（桌面扩展部分对齐，移动端无脸） |
+| 锁定/解锁                | Lock 项 + 账户密码/生物识别                  | 锁定/解锁环实测（ps6→ps7）                       | 对齐（解锁方式差异） |
+| 本地桥透明度             | 无对应（桥封装在 app 内不暴露）              | 桥状态/桥版本/保险库路径/凭据数直读（ps4）       | persona 独有  |
+| 服务器登录感知           | 无对应                                       | SRP 登录即上报设备指纹（ps5；MOBILE-002 验过服务端台账+heraldd 告警环） | persona 独有  |
+
+### 阻塞存证
+
+- 1Password Android 安装在本机不可行属网络层事实（非账号/政策层）：google 全域不可达 → Play Store 镜像 AVD + Google 账号同样过不了网络关；Aurora Store 下载源即 Play CDN，装了也拉不到。
+- 若后续拿到可达 Play 的网络/代理或用户供 APK 文件，补拍 am1-am6 并升格本段为实机对照（验收口径同 T4：成对截图）。
