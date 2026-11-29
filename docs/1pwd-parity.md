@@ -226,15 +226,15 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 
 ### px 成对截图（px*-1p.png / px*-ps.png，各面一句差异）
 
-| 面 | 1P 侧 | persona 侧 | 差异一句 |
-| --- | --- | --- | --- |
-| px1 popup 总览 | web vault 项目列表（6 项） | popup 本站建议 + 保险库区 | 1P 全库列表按类型分区；persona 本站建议优先，保险库需另连同步 |
-| px2 字符生成器 | 扩展未登录初始态（生成器不可用） | 内置字符生成器（长度/字符集/强度条） | persona 生成器在 popup 内独立可用；1P 需先解锁 |
-| px2b 词组生成器 | 同上初始态 | 词组模式 | 同上 |
-| px3 登录表单填充 | web vault 项详情（非填充面） | popup 建议区 + 本地表单页（px3-form.png） | 1P 填充需桌面解锁；persona 建议行提供填充入口（content script 填充未落字段，结果由 CDP 等价展示） |
-| px4 设置面 | 扩展初始态（无设置入口） | Bridge & pairing（endpoint/配对码/Paired authenticated） | persona 设置含显式配对状态分区 |
-| px5 独有面对拍 | Watchtower 入口 + 支付卡详情路径 | Account 区（Account ID/Sign in/Sign out） | 1P 独有 Watchtower；persona 独有 Account 登录态 |
-| px6 条目详情 | web vault 登录项详情（掩码密码+强度「极佳」） | popup 条目行 + Account 区 | 1P 字段级详情+强度；persona 详情面板因云同步未配未展开 |
+| 面               | 1P 侧                                         | persona 侧                                               | 差异一句                                                                                          |
+| ---------------- | --------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| px1 popup 总览   | web vault 项目列表（6 项）                    | popup 本站建议 + 保险库区                                | 1P 全库列表按类型分区；persona 本站建议优先，保险库需另连同步                                     |
+| px2 字符生成器   | 扩展未登录初始态（生成器不可用）              | 内置字符生成器（长度/字符集/强度条）                     | persona 生成器在 popup 内独立可用；1P 需先解锁                                                    |
+| px2b 词组生成器  | 同上初始态                                    | 词组模式                                                 | 同上                                                                                              |
+| px3 登录表单填充 | web vault 项详情（非填充面）                  | popup 建议区 + 本地表单页（px3-form.png）                | 1P 填充需桌面解锁；persona 建议行提供填充入口（content script 填充未落字段，结果由 CDP 等价展示） |
+| px4 设置面       | 扩展初始态（无设置入口）                      | Bridge & pairing（endpoint/配对码/Paired authenticated） | persona 设置含显式配对状态分区                                                                    |
+| px5 独有面对拍   | Watchtower 入口 + 支付卡详情路径              | Account 区（Account ID/Sign in/Sign out）                | 1P 独有 Watchtower；persona 独有 Account 登录态                                                   |
+| px6 条目详情     | web vault 登录项详情（掩码密码+强度「极佳」） | popup 条目行 + Account 区                                | 1P 字段级详情+强度；persona 详情面板因云同步未配未展开                                            |
 
 ### 对照效力限制（如实）
 
