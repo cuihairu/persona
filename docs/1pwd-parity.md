@@ -110,7 +110,7 @@
 | --- | ------------------------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------- |
 | 9.1 | **设备同步**：SRP 设备注册/登录/设备清单 + 登录感知 herald（新设备告警） | 三端共享 C ABI（Android E2E 已验）；popup Account 区 | MOBILE_HARMONY_BRIDGE.md；account.rs；E2E 台账 2026-11-29 |
 | 9.2 | **加入同步组**（Connect server push/pull/冲突裁决 adopt）                | popup cloudConnect + Pull/Push + conflict 行         | cloudSync.test.ts；conflict UI 行                         |
-| 9.3 | **NMH 本地桥架构**（native messaging → persona bridge daemon，27 方法）  | 全部扩展能力底座                                     | DESIGN-1PASSWORD.md                                       |
+| 9.3 | **NMH 本地桥架构**（native messaging → persona bridge daemon，33 能力）  | 全部扩展能力底座                                     | DESIGN-1PASSWORD.md                                       |
 | 9.4 | passkey provider（create/assert + 桌面审批门）                           | 协议 v2 passkey 面                                   | passkey\*.rs；contextMenu                                 |
 | 9.5 | 域上下文建议（Stage 4 context hint 行）                                  | context.toml host/project 正则                       | suggestions.rs                                            |
 
@@ -120,9 +120,38 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 
 ## 双重对抗审查（T5）
 
-- [ ] parity 对照审查（逐行核对本表证据链）
-- [ ] codex 安全审查（重点：CVV/密码/TOTP 秘密不落弹窗 DOM；copy 自动清；无痕抑制；NMH 会话门）
+- [x] 视角 A · 协议与安全对抗审查（2026-11-29，独立只读走查）：门完备性 / fail-closed / 秘密外泄 / 语义攻击逐项对抗。**无 critical——无秘密外泄、无门绕过**（ssh 详情无私钥痕迹且 wire 级断言钉住；copy 白名单无旁路；update_item 不能换 kind、不能换入 Raw；页面无可达路径到新命令；明文列本地重建与 oplog 边界一致）。
+- [x] 视角 B · 行为与 UI 对抗审查（2026-11-29，独立只读走查）：13 项发现（1 critical / 6 major / 4 minor / 2 nit），全部带 file:line 与复现路径。
 - 审查记录落盘处：本节追加（审查人/日期/结论/修复 hash）。
+
+### 审查发现与处置（2026-11-29，修复均已验收测试）
+
+**已修：**
+
+| # | 来源 | 发现 | 处置 | hash |
+|---|------|------|------|------|
+| 1 | B·critical | 编辑窗 url 预填是 origin 截断值 + 恒发三块 → 未触碰的 url 被静默改写、路径永久丢失 | 预填改用原始存储 url；popup 对 prefill 差量发送（未触碰字段不出请求，顺带消灭 no-op history/sync 噪声）；纯助手 editForm.ts + 7 条钉测 | 811ca6d 917792a |
+| 2 | B·major | Save 成功后 detail 重渲染是死代码（editItem 先被清再被读）且渲染旧 meta | 关窗前捕获快照、把已写值应用到本地 meta 后再重渲染 | 917792a |
+| 3 | B·major | showDetail 不关编辑 pane → 行点击可两 pane 同显（编辑目标 A + 详情 B 并列，Save 仍写 A） | showDetail 收编辑 pane；hideEditPane 补全状态清理与 setEditOpen 对称 | 917792a |
+| 4 | B·major | 星标刷新丢 hasAttachments → Documents 计数当场清零 | facts 重建补 hasAttachments（attachedIds 同闭包） | 917792a |
+| 5 | B·major | 列表批次渲染无取消 → 并发两轮批次交错混染（编辑保存/手动 sync 可触发） | activeListRun 追踪，新渲染取消旧批次 | 917792a |
+| 6 | B·major | 附件删除后列表/chip 不刷新（Documents 档残留、计数不减） | 删除成功后随发 initCloudVault | 917792a |
+| 7 | A·major | update_item 先写后验 → 半写 + 半传播（metadata 落库后 data 块才被拒） | 全部校验前置到首次写入之前；no-op 预检提到审批弹窗之前；新增「混合块被拒零历史」钉测 | d65aa88 |
+| 8 | B·major | update_item url 无格式校验（save 路径拒非 http(s)，编辑路径脏进脏出 → "null" origin 错态） | native 侧 http(s) scheme 门 + 钉测 | d65aa88 |
+| 9 | A·minor | list_attachment_items 无 identity 门，跨 identity 条目 ID 全量出桥 | SQL 按 active identity 过滤 + 跨 identity 泄漏钉测 | a401c31 |
+| 10 | A·major | desktop 审批弹窗把 credential_edit/credential_save 渲染成「通行密钥登录请求」且不显示条目 | 弹窗按 op 分流标题/描述（save/edit 专属文案 en+zh-CN），vault op 显示 item_id | fbc179f |
+| 11 | A·minor | BRIDGE_PROTOCOL.md 停在 v7：版本号、capabilities、章节全部漂移，v9 命令零章节 | 版本 7→9、capabilities 补全 33 项、新增 §22-27、gesture 清单补 4 命令 | docs 本次 |
+| 12 | A·nit | password+data 同发时 data 胜出的顺序语义未文档化 | 协议注释 + §24 章写明 | d65aa88 |
+
+**记档缓办（附理由）：**
+
+- A·minor：download 25MB 帽按 DB 元数据预检、峰值内存约 5×、出站帧无帽——预检语义正确，内存是工程优化项非正确性缺陷。
+- A·minor：copy `clear_after_seconds` 恒 None，「copies auto-clear」文案承诺未兑现——既有欠账（045 之前即如此），非本轮新增面，独立排票。
+- A·nit：desktop 审批先于解锁弹出，锁库时用户批完才吃 locked——fail-closed，纯 UX 顺序。
+- A·nit：legacy TwoFactor-type 行携带 GameToken 数据时 data 块编辑被拒——fail-closed 功能缺口（get_totp 照常可读）。
+- B·minor：编辑中 Esc 直接关窗不回 detail，与键位提示「Esc Back」不一致——UX 打磨项。
+- B·nit：附件 section 一处冗余守卫；下载/删除 status 反馈走全局 querySelector（切条目时反馈错位但无害）。
+- B·minor：documents 档与 detail 附件区在两轮刷新间可短暂错位——自愈于下次 pull，「本机视图」语义已文档化。
 
 ## imac 实装与并排截图（T4）
 

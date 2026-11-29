@@ -101,7 +101,7 @@ Initializes the session and retrieves the server's capabilities.
   "payload": {
     "extension_id": "abcdefghijklmnopabcdefghijklmnop",
     "extension_version": "1.0.0",
-    "protocol_version": 7,
+    "protocol_version": 9,
     "client_instance_id": "uuid-v4"
   }
 }
@@ -115,7 +115,7 @@ Initializes the session and retrieves the server's capabilities.
   "ok": true,
   "payload": {
     "server_version": "0.1.0",
-    "protocol_version": 7,
+    "protocol_version": 9,
     "capabilities": [
       "status",
       "pairing_request",
@@ -124,6 +124,8 @@ Initializes the session and retrieves the server's capabilities.
       "request_fill",
       "get_totp",
       "copy",
+      "get_item_detail",
+      "set_favorite",
       "passkey_list",
       "passkey_create",
       "passkey_assert",
@@ -131,13 +133,23 @@ Initializes the session and retrieves the server's capabilities.
       "passkey_credential_provider_assert",
       "find_for_save",
       "save_credential",
+      "update_item",
       "generate_password",
       "sync_connect",
       "account_login",
       "account_status",
       "account_logout",
       "sync_push_now",
-      "sync_resolve_conflict"
+      "sync_resolve_conflict",
+      "health_scan",
+      "get_autolock",
+      "set_autolock",
+      "lock_now",
+      "check_breaches",
+      "list_attachments",
+      "download_attachment",
+      "delete_attachment",
+      "list_attachment_items"
     ],
     "pairing_required": true,
     "paired": false,
@@ -150,7 +162,7 @@ Initializes the session and retrieves the server's capabilities.
 ```
 
 > Note: when pairing is already complete, `pairing_required=false` and a `session_id` is returned (short-lived session, 24h by default).
-> The server returns its own supported `protocol_version` (currently 7; see the hello payload in `cli/src/commands/bridge.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
+> The server returns its own supported `protocol_version` (currently 9; see the hello payload in `cli/src/commands/bridge/mod.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
 > `connect_available` / `connect_port`: the probe result for the local desktop/CLI Connect server (reads `~/.persona/connect.port` and pings `/health`, overridable via `PERSONA_CONNECT_PORT`), used for unlock integration; `false` / `null` when no server is running.
 
 ### 2. pairing_request - Request a pairing code
@@ -993,6 +1005,154 @@ always `"skipped"`.
   Expiry/breach findings surface in `counts` only — no dedicated bucket.
 - The host writes one aggregate `SecurityScanPerformed` audit entry per scan.
 
+### 22. set_favorite - Toggle the favorite star (protocol v9)
+
+Real write (the list star is no longer cosmetic): flips `credentials.is_favorite`
+on the item, records item history, and captures a sync op so the flip propagates.
+
+**Request:** `set_favorite` → `{ "item_id": "uuid", "favorite": true, "user_gesture": true }`
+
+**Response:** `set_favorite_response` → `{ "item_id": "uuid", "favorite": true }`
+
+Gates: authenticated session, user gesture, identity (a foreign item refuses
+with `wrong_identity`).
+
+### 23. get_item_detail - Full detail face for one item (protocol v9)
+
+The popup's detail pane is one round trip: metadata facts plus the
+kind-specific display blocks. No plaintext secret rides this call — machine
+secrets (password, TOTP, card number/CVV, API secret/token, SSH private key)
+are copy/fill-only through their own gated commands; the detail face carries
+presence facts and display fields.
+
+**Request:** `get_item_detail` → `{ "item_id": "uuid" }`
+
+**Response:** `get_item_detail_response` →
+
+```json
+{
+  "item_id": "uuid",
+  "name": "GitHub",
+  "credential_type": "password",
+  "username": "octo@example.com",
+  "url": "https://github.com",
+  "is_favorite": false,
+  "has_totp": true,
+  "created_at": "2026-11-28T00:00:00+00:00",
+  "updated_at": "2026-11-28T00:00:00+00:00",
+  "last_used_at": null,
+  "fields": []
+}
+```
+
+Kind-specific blocks are present only for their kind (`None` omitted on the
+wire): `card` (bank-card display fields), `identity` (ID document fields —
+session-gated, renders in the deliberately-opened detail pane),
+`secure_note` (note body, no copy role), `api_key` (key/secret/token are
+copy-only; permissions/expiry display), `ssh_key` (public material only —
+`key_type`, `public_key`, `fingerprint`; no private key field exists on the
+block, and the copy whitelist has no private-key arm).
+
+Gates: authenticated session, identity.
+
+### 24. update_item - Full-field edit of one item (protocol v9)
+
+Edits one existing item. Blocks are optional; a present block replaces the
+stored value (blank username/url clears the field), an absent block leaves
+the stored value untouched — the popup diffs the form against the prefill so
+untouched fields never ride the request. All blocks are validated before the
+first write: a rejected block never leaves an earlier block applied, and the
+`updated` array names exactly what was written, in application order.
+
+**Request:** `update_item` →
+
+```json
+{
+  "item_id": "uuid",
+  "user_gesture": true,
+  "title": "GitHub Work",
+  "username": "octo@example.com",
+  "url": "https://github.com/orgs",
+  "tags": ["work"],
+  "password": "new-pass",
+  "data": { "SshKey": { "key_type": "ed25519", "public_key": "…", "private_key": "…", "passphrase": null } }
+}
+```
+
+- `title` must be non-empty after trim; `url`, when present-and-non-blank,
+  must be an http(s) web address (the edit pane is free text, unlike
+  `save_credential`'s verified page origin).
+- `password` (Password items only) merges into the existing payload:
+  email/security questions survive untouched, same semantics as the
+  `save_credential` update branch. The popup never receives the current
+  password, so "leave blank to keep" is its only mode.
+- `data` is a full externally-tagged `CredentialData` replace; the variant
+  must match the item's kind (edits never change category — a mismatched
+  variant refuses with `unsupported_credential_type`, as do Certificate/
+  Custom/Raw items which have no structured payload). When both `password`
+  and `data` arrive, `password` merges first and `data` then replaces the
+  whole payload (data wins); the shipped popup never sends both.
+
+**Response:** `update_item_response` → `{ "item_id": "uuid", "updated": ["title", "username", "url", "tags", "password", "data"] }`
+(the array lists only the blocks actually applied)
+
+Gates: authenticated session, user gesture, desktop approval (`credential_edit`
+op — the desktop whitelists it explicitly so the prompt names the real
+action), unlocked vault, identity. Metadata edits ride `update_credential`,
+payload edits ride `update_credential_data`; both record item history and
+capture a sync op, so every edit shows in the item's history and propagates
+to sync-group devices. No origin binding: edits come from the popup's detail
+pane for a user-picked item, not from page context.
+
+### 25. get_autolock / set_autolock / lock_now - Autolock control (protocol v8)
+
+- `get_autolock` → `{}` ⇒ `autolock_response` → `{ "inactivity_timeout_secs": 900 }`
+- `set_autolock` → `{ "inactivity_timeout_secs": 900 }` ⇒ `autolock_response` (same shape)
+- `lock_now` → `{}` ⇒ `lock_now_response` → `{ "locked": true }`
+
+`get_autolock` is readable without an authenticated session (it is a
+preference, not vault data); `set_autolock` and `lock_now` are writes and
+gated accordingly.
+
+### 26. check_breaches - HIBP k-anonymity sweep (protocol v8)
+
+Runs the health scan with the breach checker enabled: every stored password
+is k-anonymity-probed against Have I Been Pwned (SHA-1 prefix only — no
+plaintext leaves the machine).
+
+**Request:** `check_breaches` → `{}`
+
+**Response:** `health_scan_response` — same shape as `health_scan`, with
+`breach_status` `"checked"` (probe succeeded) or `"unavailable"` (offline /
+checker construction failed).
+
+Gates: authenticated session.
+
+### 27. Attachments quartet - Device-local file attachments (protocol v9)
+
+Attachment blobs live on THIS device and do not ride the sync oplog (v1) —
+the whole quartet is a device-local view, and every command is scoped to the
+active identity (a foreign item refuses with `wrong_identity`).
+
+- `list_attachments` → `{ "item_id": "uuid" }` ⇒ `list_attachments_response` →
+  `{ "item_id": "uuid", "attachments": [ { "id", "filename", "mime_type", "size", "is_encrypted", "created_at" } ] }`
+  (metadata rows only, no bytes)
+- `download_attachment` → `{ "attachment_id": "uuid", "user_gesture": true }` ⇒
+  `download_attachment_response` → `{ "attachment_id", "filename", "mime_type", "size", "data_b64" }`
+  (25 MB cap by default, `PERSONA_ATTACHMENT_MAX_BYTES` to override;
+  encrypted attachments are decrypted with the item's per-item key before
+  base64)
+- `delete_attachment` → `{ "attachment_id": "uuid", "user_gesture": true }` ⇒
+  `delete_attachment_response` → `{ "deleted": true, "attachment_id": "uuid" }`
+  (blob file + metadata row dropped)
+- `list_attachment_items` → `{}` ⇒ `list_attachment_items_response` →
+  `{ "item_ids": ["uuid", …] }` — the popup's Documents bucket counts these;
+  the list is scoped to the active identity so other identities' item ids
+  never leave the vault.
+
+Gates: `list_*` = session + identity; `download` / `delete` = session +
+gesture + identity.
+
 ## Security Mechanisms
 
 ### Origin binding
@@ -1005,7 +1165,7 @@ Every request that touches sensitive data must include the `origin` field:
 
 ### User gesture requirement
 
-`request_fill` / `get_totp` / `copy` / `passkey_*` / `save_credential` / `sync_connect` / `account_login` / `account_logout` / `sync_push_now` / `sync_resolve_conflict` operations require:
+`request_fill` / `get_totp` / `copy` / `passkey_*` / `save_credential` / `update_item` / `set_favorite` / `download_attachment` / `delete_attachment` / `sync_connect` / `account_login` / `account_logout` / `sync_push_now` / `sync_resolve_conflict` operations require:
 
 1. Triggering by an explicit user action (a click or a keyboard shortcut)
 2. `user_gesture: true` in the request to indicate a deliberate user action (for passkeys, the extension reads `navigator.userActivation.isActive` synchronously at the MAIN-world interception point)
