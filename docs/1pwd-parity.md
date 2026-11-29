@@ -36,7 +36,7 @@
 | 2.5 | 右键菜单填充                             | contextMenus 权限 + contextMenu.js 随包                                                                                                                     | 对齐 | nightly zip 复验（EXT-1P-000）                                                                                                          |
 | 2.6 | 生成密码直接填入聚焦框（generator→fill） | genFill（聚焦密码框填充）                                                                                                                                   | 对齐 | popup-genfill-demo.png                                                                                                                  |
 | 2.7 | 建议行排序/弱命中淡显                    | match_strength 排序已有 + 弱命中淡显（<90 淡显仍可点）+ URL 搜索收口（SuggestionItem.url 桥出，副行显示域）；notes 搜索未桥（SnapshotMeta 无 notes，留观）  | 对齐 | EXT-1P-024 `02e5dea` + 026 `906a207`；isWeakMatch；popup-weakmatch-demo.png；popup-urlline-demo.png                                     |
-| 2.8 | 两步式登录填充                           | loginSteps 引擎已有；实站回归清单未建                                                                                                                       | 偏差 | EXT-1P-050（纯文档走查行）                                                                                                              |
+| 2.8 | 两步式登录填充                           | loginSteps 引擎（planLoginStep 六行真值表+四条安全不变式 jest 钉死）+ **实站回归清单已建**：`docs/WALKTHROUGH_TWO_STEP_LOGIN.md`（三站矩阵 GitHub=announced username→load 臂 / Google=bare type=email→load 等 focus 臂 / bank-class=OTP 不碰；save/update 流程判据+2min TTL 边界+轮次日志）；实站轮次待 T4 环境（用户门） | 偏差（清单已建、轮次未跑） | EXT-1P-050 `e63ac66`（纯文档）；WALKTHROUGH_TWO_STEP_LOGIN.md §1-§5 |
 | 2.9 | Open & Fill（详情 URL 行点击开站并填充） | 详情 Website 行 Open & fill：新开 active 标签 → load 等待（15s 超时）→ 右键菜单同款填充中继（popupOpenFill，复用 request_fill/formScanner/loginSteps 引擎） | 已修 | EXT-1P-032 `34de244`；popupOpenFill.test.ts；CDP 双页真 e2e（OPENFILL_E2E_OK）；popup-openfill-detail.png + content-openfill-filled.png |
 
 ## 三、Vault 列表与过滤
@@ -71,7 +71,7 @@
 | --- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------- |
 | 5.1 | 顶部 + New Item → 登录项表单（name/username/password/域预填） | **newItemBtn + 新建登录项面**（save_credential 零新协议复用，origin 预填/无 origin 禁提交）       | 已修 | EXT-1P-034 `9bb3ca9`；popup-newitem-\*.png；popupNewItem.test.ts            |
 | 5.2 | 表单内调生成器填密码                                          | niGenerate（generatePassword length 20）                                                          | 已修 | 同上                                                                        |
-| 5.3 | 编辑已有条目全部字段                                          | 桥无 update-item 全字段命令（save_credential 仅更新密码）                                         | 缺失 | 未拆行——依赖 031/033 载荷落地后拆（编辑面=1P 编辑表单对照，代价大，先记账） |
+| 5.3 | 编辑已有条目全部字段                                          | **update_item 全字段命令**：title/username/url/tags（present=替换，空白=清字段）+ password 块（合并进既有 Password payload，email/安全问题原样——与 save_credential update 臂同语义）+ data 整块（externally-tagged CredentialData，variant 与条目 kind 错配拒 unsupported_credential_type——编辑不改类目）；门=session+gesture+desktop approval（**新 op "credential_edit"**，desktop 白名单放行让弹窗如实说「改条目」；无 origin binding=编辑来自详情面显式点击非页面上下文）；三写全过 core → **item history+sync oplog 自动**（编辑即得 1P 条目历史与多设备同步）+ **popup 编辑脸 login/totp 起步**（Edit 按钮→编辑 pane 预填 name/username/url；密码框恒空起=「留空保留当前密码」，popup 永不持有现密码，比 1P reveal-edit 严；空名拒绝；存后关 pane 重拉详情+列表） | 已修（其余 kind 编辑表单=051b 遗留） | EXT-1P-051 `aea85eb`+`7ac3fb4`；update_item.rs 3 测（元数据+data 替换+get_entity_history 增长/门与拒绝/password 合并保兄弟字段）；popupDetail.test.ts（Edit 按钮条件渲染+click 接线）；popup-editpane.png/-saved.png（CDP 实击：预填/空白密码不发 password 字段/空名守卫/详情刷新） |
 | 5.4 | 新建其他类型条目（card/note/identity…）                       | 仅登录项（028 kind 读面已全落：identity/note/api_key 详情+copy 见 4.5/4.6/4.9；新建表单是独立面） | 缺失 | 未拆行——028 读面完成（`20f20ce` 等），创建表单代价大先记账                  |
 
 ## 六、生成器（Generator）
@@ -110,7 +110,7 @@
 | --- | ------------------------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------- |
 | 9.1 | **设备同步**：SRP 设备注册/登录/设备清单 + 登录感知 herald（新设备告警） | 三端共享 C ABI（Android E2E 已验）；popup Account 区 | MOBILE_HARMONY_BRIDGE.md；account.rs；E2E 台账 2026-11-29 |
 | 9.2 | **加入同步组**（Connect server push/pull/冲突裁决 adopt）                | popup cloudConnect + Pull/Push + conflict 行         | cloudSync.test.ts；conflict UI 行                         |
-| 9.3 | **NMH 本地桥架构**（native messaging → persona bridge daemon，26 方法）  | 全部扩展能力底座                                     | DESIGN-1PASSWORD.md                                       |
+| 9.3 | **NMH 本地桥架构**（native messaging → persona bridge daemon，27 方法）  | 全部扩展能力底座                                     | DESIGN-1PASSWORD.md                                       |
 | 9.4 | passkey provider（create/assert + 桌面审批门）                           | 协议 v2 passkey 面                                   | passkey\*.rs；contextMenu                                 |
 | 9.5 | 域上下文建议（Stage 4 context hint 行）                                  | context.toml host/project 正则                       | suggestions.rs                                            |
 
