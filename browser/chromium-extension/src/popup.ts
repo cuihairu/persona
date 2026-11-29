@@ -9,6 +9,7 @@ import { KIND_FILTERS, KIND_LABELS, collectTags, countByFacts, normalizeKind, ro
 import { estimatePasswordStrength } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
+import { shapeEdit, type EditPrefill } from './editForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
 import { commandRows, type RegisteredCommand } from './popupCommands.js';
@@ -521,6 +522,9 @@ const filterEmptyEl = document.getElementById('filterEmpty');
 let kindFilter: KindFilter = 'all';
 // 1P Tags nav: null = every row; a tag name = only rows carrying it.
 let activeTag: string | null = null;
+// Live batched render pass — cancelled when a newer render starts so two
+// concurrent passes cannot interleave their batches into one list.
+let activeListRun: { cancel(): void } | null = null;
 
 const KIND_GLYPHS: Record<string, string> = {
     password: 'L',
@@ -674,7 +678,9 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
 
     // Build + append in fixed-size batches (popupLazyList): one paint per
     // batch instead of a single giant synchronous DOM pass over the whole
-    // vault; a 500-item list first-paints after the first batch.
+    // vault; a 500-item list first-paints after the first batch. A newer
+    // pass cancels this one, so two passes never interleave batches.
+    activeListRun?.cancel();
     const run = appendBatches(
         cloudItemsEl,
         async (i) => {
@@ -744,7 +750,8 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
                 const facts = items.filter((live) => !live.deleted).map((live) => ({
                     kind: live.meta?.credential_type ?? live.kind,
                     favorite: live.meta?.is_favorite === true,
-                    tags: live.meta?.tags ?? []
+                    tags: live.meta?.tags ?? [],
+                    hasAttachments: attachedIds.has(live.item_id)
                 }));
                 refreshKindBar(facts);
                 refreshTagBar(facts);
@@ -805,8 +812,9 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
         },
         items.length
     );
+    activeListRun = run;
     await run.done;
-    applyVaultFilters();
+    if (activeListRun === run) applyVaultFilters();
 }
 
 // ---- item detail (right pane) ----
@@ -999,6 +1007,9 @@ async function removeAttachmentById(attachmentId: string, item: CloudListItem): 
         return false;
     }
     await openVaultDetail(item);
+    // The list/chip facts (Documents count, row badges) are pull-time
+    // values — refresh them so the deleted attachment stops counting.
+    void initCloudVault();
     return true;
 }
 
@@ -1096,8 +1107,9 @@ function showDetail(
                 : undefined
     });
     setConsoleMode(false);
-    // picking an item leaves the form — the two right-pane views are exclusive
+    // picking an item leaves the form — the right-pane views are exclusive
     setNewItemOpen(false);
+    hideEditPane();
 }
 
 async function pullAndRender(conn: CloudConn) {
@@ -1243,10 +1255,19 @@ function setNewItemOpen(open: boolean) {
     }
 }
 
-/** Close the edit pane when the new-item pane takes over pane-right. */
+/** Close the edit pane and drop its pending state: a hidden pane must not
+ * keep a live edit target around — any later reveal (or stray state read)
+ * would look like an edit of a row the user has since navigated away from. */
 function hideEditPane() {
-    const pane = document.getElementById('editItemPane');
-    if (pane) pane.hidden = true;
+    if (!editPaneEl) return;
+    editPaneEl.hidden = true;
+    editTargetId = null;
+    editItem = null;
+    if (eiNameInput) eiNameInput.value = '';
+    if (eiUsernameInput) eiUsernameInput.value = '';
+    if (eiPasswordInput) eiPasswordInput.value = '';
+    if (eiUrlInput) eiUrlInput.value = '';
+    setEditStatus('');
 }
 
 /** Open the form and resolve the save target from the active tab. */
@@ -1326,9 +1347,12 @@ const eiCancelButton = document.getElementById('eiCancel') as HTMLButtonElement 
 const eiStatusEl = document.getElementById('eiStatus');
 
 let editTargetId: string | null = null;
-/** Kept so a successful save can re-render the detail face from fresh
- * native data (the list itself refreshes via initCloudVault). */
+/** Kept so a successful save can re-render the detail face from the state
+ * it just wrote (the list itself refreshes via initCloudVault). */
 let editItem: CloudListItem | null = null;
+/** The stored values the pane was prefilled with — the diff baseline, so
+ * untouched fields stay out of the request (present ⇒ replace). */
+let editPrefill: EditPrefill = { title: '', username: '', url: '' };
 
 function setEditStatus(text: string) {
     if (eiStatusEl) eiStatusEl.textContent = text;
@@ -1338,28 +1362,31 @@ function setEditStatus(text: string) {
  * exclusive views of pane-right. */
 function setEditOpen(open: boolean) {
     if (!editPaneEl) return;
-    editPaneEl.hidden = !open;
-    if (detailPaneEl) detailPaneEl.hidden = open;
     if (!open) {
-        editTargetId = null;
-        editItem = null;
-        if (eiNameInput) eiNameInput.value = '';
-        if (eiUsernameInput) eiUsernameInput.value = '';
-        if (eiPasswordInput) eiPasswordInput.value = '';
-        if (eiUrlInput) eiUrlInput.value = '';
-        setEditStatus('');
+        hideEditPane();
+    } else {
+        editPaneEl.hidden = false;
     }
+    if (detailPaneEl) detailPaneEl.hidden = open;
 }
 
-/** Open the edit pane prefilled from the detail face (login fields). */
+/** Open the edit pane prefilled from the detail face (login fields). The
+ * url uses the stored value verbatim — target.url is origin-truncated for
+ * copy/totp scoping, and prefilling that truncated form would silently
+ * rewrite every untouched url on save. */
 function openEditPane(item: CloudListItem, target: DetailTarget) {
     if (!editPaneEl) return;
     editTargetId = item.item_id;
     editItem = item;
     if (eiNameInput) eiNameInput.value = target.title ?? '';
     if (eiUsernameInput) eiUsernameInput.value = target.subtitle ?? '';
-    if (eiUrlInput) eiUrlInput.value = target.url ?? '';
+    if (eiUrlInput) eiUrlInput.value = item.meta?.url ?? '';
     if (eiPasswordInput) eiPasswordInput.value = '';
+    editPrefill = {
+        title: eiNameInput?.value ?? '',
+        username: eiUsernameInput?.value ?? '',
+        url: eiUrlInput?.value ?? ''
+    };
     setEditStatus('');
     if (newItemPaneEl) newItemPaneEl.hidden = true;
     editPaneEl.hidden = false;
@@ -1370,31 +1397,41 @@ eiCancelButton?.addEventListener('click', () => setEditOpen(false));
 
 eiSubmitButton?.addEventListener('click', async () => {
     if (!editTargetId) return;
-    const title = eiNameInput?.value ?? '';
-    if (!title.trim()) {
-        setEditStatus('Error: name must not be empty');
+    const shaped = shapeEdit(editPrefill, {
+        title: eiNameInput?.value ?? '',
+        username: eiUsernameInput?.value ?? '',
+        password: eiPasswordInput?.value ?? '',
+        url: eiUrlInput?.value ?? ''
+    });
+    if (!shaped.ok) {
+        setEditStatus(`Error: ${shaped.error}`);
         return;
     }
     const extras: UpdateItemRequest = {
         item_id: editTargetId,
         user_gesture: true,
-        title,
-        username: eiUsernameInput?.value ?? '',
-        url: eiUrlInput?.value ?? ''
+        ...shaped.request
     };
-    const rotated = eiPasswordInput?.value ?? '';
-    if (rotated) extras.password = rotated;
     eiSubmitButton?.toggleAttribute('disabled', true);
     setEditStatus('Saving…');
     const resp = await updateItem(extras)
         .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
     eiSubmitButton?.toggleAttribute('disabled', false);
     if (resp?.ok && resp.payload?.item_id) {
+        // Apply what was stored to the snapshot before the pane close
+        // clears it, so the detail re-render shows the saved values (the
+        // background list pull refreshes the rest of the list).
+        const saved = editItem;
+        if (saved?.meta) {
+            if (shaped.applied.title !== undefined) saved.meta.name = shaped.applied.title;
+            if (shaped.applied.username !== undefined) saved.meta.username = shaped.applied.username;
+            if (shaped.applied.url !== undefined) saved.meta.url = shaped.applied.url;
+        }
         setEditOpen(false);
         setCloudStatus('Saved — pull to refresh');
         void initCloudVault();
         void refreshAutofill();
-        if (editItem) void openVaultDetail(editItem);
+        if (saved) void openVaultDetail(saved);
     } else {
         setEditStatus(`Error: ${resp?.error ?? 'edit failed'}`);
     }
