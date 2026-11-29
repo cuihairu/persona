@@ -37,7 +37,7 @@
 | 2.6 | 生成密码直接填入聚焦框（generator→fill） | genFill（聚焦密码框填充）                                                                                                                                  | 对齐 | popup-genfill-demo.png                                                                              |
 | 2.7 | 建议行排序/弱命中淡显                    | match_strength 排序已有 + 弱命中淡显（<90 淡显仍可点）+ URL 搜索收口（SuggestionItem.url 桥出，副行显示域）；notes 搜索未桥（SnapshotMeta 无 notes，留观） | 对齐 | EXT-1P-024 `02e5dea` + 026 `906a207`；isWeakMatch；popup-weakmatch-demo.png；popup-urlline-demo.png |
 | 2.8 | 两步式登录填充                           | loginSteps 引擎已有；实站回归清单未建                                                                                                                      | 偏差 | EXT-1P-050（纯文档走查行）                                                                          |
-| 2.9 | Open & Fill（详情 URL 行点击开站并填充） | 无                                                                                                                                                         | 缺失 | EXT-1P-032                                                                                          |
+| 2.9 | Open & Fill（详情 URL 行点击开站并填充） | 详情 Website 行 Open & fill：新开 active 标签 → load 等待（15s 超时）→ 右键菜单同款填充中继（popupOpenFill，复用 request_fill/formScanner/loginSteps 引擎） | 已修 | EXT-1P-032 `34de244`；popupOpenFill.test.ts；CDP 双页真 e2e（OPENFILL_E2E_OK）；popup-openfill-detail.png + content-openfill-filled.png |
 
 ## 三、Vault 列表与过滤
 
