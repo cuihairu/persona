@@ -226,10 +226,13 @@ fn maybe_inject_argv0_subcommand(mut args: Vec<OsString>) -> Vec<OsString> {
         return args;
     };
 
-    // Native Messaging hosts are launched with no args; allow installing a copy of the
-    // binary as `persona-bridge(.exe)` that defaults to `persona bridge`.
-    if args.len() == 1 && exe.eq_ignore_ascii_case("persona-bridge") {
-        args.push(OsString::from("bridge"));
+    // Native Messaging: allow installing a copy of the binary as
+    // `persona-bridge(.exe)` that defaults to `persona bridge`. Chrome on
+    // Windows passes the extension origin as argv[1], so injection must not
+    // be gated on the bare-argv shape; trailing args land in BridgeArgs'
+    // trailing_var_arg browser_origin field.
+    if exe.eq_ignore_ascii_case("persona-bridge") {
+        args.insert(1, OsString::from("bridge"));
         return args;
     }
 
@@ -290,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn bridge_injection_happens_only_for_bridge_named_single_arg() {
+    fn bridge_injection_covers_browser_origin_argv() {
         // argv[0] == "persona-bridge" -> inject the bridge subcommand.
         let injected = maybe_inject_argv0_subcommand(args(&["persona-bridge"]));
         assert_eq!(injected, args(&["persona-bridge", "bridge"]));
@@ -303,7 +306,34 @@ mod tests {
         let injected = maybe_inject_argv0_subcommand(args(&["PERSONA-BRIDGE.EXE"]));
         assert_eq!(injected, args(&["PERSONA-BRIDGE.EXE", "bridge"]));
 
-        // The regular binary and any multi-arg invocation stay untouched.
+        // Chrome Native Messaging on Windows passes the extension origin as
+        // argv[1]; injection must still happen and keep the origin behind the
+        // bridge subcommand (BridgeArgs trailing_var_arg absorbs it). The
+        // path uses forward slashes so the case is portable across the
+        // platform path semantics the test suite runs under.
+        let injected = maybe_inject_argv0_subcommand(args(&[
+            "C:/tools/persona-bridge.exe",
+            "chrome-extension://nnemicmpigkgcijocffhifgeeofbaejn/",
+        ]));
+        assert_eq!(
+            injected,
+            args(&[
+                "C:/tools/persona-bridge.exe",
+                "bridge",
+                "chrome-extension://nnemicmpigkgcijocffhifgeeofbaejn/",
+            ])
+        );
+
+        // Explicit flags on the bridge-named copy route into the bridge
+        // subcommand too.
+        let injected =
+            maybe_inject_argv0_subcommand(args(&["persona-bridge", "--approve-code", "123-456"]));
+        assert_eq!(
+            injected,
+            args(&["persona-bridge", "bridge", "--approve-code", "123-456"])
+        );
+
+        // The regular binary stays untouched.
         let untouched = maybe_inject_argv0_subcommand(args(&["persona"]));
         assert_eq!(untouched, args(&["persona"]));
 
