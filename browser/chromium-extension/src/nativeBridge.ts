@@ -783,6 +783,8 @@ export type CopyField =
     | 'api_key'
     | 'api_secret'
     | 'token'
+    /** SSH public key (EXT-1P-049) — public material; no private arm */
+    | 'ssh_public_key'
     /** structured custom fields — `custom:<field-id>` from fields[] */
     | `custom:${string}`;
 
@@ -873,6 +875,14 @@ export interface GetItemDetailResponsePayload {
         token?: string;
         permissions?: string[];
         expires_at?: string;
+    };
+    /** SSH key face (EXT-1P-049): public material only — no private key
+     * field exists on this block. Fingerprint absent when the stored
+     * public line is unparseable. */
+    ssh_key?: {
+        key_type: string;
+        public_key: string;
+        fingerprint?: string;
     };
 }
 

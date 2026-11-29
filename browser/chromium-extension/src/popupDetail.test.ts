@@ -347,6 +347,55 @@ describe('renderDetail', () => {
         const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
         expect(values).toEqual(['—']);
     });
+
+    it('renders the ssh-key face: public material copy-only, no private-key row', async () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        const copyField = jest.fn().mockResolvedValue({ ok: true, clearAfterSeconds: 12 });
+        renderDetail(
+            root,
+            makeTarget({
+                title: 'Build server',
+                subtitle: undefined,
+                credentialType: 'ssh_key',
+                url: undefined,
+                sshKey: {
+                    key_type: 'ed25519',
+                    public_key: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB7Q4samplekeymaterial',
+                    fingerprint: 'SHA256:Kx9dTl3ABcWjVdPV8uRCFm1edhCLcxOEdRWlcgWhWtk'
+                }
+            }),
+            makeActions({ copyField })
+        );
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Type', 'Fingerprint', 'Public key']);
+        // the private half never renders — this face carries public material only
+        expect(root.textContent).not.toContain('Private');
+        // copy rides the public-key row alone, via the ssh_public_key role
+        const copyButtons = Array.from(root.querySelectorAll('.drow button'));
+        expect(copyButtons.map((b) => b.closest('.drow')?.querySelector('.dlabel')?.textContent)).toEqual([
+            'Public key'
+        ]);
+        (copyButtons[0] as HTMLButtonElement).click();
+        await flush();
+        expect(copyField).toHaveBeenCalledWith('ssh_public_key');
+    });
+
+    it('ssh-key kind alone flips the face and degrades to a placeholder without payload', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({ credentialType: 'ssh_key', subtitle: undefined, url: undefined }),
+            makeActions()
+        );
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Public key']);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values).toEqual(['—']);
+    });
 });
 
 describe('renderDetail attachments section', () => {

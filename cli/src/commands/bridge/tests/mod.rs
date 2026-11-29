@@ -872,6 +872,7 @@ mod lock;
 mod pairing;
 mod passkey;
 mod secure_note_detail;
+mod ssh_key_detail;
 mod state;
 mod suggestions;
 mod sync;

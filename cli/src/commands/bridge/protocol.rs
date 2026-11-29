@@ -308,6 +308,10 @@ pub(super) struct GetItemDetailResponse {
     /// copy is their use); permissions and expiry are display-only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) api_key: Option<GetItemDetailApiKey>,
+    /// SSH key display face (EXT-1P-049). `None` for non-SSH items.
+    /// Public material only — no private key field exists on this block.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) ssh_key: Option<GetItemDetailSshKey>,
 }
 
 /// Secure-note display block: the body renders read-only in the pane and
@@ -330,6 +334,22 @@ pub(super) struct GetItemDetailApiKey {
     pub(super) permissions: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) expires_at: Option<String>,
+}
+
+/// SSH key display block (EXT-1P-049). Deliberately carries NO private
+/// key material: the agent signs with it inside the native process, and
+/// the browser face has no workflow that needs it — the copy whitelist
+/// only ever carries `ssh_public_key`. Fingerprint is the OpenSSH
+/// display form (`SHA256:base64`, same as `ssh-keygen -lf`); absent when
+/// the stored public key line is unparseable (the pane still shows the
+/// raw public key in that case).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct GetItemDetailSshKey {
+    pub(super) key_type: String,
+    pub(super) public_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) fingerprint: Option<String>,
 }
 
 /// Identity display block. Mirrors core `IdentityData`; every field is a

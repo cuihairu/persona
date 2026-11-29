@@ -596,6 +596,28 @@ async fn handle_request(
                     }
                     text
                 }
+                // SSH: public key is copy-only public material (1Password
+                // parity — the thing you paste into authorized_keys).
+                // There is deliberately NO private-key arm: the agent
+                // signs with it in-process, and no browser workflow
+                // should ever lift a private key through the clipboard.
+                "ssh_public_key" => {
+                    if cred.credential_type != CredentialType::SshKey {
+                        return Err(anyhow!("unsupported_credential_type"));
+                    }
+                    let data = service
+                        .get_credential_data(&item_id)
+                        .await?
+                        .ok_or_else(|| anyhow!("not_found"))?;
+                    let key = match data {
+                        CredentialData::SshKey(k) => k,
+                        _ => return Err(anyhow!("unsupported_credential_type")),
+                    };
+                    if key.public_key.trim().is_empty() {
+                        return Err(anyhow!("not_found: field '{field}' is empty"));
+                    }
+                    key.public_key
+                }
                 other => return Err(anyhow!("invalid_payload: unknown field '{other}'")),
             };
 
@@ -737,6 +759,33 @@ async fn handle_request(
                 None
             };
 
+            // SSH key face (EXT-1P-049): public material only. The
+            // private key never leaves this block's sight — the agent
+            // signs with it in-process; the pane gets key type, public
+            // key line, and the OpenSSH fingerprint. An unparseable
+            // public line omits the fingerprint but keeps the face.
+            let ssh_key = if cred.credential_type == CredentialType::SshKey {
+                let data = service
+                    .get_credential_data(&item_id)
+                    .await?
+                    .ok_or_else(|| anyhow!("not_found"))?;
+                match data {
+                    CredentialData::SshKey(p) => {
+                        let fingerprint = ssh_key::PublicKey::from_openssh(p.public_key.trim())
+                            .ok()
+                            .map(|k| k.fingerprint(ssh_key::HashAlg::default()).to_string());
+                        Some(GetItemDetailSshKey {
+                            key_type: p.key_type,
+                            public_key: p.public_key,
+                            fingerprint,
+                        })
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+
             // Structured custom fields: concealed values stay copy-only —
             // the payload carries no value for them (same philosophy as
             // the CVV); copies go through the `custom:<id>` field below.
@@ -791,6 +840,7 @@ async fn handle_request(
                     identity,
                     secure_note,
                     api_key,
+                    ssh_key,
                 })?,
             ))
         }

@@ -885,6 +885,9 @@ async function openVaultDetail(item: CloudListItem) {
         if (p.api_key) {
             target.apiKey = p.api_key;
         }
+        if (p.ssh_key) {
+            target.sshKey = p.ssh_key;
+        }
     }
 
     // Attachments (EXT-1P-048): metadata listing is best-effort — a
@@ -923,6 +926,12 @@ async function openVaultDetail(item: CloudListItem) {
     }
     // api key: secrets are copy-only — there is no page shape to fill
     if (bucket === 'api_key') {
+        showDetail(target, { ...attachmentActions });
+        return;
+    }
+    // ssh key: no web form to fill — the public key is a copy face only,
+    // the private half never leaves the native process (EXT-1P-049)
+    if (bucket === 'ssh_key') {
         showDetail(target, { ...attachmentActions });
         return;
     }

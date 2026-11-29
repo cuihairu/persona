@@ -33,6 +33,9 @@ export interface DetailTarget {
      * dots and are copy-only (same zero-knowledge treatment as the
      * password row); key/permissions/expiry render. */
     apiKey?: ApiKeyDetailFields;
+    /** SSH key face (EXT-1P-049): public material only. The private key
+     * has no row at all — the agent signs with it in-process. */
+    sshKey?: SshKeyDetailFields;
     /** Attachment metadata rows (list_attachments). Undefined when the
      * listing failed or predates the command — no section renders. */
     attachments?: DetailAttachment[];
@@ -98,6 +101,14 @@ export interface ApiKeyDetailFields {
     token?: string;
     permissions?: string[];
     expires_at?: string;
+}
+
+/** Mirrors the native GetItemDetailSshKey payload (EXT-1P-049): public
+ * material only — no private-key field exists on the wire block. */
+export interface SshKeyDetailFields {
+    key_type: string;
+    public_key: string;
+    fingerprint?: string;
 }
 
 /** One attachment's metadata row (list_attachments payload subset). */
@@ -269,6 +280,8 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
         appendSecureNoteRows(rows, target, actions, body);
     } else if (isApiKeyTarget(target)) {
         appendApiKeyRows(rows, target, actions, body);
+    } else if (isSshKeyTarget(target)) {
+        appendSshKeyRows(rows, target, actions, body);
     } else {
         appendFieldRow(rows, 'Username', target.subtitle ?? '—', target.subtitle ? 'username' : null, actions, body);
         appendFieldRow(rows, 'Password', '••••••••', 'password', actions, body);
@@ -587,6 +600,36 @@ function isApiKeyTarget(target: DetailTarget): boolean {
     if (target.apiKey) return true;
     const kind = (target.credentialType ?? '').toLowerCase();
     return kind === 'api_key' || kind === 'apikey' || kind.includes('token');
+}
+
+function isSshKeyTarget(target: DetailTarget): boolean {
+    if (target.sshKey) return true;
+    const kind = (target.credentialType ?? '').toLowerCase();
+    return kind === 'ssh_key' || kind === 'sshkey' || kind === 'ssh';
+}
+
+/** SSH key face (EXT-1P-049): key type and fingerprint are display-only,
+ * the public key copies (`ssh_public_key` — the thing you paste into
+ * authorized_keys). The private key has NO row: the agent signs with it
+ * in-process, and a private key must never render in a pane a page can
+ * share screen with. */
+function appendSshKeyRows(
+    rows: HTMLElement,
+    target: DetailTarget,
+    actions: DetailActions,
+    body: HTMLElement
+): void {
+    const k = target.sshKey ?? { key_type: '', public_key: '' };
+    if (k.key_type) appendFieldRow(rows, 'Type', k.key_type, null, actions, body);
+    if (k.fingerprint) appendFieldRow(rows, 'Fingerprint', k.fingerprint, null, actions, body);
+    appendFieldRow(
+        rows,
+        'Public key',
+        k.public_key || '—',
+        k.public_key ? 'ssh_public_key' : null,
+        actions,
+        body
+    );
 }
 
 /** API credential face: the key renders; secret/token mask to dots and
