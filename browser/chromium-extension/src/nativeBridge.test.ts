@@ -220,7 +220,7 @@ describe('pairing handshake', () => {
         expect(response.ok).toBe(true);
         const call = mock.calls[0];
         expect(call.message.type).toBe('hello');
-        expect(call.message.payload.protocol_version).toBe(2);
+        expect(call.message.payload.protocol_version).toBe(10);
         expect(call.message.payload.extension_id).toBe('ext-id-123');
         expect(call.message.payload.extension_version).toBe('0.1.0');
         const state = await getPairingState();
@@ -465,7 +465,7 @@ describe('transport parity（chromium 与 Safari 同份，M5 批5a）', () => {
         expect(bmock.calls[0].host).toBe('com.persona.native');
         expect(bmock.calls[0].message.type).toBe('hello');
         expect(bmock.calls[0].message.payload.extension_id).toBe('safari-ext-id');
-        expect(bmock.calls[0].message.payload.protocol_version).toBe(2);
+        expect(bmock.calls[0].message.payload.protocol_version).toBe(10);
     });
 
     it('setNativeHost 注入 Safari bundle id，null 恢复默认', async () => {
