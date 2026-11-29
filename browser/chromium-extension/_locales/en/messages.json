@@ -182,6 +182,9 @@
   "popupNewItemTitle": {
     "message": "New login item"
   },
+  "popupNewItemTitleNote": {
+    "message": "New secure note"
+  },
   "popupNewItemName": {
     "message": "Name"
   },
@@ -193,6 +196,9 @@
   },
   "popupNewItemSiteLabel": {
     "message": "Site (from current tab)"
+  },
+  "popupNoteLabel": {
+    "message": "Note"
   },
   "popupNewItemGenerateTitle": {
     "message": "Fill with a generated password"
@@ -286,5 +292,14 @@
   },
   "popupEditCancel": {
     "message": "Cancel"
+  },
+  "popupNewKindLabel": {
+    "message": "Item kind"
+  },
+  "popupNewKindLogin": {
+    "message": "Login"
+  },
+  "popupNewKindNote": {
+    "message": "Secure note"
   }
 }

@@ -1,6 +1,6 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
-import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, updateItem, type UpdateItemRequest, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow } from './nativeBridge.js';
+import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, updateItem, createItem, type UpdateItemRequest, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow } from './nativeBridge.js';
 import { renderDetail, type DetailTarget, type DetailAttachment, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { openAndFill, waitForTabComplete, type TabUpdateApi } from './popupOpenFill.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
@@ -10,6 +10,7 @@ import { estimatePasswordStrength } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
 import { shapeEdit, type EditPrefill } from './editForm.js';
+import { buildNoteCreateRequest, buildNoteEditRequest, noteData, type NoteEditPrefill } from './noteForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
 import { commandRows, type RegisteredCommand } from './popupCommands.js';
@@ -927,9 +928,12 @@ async function openVaultDetail(item: CloudListItem) {
         showDetail(target, { ...attachmentActions });
         return;
     }
-    // secure note: nothing to fill on a page
+    // secure note: nothing to fill on a page; Edit opens the note-mode
+    // face when the payload is loaded (no payload → no baseline to diff)
     if (bucket === 'secure_note') {
-        showDetail(target, { ...attachmentActions });
+        const noteBody = target.secureNote?.note;
+        const edit = noteBody !== undefined ? () => openEditPane(item, target, noteBody) : undefined;
+        showDetail(target, { edit, ...attachmentActions });
         return;
     }
     // api key: secrets are copy-only — there is no page shape to fill
@@ -1237,6 +1241,35 @@ const niStatusEl = document.getElementById('niStatus');
 
 let newItemOrigin: string | null = null;
 
+// Item kind picker (EXT-1P-052, bridge protocol v10): the "+" pane creates
+// logins via save_credential and secure notes via create_item — one pane,
+// two field groups, the kind picked once at create time.
+const niKindLoginButton = document.getElementById('niKindLogin') as HTMLButtonElement | null;
+const niKindNoteButton = document.getElementById('niKindNote') as HTMLButtonElement | null;
+const niLoginFields = document.getElementById('niLoginFields');
+const niNoteFields = document.getElementById('niNoteFields');
+const niNoteInput = document.getElementById('niNote') as HTMLTextAreaElement | null;
+const titleNewItemEl = document.getElementById('titleNewItem');
+
+let newItemKind: 'login' | 'secure_note' = 'login';
+
+function newItemTitle(kind: 'login' | 'secure_note'): string {
+    const key = kind === 'secure_note' ? 'popupNewItemTitleNote' : 'popupNewItemTitle';
+    return chrome.i18n?.getMessage?.(key) || (kind === 'secure_note' ? 'New secure note' : 'New login item');
+}
+
+function setNewItemKind(kind: 'login' | 'secure_note') {
+    newItemKind = kind;
+    if (niLoginFields) niLoginFields.hidden = kind !== 'login';
+    if (niNoteFields) niNoteFields.hidden = kind !== 'secure_note';
+    niKindLoginButton?.setAttribute('aria-pressed', kind === 'login' ? 'true' : 'false');
+    niKindNoteButton?.setAttribute('aria-pressed', kind === 'secure_note' ? 'true' : 'false');
+    if (titleNewItemEl) titleNewItemEl.textContent = newItemTitle(kind);
+}
+
+niKindLoginButton?.addEventListener('click', () => setNewItemKind('login'));
+niKindNoteButton?.addEventListener('click', () => setNewItemKind('secure_note'));
+
 function setNewItemStatus(text: string) {
     if (niStatusEl) niStatusEl.textContent = text;
 }
@@ -1251,6 +1284,7 @@ function setNewItemOpen(open: boolean) {
         if (niNameInput) niNameInput.value = '';
         if (niUsernameInput) niUsernameInput.value = '';
         if (niPasswordInput) niPasswordInput.value = '';
+        if (niNoteInput) niNoteInput.value = '';
         setNewItemStatus('');
     }
 }
@@ -1263,10 +1297,15 @@ function hideEditPane() {
     editPaneEl.hidden = true;
     editTargetId = null;
     editItem = null;
+    editMode = 'login';
+    editNotePrefill = { title: '', note: '' };
     if (eiNameInput) eiNameInput.value = '';
     if (eiUsernameInput) eiUsernameInput.value = '';
     if (eiPasswordInput) eiPasswordInput.value = '';
     if (eiUrlInput) eiUrlInput.value = '';
+    if (eiNoteInput) eiNoteInput.value = '';
+    if (eiLoginFields) eiLoginFields.hidden = false;
+    if (eiNoteFields) eiNoteFields.hidden = true;
     setEditStatus('');
 }
 
@@ -1274,6 +1313,7 @@ function hideEditPane() {
 async function openNewItemPane() {
     setNewItemOpen(true);
     hideEditPane();
+    setNewItemKind('login');
     if (niOriginInput) niOriginInput.value = '…';
     niSubmitButton?.toggleAttribute('disabled', true);
     const active = await getActiveTabOrigin().catch(() => null);
@@ -1306,6 +1346,29 @@ niGenerateButton?.addEventListener('click', async () => {
 });
 
 niSubmitButton?.addEventListener('click', async () => {
+    // Secure notes go through create_item (EXT-1P-052): no site binding,
+    // the kind rides the payload variant. Logins keep save_credential.
+    if (newItemKind === 'secure_note') {
+        const shaped = buildNoteCreateRequest(niNameInput?.value ?? '', niNoteInput?.value ?? '');
+        if (!shaped.ok) {
+            setNewItemStatus(shaped.error);
+            return;
+        }
+        niSubmitButton?.toggleAttribute('disabled', true);
+        setNewItemStatus('Saving…');
+        const resp = await createItem(shaped.request)
+            .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+        niSubmitButton?.toggleAttribute('disabled', false);
+        if (resp?.ok && resp.payload?.item_id) {
+            setNewItemOpen(false);
+            setCloudStatus(`Saved "${resp.payload.name}" — pull to refresh`);
+            void initCloudVault();
+            void refreshAutofill();
+        } else {
+            setNewItemStatus(`Error: ${resp?.error ?? 'save failed'}`);
+        }
+        return;
+    }
     const shaped = buildNewItemRequest({
         name: niNameInput?.value ?? '',
         username: niUsernameInput?.value ?? '',
@@ -1345,6 +1408,9 @@ const eiUrlInput = document.getElementById('eiUrl') as HTMLInputElement | null;
 const eiSubmitButton = document.getElementById('eiSubmit') as HTMLButtonElement | null;
 const eiCancelButton = document.getElementById('eiCancel') as HTMLButtonElement | null;
 const eiStatusEl = document.getElementById('eiStatus');
+const eiLoginFields = document.getElementById('eiLoginFields');
+const eiNoteFields = document.getElementById('eiNoteFields');
+const eiNoteInput = document.getElementById('eiNote') as HTMLTextAreaElement | null;
 
 let editTargetId: string | null = null;
 /** Kept so a successful save can re-render the detail face from the state
@@ -1353,6 +1419,12 @@ let editItem: CloudListItem | null = null;
 /** The stored values the pane was prefilled with — the diff baseline, so
  * untouched fields stay out of the request (present ⇒ replace). */
 let editPrefill: EditPrefill = { title: '', username: '', url: '' };
+/** Which face the edit pane shows: login fields or the secure-note body
+ * (the pane is one set of inputs reused across kinds, mode picked when the
+ * detail face's Edit button opens it). */
+let editMode: 'login' | 'secure_note' = 'login';
+/** Note-mode diff baseline (title + note body as stored). */
+let editNotePrefill: NoteEditPrefill = { title: '', note: '' };
 
 function setEditStatus(text: string) {
     if (eiStatusEl) eiStatusEl.textContent = text;
@@ -1370,23 +1442,30 @@ function setEditOpen(open: boolean) {
     if (detailPaneEl) detailPaneEl.hidden = open;
 }
 
-/** Open the edit pane prefilled from the detail face (login fields). The
- * url uses the stored value verbatim — target.url is origin-truncated for
- * copy/totp scoping, and prefilling that truncated form would silently
- * rewrite every untouched url on save. */
-function openEditPane(item: CloudListItem, target: DetailTarget) {
+/** Open the edit pane prefilled from the detail face. Login kinds show the
+ * username/password/url fields; secure notes (noteBody given) swap them for
+ * the note textarea. The url uses the stored value verbatim — target.url is
+ * origin-truncated for copy/totp scoping, and prefilling that truncated form
+ * would silently rewrite every untouched url on save. */
+function openEditPane(item: CloudListItem, target: DetailTarget, noteBody?: string) {
     if (!editPaneEl) return;
+    const noteMode = noteBody !== undefined;
     editTargetId = item.item_id;
     editItem = item;
+    editMode = noteMode ? 'secure_note' : 'login';
     if (eiNameInput) eiNameInput.value = target.title ?? '';
     if (eiUsernameInput) eiUsernameInput.value = target.subtitle ?? '';
     if (eiUrlInput) eiUrlInput.value = item.meta?.url ?? '';
     if (eiPasswordInput) eiPasswordInput.value = '';
+    if (eiNoteInput) eiNoteInput.value = noteBody ?? '';
+    if (eiLoginFields) eiLoginFields.hidden = noteMode;
+    if (eiNoteFields) eiNoteFields.hidden = !noteMode;
     editPrefill = {
         title: eiNameInput?.value ?? '',
         username: eiUsernameInput?.value ?? '',
         url: eiUrlInput?.value ?? ''
     };
+    editNotePrefill = { title: eiNameInput?.value ?? '', note: noteBody ?? '' };
     setEditStatus('');
     if (newItemPaneEl) newItemPaneEl.hidden = true;
     editPaneEl.hidden = false;
@@ -1397,6 +1476,46 @@ eiCancelButton?.addEventListener('click', () => setEditOpen(false));
 
 eiSubmitButton?.addEventListener('click', async () => {
     if (!editTargetId) return;
+    // Note mode (EXT-1P-052): diffed title + data blocks through
+    // update_item — the kind itself can never change.
+    if (editMode === 'secure_note') {
+        const shaped = buildNoteEditRequest(
+            editNotePrefill,
+            eiNameInput?.value ?? '',
+            eiNoteInput?.value ?? ''
+        );
+        if (!shaped.ok) {
+            setEditStatus(`Error: ${shaped.error}`);
+            return;
+        }
+        if (!shaped.changed) {
+            setEditStatus('No changes to save');
+            return;
+        }
+        const extras: UpdateItemRequest = {
+            item_id: editTargetId,
+            user_gesture: true,
+            ...(shaped.title !== undefined ? { title: shaped.title } : {}),
+            ...(shaped.note !== undefined ? { data: noteData(shaped.note) } : {})
+        };
+        eiSubmitButton?.toggleAttribute('disabled', true);
+        setEditStatus('Saving…');
+        const resp = await updateItem(extras)
+            .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+        eiSubmitButton?.toggleAttribute('disabled', false);
+        if (resp?.ok && resp.payload?.item_id) {
+            const saved = editItem;
+            if (saved?.meta && shaped.title !== undefined) saved.meta.name = shaped.title;
+            setEditOpen(false);
+            setCloudStatus('Saved — pull to refresh');
+            void initCloudVault();
+            void refreshAutofill();
+            if (saved) void openVaultDetail(saved);
+        } else {
+            setEditStatus(`Error: ${resp?.error ?? 'edit failed'}`);
+        }
+        return;
+    }
     const shaped = shapeEdit(editPrefill, {
         title: eiNameInput?.value ?? '',
         username: eiUsernameInput?.value ?? '',

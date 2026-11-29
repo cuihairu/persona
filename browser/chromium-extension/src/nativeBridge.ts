@@ -173,6 +173,28 @@ export interface UpdateItemResponsePayload {
     updated: string[];
 }
 
+// ============ Item create (EXT-1P-052, bridge protocol v10) ============
+
+export interface CreateItemRequest {
+    /** Must ride an explicit Save click — the host refuses silent creates. */
+    user_gesture: boolean;
+    title: string;
+    username?: string;
+    url?: string;
+    tags?: string[];
+    /**
+     * The payload as an externally-tagged CredentialData
+     * (`{"SecureNote": {...}}`) — the variant IS the kind, and a create
+     * picks the kind once (update_item can never change it).
+     */
+    data: Record<string, unknown>;
+}
+
+export interface CreateItemResponsePayload {
+    item_id: string;
+    name: string;
+}
+
 // ============ Password generator (bridge protocol v5) ============
 
 export interface GeneratePasswordRequest {
@@ -1127,6 +1149,18 @@ export async function updateItem(
     host = defaultNativeHost()
 ): Promise<NativeBridgeResponse<UpdateItemResponsePayload>> {
     return sendAuthedNativeMessage<UpdateItemResponsePayload>('update_item', request, host);
+}
+
+/**
+ * Create one new vault item via the bridge (EXT-1P-052, protocol v10).
+ * Vault write — popup-only surface, requires authenticated session plus a
+ * desktop approval the host raises on its own.
+ */
+export async function createItem(
+    request: CreateItemRequest,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<CreateItemResponsePayload>> {
+    return sendAuthedNativeMessage<CreateItemResponsePayload>('create_item', request, host);
 }
 
 // ============ Password generator (bridge protocol v5) ============

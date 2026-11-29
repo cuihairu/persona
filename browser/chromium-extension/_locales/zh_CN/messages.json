@@ -182,6 +182,9 @@
   "popupNewItemTitle": {
     "message": "新建登录项"
   },
+  "popupNewItemTitleNote": {
+    "message": "新建安全笔记"
+  },
   "popupNewItemName": {
     "message": "名称"
   },
@@ -193,6 +196,9 @@
   },
   "popupNewItemSiteLabel": {
     "message": "网站（来自当前标签页）"
+  },
+  "popupNoteLabel": {
+    "message": "笔记"
   },
   "popupNewItemGenerateTitle": {
     "message": "生成并填入密码"
@@ -286,5 +292,14 @@
   },
   "popupEditCancel": {
     "message": "取消"
+  },
+  "popupNewKindLabel": {
+    "message": "条目类型"
+  },
+  "popupNewKindLogin": {
+    "message": "登录"
+  },
+  "popupNewKindNote": {
+    "message": "安全笔记"
   }
 }

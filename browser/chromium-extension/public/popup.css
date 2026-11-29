@@ -486,6 +486,20 @@ input[type='text'], input[type='password'], input[type='number'] {
   width: 100%;
 }
 
+textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--border-02);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+  width: 100%;
+  resize: vertical;
+}
+
+textarea:focus-visible { border-color: var(--border-focus); box-shadow: 0 0 0 2px var(--border-focus); }
+
 input:focus-visible { border-color: var(--border-focus); box-shadow: 0 0 0 2px var(--border-focus); }
 
 input[type='checkbox'] { accent-color: var(--accent); }

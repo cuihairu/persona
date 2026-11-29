@@ -98,18 +98,28 @@
       <aside class="pane-right">
         <section class="card" id="newItemPane" hidden>
           <h2><span id="titleNewItem">New login item</span></h2>
+          <div class="seg" id="niKindSeg" role="group" aria-label="Item kind">
+            <button id="niKindLogin" class="seg-btn" aria-pressed="true" title="Login with username and password">Login</button>
+            <button id="niKindNote" class="seg-btn" aria-pressed="false" title="Encrypted secure note">Secure note</button>
+          </div>
           <div class="sec">
             <label for="niName"><span id="labelNiName">Name</span></label>
             <input id="niName" type="text" placeholder="GitHub" autocomplete="off" spellcheck="false" />
-            <label for="niUsername"><span id="labelNiUsername">Username</span></label>
-            <input id="niUsername" type="text" placeholder="you@example.com" autocomplete="off" spellcheck="false" />
-            <label for="niPassword"><span id="labelNiPassword">Password</span></label>
-            <div class="row" style="gap:6px;">
-              <input id="niPassword" type="password" style="flex:1;" autocomplete="new-password" />
-              <button id="niGenerate" class="action secondary" title="Fill with a generated password">Generate</button>
+            <div id="niLoginFields">
+              <label for="niUsername"><span id="labelNiUsername">Username</span></label>
+              <input id="niUsername" type="text" placeholder="you@example.com" autocomplete="off" spellcheck="false" />
+              <label for="niPassword"><span id="labelNiPassword">Password</span></label>
+              <div class="row" style="gap:6px;">
+                <input id="niPassword" type="password" style="flex:1;" autocomplete="new-password" />
+                <button id="niGenerate" class="action secondary" title="Fill with a generated password">Generate</button>
+              </div>
+              <label for="niOrigin"><span id="labelNiOrigin">Site (from current tab)</span></label>
+              <input id="niOrigin" type="text" disabled placeholder="—" />
             </div>
-            <label for="niOrigin"><span id="labelNiOrigin">Site (from current tab)</span></label>
-            <input id="niOrigin" type="text" disabled placeholder="—" />
+            <div id="niNoteFields" hidden>
+              <label for="niNote"><span id="labelNiNote">Note</span></label>
+              <textarea id="niNote" rows="6" spellcheck="false"></textarea>
+            </div>
             <div class="row" style="margin-top:8px;">
               <button id="niSubmit" class="action">Save item</button>
               <button id="niCancel" class="action secondary">Cancel</button>
@@ -123,12 +133,18 @@
           <div class="sec">
             <label for="eiName"><span id="labelEiName">Name</span></label>
             <input id="eiName" type="text" autocomplete="off" spellcheck="false" />
-            <label for="eiUsername"><span id="labelEiUsername">Username</span></label>
-            <input id="eiUsername" type="text" autocomplete="off" spellcheck="false" />
-            <label for="eiPassword"><span id="labelEiPassword">New password</span></label>
-            <input id="eiPassword" type="password" placeholder="Leave blank to keep the current password" autocomplete="new-password" />
-            <label for="eiUrl"><span id="labelEiUrl">Website</span></label>
-            <input id="eiUrl" type="text" autocomplete="off" spellcheck="false" />
+            <div id="eiLoginFields">
+              <label for="eiUsername"><span id="labelEiUsername">Username</span></label>
+              <input id="eiUsername" type="text" autocomplete="off" spellcheck="false" />
+              <label for="eiPassword"><span id="labelEiPassword">New password</span></label>
+              <input id="eiPassword" type="password" placeholder="Leave blank to keep the current password" autocomplete="new-password" />
+              <label for="eiUrl"><span id="labelEiUrl">Website</span></label>
+              <input id="eiUrl" type="text" autocomplete="off" spellcheck="false" />
+            </div>
+            <div id="eiNoteFields" hidden>
+              <label for="eiNote"><span id="labelEiNote">Note</span></label>
+              <textarea id="eiNote" rows="6" spellcheck="false"></textarea>
+            </div>
             <div class="row" style="margin-top:8px;">
               <button id="eiSubmit" class="action">Save changes</button>
               <button id="eiCancel" class="action secondary">Cancel</button>

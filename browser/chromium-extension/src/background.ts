@@ -10,6 +10,7 @@ import {
     findForSave,
     saveCredential,
     updateItem,
+    createItem,
     generatePassword,
     healthScan,
     checkBreaches,
@@ -34,6 +35,8 @@ import {
     type SaveCredentialResponsePayload,
     type UpdateItemRequest,
     type UpdateItemResponsePayload,
+    type CreateItemRequest,
+    type CreateItemResponsePayload,
     type GeneratePasswordRequest,
     type GeneratePasswordResponsePayload,
     type HealthScanResponsePayload,
@@ -272,6 +275,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // save bar there is no page-origin policy line here.
     if (message?.type === 'persona_update_item') {
         handleUpdateItem(message.request).then(sendResponse);
+        return true;
+    }
+
+    if (message?.type === 'persona_create_item') {
+        handleCreateItem(message.request).then(sendResponse);
         return true;
     }
 
@@ -978,6 +986,23 @@ async function handleUpdateItem(
         const response = await updateItem(request);
         if (!response.ok) {
             return { success: false, error: response.error ?? 'Edit failed' };
+        }
+        return { success: true, data: response.payload };
+    } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    }
+}
+
+// Item create (EXT-1P-052, bridge protocol v10): popup-only surface (the
+// "+" pane sends a form the user just typed), so like the edit relay there
+// is no page-origin policy line — creates never come from page context.
+async function handleCreateItem(
+    request: CreateItemRequest
+): Promise<AutofillResult<CreateItemResponsePayload>> {
+    try {
+        const response = await createItem(request);
+        if (!response.ok) {
+            return { success: false, error: response.error ?? 'Create failed' };
         }
         return { success: true, data: response.payload };
     } catch (error) {
