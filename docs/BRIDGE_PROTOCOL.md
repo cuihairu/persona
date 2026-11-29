@@ -1075,7 +1075,14 @@ first write: a rejected block never leaves an earlier block applied, and the
   "url": "https://github.com/orgs",
   "tags": ["work"],
   "password": "new-pass",
-  "data": { "SshKey": { "key_type": "ed25519", "public_key": "…", "private_key": "…", "passphrase": null } }
+  "data": {
+    "SshKey": {
+      "key_type": "ed25519",
+      "public_key": "…",
+      "private_key": "…",
+      "passphrase": null
+    }
+  }
 }
 ```
 

@@ -128,20 +128,20 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 
 **已修：**
 
-| # | 来源 | 发现 | 处置 | hash |
-|---|------|------|------|------|
-| 1 | B·critical | 编辑窗 url 预填是 origin 截断值 + 恒发三块 → 未触碰的 url 被静默改写、路径永久丢失 | 预填改用原始存储 url；popup 对 prefill 差量发送（未触碰字段不出请求，顺带消灭 no-op history/sync 噪声）；纯助手 editForm.ts + 7 条钉测 | 811ca6d 917792a |
-| 2 | B·major | Save 成功后 detail 重渲染是死代码（editItem 先被清再被读）且渲染旧 meta | 关窗前捕获快照、把已写值应用到本地 meta 后再重渲染 | 917792a |
-| 3 | B·major | showDetail 不关编辑 pane → 行点击可两 pane 同显（编辑目标 A + 详情 B 并列，Save 仍写 A） | showDetail 收编辑 pane；hideEditPane 补全状态清理与 setEditOpen 对称 | 917792a |
-| 4 | B·major | 星标刷新丢 hasAttachments → Documents 计数当场清零 | facts 重建补 hasAttachments（attachedIds 同闭包） | 917792a |
-| 5 | B·major | 列表批次渲染无取消 → 并发两轮批次交错混染（编辑保存/手动 sync 可触发） | activeListRun 追踪，新渲染取消旧批次 | 917792a |
-| 6 | B·major | 附件删除后列表/chip 不刷新（Documents 档残留、计数不减） | 删除成功后随发 initCloudVault | 917792a |
-| 7 | A·major | update_item 先写后验 → 半写 + 半传播（metadata 落库后 data 块才被拒） | 全部校验前置到首次写入之前；no-op 预检提到审批弹窗之前；新增「混合块被拒零历史」钉测 | d65aa88 |
-| 8 | B·major | update_item url 无格式校验（save 路径拒非 http(s)，编辑路径脏进脏出 → "null" origin 错态） | native 侧 http(s) scheme 门 + 钉测 | d65aa88 |
-| 9 | A·minor | list_attachment_items 无 identity 门，跨 identity 条目 ID 全量出桥 | SQL 按 active identity 过滤 + 跨 identity 泄漏钉测 | a401c31 |
-| 10 | A·major | desktop 审批弹窗把 credential_edit/credential_save 渲染成「通行密钥登录请求」且不显示条目 | 弹窗按 op 分流标题/描述（save/edit 专属文案 en+zh-CN），vault op 显示 item_id | fbc179f |
-| 11 | A·minor | BRIDGE_PROTOCOL.md 停在 v7：版本号、capabilities、章节全部漂移，v9 命令零章节 | 版本 7→9、capabilities 补全 33 项、新增 §22-27、gesture 清单补 4 命令 | docs 本次 |
-| 12 | A·nit | password+data 同发时 data 胜出的顺序语义未文档化 | 协议注释 + §24 章写明 | d65aa88 |
+| #   | 来源       | 发现                                                                                       | 处置                                                                                                                                   | hash            |
+| --- | ---------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| 1   | B·critical | 编辑窗 url 预填是 origin 截断值 + 恒发三块 → 未触碰的 url 被静默改写、路径永久丢失         | 预填改用原始存储 url；popup 对 prefill 差量发送（未触碰字段不出请求，顺带消灭 no-op history/sync 噪声）；纯助手 editForm.ts + 7 条钉测 | 811ca6d 917792a |
+| 2   | B·major    | Save 成功后 detail 重渲染是死代码（editItem 先被清再被读）且渲染旧 meta                    | 关窗前捕获快照、把已写值应用到本地 meta 后再重渲染                                                                                     | 917792a         |
+| 3   | B·major    | showDetail 不关编辑 pane → 行点击可两 pane 同显（编辑目标 A + 详情 B 并列，Save 仍写 A）   | showDetail 收编辑 pane；hideEditPane 补全状态清理与 setEditOpen 对称                                                                   | 917792a         |
+| 4   | B·major    | 星标刷新丢 hasAttachments → Documents 计数当场清零                                         | facts 重建补 hasAttachments（attachedIds 同闭包）                                                                                      | 917792a         |
+| 5   | B·major    | 列表批次渲染无取消 → 并发两轮批次交错混染（编辑保存/手动 sync 可触发）                     | activeListRun 追踪，新渲染取消旧批次                                                                                                   | 917792a         |
+| 6   | B·major    | 附件删除后列表/chip 不刷新（Documents 档残留、计数不减）                                   | 删除成功后随发 initCloudVault                                                                                                          | 917792a         |
+| 7   | A·major    | update_item 先写后验 → 半写 + 半传播（metadata 落库后 data 块才被拒）                      | 全部校验前置到首次写入之前；no-op 预检提到审批弹窗之前；新增「混合块被拒零历史」钉测                                                   | d65aa88         |
+| 8   | B·major    | update_item url 无格式校验（save 路径拒非 http(s)，编辑路径脏进脏出 → "null" origin 错态） | native 侧 http(s) scheme 门 + 钉测                                                                                                     | d65aa88         |
+| 9   | A·minor    | list_attachment_items 无 identity 门，跨 identity 条目 ID 全量出桥                         | SQL 按 active identity 过滤 + 跨 identity 泄漏钉测                                                                                     | a401c31         |
+| 10  | A·major    | desktop 审批弹窗把 credential_edit/credential_save 渲染成「通行密钥登录请求」且不显示条目  | 弹窗按 op 分流标题/描述（save/edit 专属文案 en+zh-CN），vault op 显示 item_id                                                          | fbc179f         |
+| 11  | A·minor    | BRIDGE_PROTOCOL.md 停在 v7：版本号、capabilities、章节全部漂移，v9 命令零章节              | 版本 7→9、capabilities 补全 33 项、新增 §22-27、gesture 清单补 4 命令                                                                  | docs 本次       |
+| 12  | A·nit      | password+data 同发时 data 胜出的顺序语义未文档化                                           | 协议注释 + §24 章写明                                                                                                                  | d65aa88         |
 
 **记档缓办（附理由）：**
 
