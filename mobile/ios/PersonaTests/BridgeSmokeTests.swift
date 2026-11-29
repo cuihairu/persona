@@ -26,8 +26,17 @@ final class BridgeSmokeTests: XCTestCase {
         let envelope = PersonaBridge.parseBusiness(#"{"ok":true,"data":{"token":"t1","expires_in_secs":900}}"#)
         XCTAssertTrue(envelope.ok)
         XCTAssertNil(envelope.error)
-        XCTAssertEqual(envelope.data?["token"] as? String, "t1")
-        XCTAssertEqual(envelope.data?["expires_in_secs"] as? Int, 900)
+        XCTAssertEqual(envelope.object?["token"] as? String, "t1")
+        XCTAssertEqual(envelope.object?["expires_in_secs"] as? Int, 900)
+    }
+
+    func testParseBusinessReadsArrayPayload() {
+        let envelope = PersonaBridge.parseBusiness(
+            #"{"ok":true,"data":[{"id":"a","name":"demo"},{"id":"b","name":"demo2"}]}"#)
+        XCTAssertTrue(envelope.ok)
+        XCTAssertEqual(envelope.array?.count, 2)
+        XCTAssertEqual(envelope.array?.first?["id"] as? String, "a")
+        XCTAssertNil(envelope.object)
     }
 
     func testParseBusinessReadsErrorEnvelope() {

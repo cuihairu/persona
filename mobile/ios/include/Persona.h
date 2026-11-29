@@ -62,6 +62,52 @@ const char *persona_remote_login(const char *base_url, const char *device_name,
  * inside data). */
 const char *persona_remote_devices(const char *base_url, const char *token);
 
+/* ---- Business FFI (business.rs): identity/credential operations over the
+ * unlocked vault; same business envelope as the remote layer. These calls run
+ * SQLite + crypto on the native side and block — keep them off the UI thread.
+ * Payloads/ids are null-terminated UTF-8; returned strings are released with
+ * persona_free_string. List/search return data as a JSON array, the rest as
+ * an object. */
+
+/* Configures the sync emitter consumed by the next persona_service_init. */
+PersonaResult persona_configure_sync(const char *server_url, const char *token);
+
+/* payload JSON: {"name","identity_type" (preset enum name or custom),
+ * "description"?,"email"?,"phone"?}. */
+const char *persona_identity_create(const char *payload);
+
+const char *persona_identity_list(void);
+
+/* data is null when the id is absent. */
+const char *persona_identity_get(const char *id);
+
+/* payload is a full Identity JSON (including id; fetch-then-modify). */
+const char *persona_identity_update(const char *payload);
+
+const char *persona_identity_delete(const char *id);
+
+/* payload JSON: {"identity_id","name","credential_type","security_level",
+ * "credential_data":{...}} — credential_data is the externally tagged
+ * CredentialData enum ({"Password":{...}} / {"TwoFactor":{...}} / …). */
+const char *persona_credential_create(const char *payload);
+
+/* Metadata-only list for one identity (no decrypted payload). */
+const char *persona_credential_list(const char *identity_id);
+
+/* Decrypts and returns the credential payload (externally tagged JSON). */
+const char *persona_credential_data(const char *credential_id);
+
+/* data is a boolean indicating whether the row existed. */
+const char *persona_credential_delete(const char *credential_id);
+
+/* Full-text search over metadata; "" returns every credential. */
+const char *persona_credential_search(const char *query);
+
+/* Current TOTP code for a TwoFactor credential: data is
+ * {"code","remaining_seconds","period","digits","algorithm","issuer",
+ * "account_name"} — the secret never leaves the Rust side. */
+const char *persona_totp_code(const char *credential_id);
+
 #ifdef __cplusplus
 }
 #endif

@@ -79,6 +79,28 @@ enum PersonaBridge {
         }
     }
 
+    // ---- Business FFI (identity/credential/TOTP). Like the remote calls
+    // these block on the native runtime (SQLite + crypto): callers must keep
+    // them off the main thread. ----
+
+    /** Full-text credential search; "" returns every credential (metadata
+     * only, no decryption). data is an array payload. */
+    static func credentialSearch(query: String) -> String? {
+        query.withCString { q in ownedString(persona_credential_search(q)) }
+    }
+
+    /** Decrypts and returns the credential payload (externally tagged JSON,
+     * e.g. {"Password": {...}}). */
+    static func credentialData(credentialId: String) -> String? {
+        credentialId.withCString { id in ownedString(persona_credential_data(id)) }
+    }
+
+    /** Current TOTP code for a TwoFactor credential; the secret never
+     * leaves the Rust side. data: {code, remaining_seconds, ...}. */
+    static func totpCode(credentialId: String) -> String? {
+        credentialId.withCString { id in ownedString(persona_totp_code(id)) }
+    }
+
     /// Lightweight unwrap of the business envelope: null / non-JSON always
     /// land in the failure arm, no exception thrown.
     static func parseBusiness(_ json: String?) -> BusinessEnvelope {
@@ -90,7 +112,7 @@ enum PersonaBridge {
         let error = (obj["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return BusinessEnvelope(ok: obj["ok"] as? Bool ?? false,
                                 error: error,
-                                data: obj["data"] as? [String: Any])
+                                data: obj["data"])
     }
 
     /// Take ownership of a heap C string returned by the FFI (may be NULL).
@@ -113,9 +135,16 @@ enum PersonaBridge {
 }
 
 /// Parsed business envelope: ok flag, error message and the data payload.
-/// data is the payload object itself (callers read keys directly from it).
+/// data keeps the raw JSON value because the payload shape varies per call —
+/// objects for register/login/devices/data/totp, arrays for search/list.
 struct BusinessEnvelope {
     let ok: Bool
     let error: String?
-    let data: [String: Any]?
+    let data: Any?
+
+    /// data as an object payload (register/login/devices/totp/credential_data).
+    var object: [String: Any]? { data as? [String: Any] }
+
+    /// data as an array payload (search/list results).
+    var array: [[String: Any]]? { data as? [[String: Any]] }
 }
