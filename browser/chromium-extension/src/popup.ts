@@ -2,6 +2,7 @@ import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
 import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow } from './nativeBridge.js';
 import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
+import { openAndFill, waitForTabComplete, type TabUpdateApi } from './popupOpenFill.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
 import { KIND_FILTERS, countByFacts, normalizeKind, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
@@ -882,6 +883,13 @@ async function loadTotpFor(origin: string | undefined, itemId: string): Promise<
     };
 }
 
+// Open & Fill tab APIs (chrome surface bound once at module scope)
+const TAB_LOAD_TIMEOUT_MS = 15000;
+const tabUpdateApi: TabUpdateApi = {
+    addUpdateListener: (cb) => chrome.tabs.onUpdated.addListener(cb),
+    removeUpdateListener: (cb) => chrome.tabs.onUpdated.removeListener(cb)
+};
+
 function showDetail(target: DetailTarget, opts?: { fill?: () => void; fillLabel?: string }) {
     if (!detailPaneEl) return;
     renderDetail(detailPaneEl, target, {
@@ -889,6 +897,24 @@ function showDetail(target: DetailTarget, opts?: { fill?: () => void; fillLabel?
         loadTotp: () => loadTotpFor(target.url, target.itemId),
         fill: opts?.fill,
         fillLabel: opts?.fillLabel,
+        openAndFill: target.url
+            ? () => {
+                  // Open & Fill rides the context-menu relay: new active
+                  // tab → wait for load → persona_popup_fill_* to that
+                  // tab's content script. The popup usually closes at
+                  // active:true; page-side feedback is the content
+                  // script's own notification.
+                  void openAndFill(
+                      { url: target.url, itemId: target.itemId, credentialType: target.credentialType },
+                      {
+                          createTab: (url) => chrome.tabs.create({ url, active: true }),
+                          waitForTabComplete: (tabId) =>
+                              waitForTabComplete(tabId, TAB_LOAD_TIMEOUT_MS, tabUpdateApi),
+                          sendMessage: (tabId, message) => chrome.tabs.sendMessage(tabId, message)
+                      }
+                  ).catch((e) => console.error('[popup] open & fill failed:', e));
+              }
+            : undefined,
         toggleFavorite:
             target.isFavorite !== undefined
                 ? async () => {

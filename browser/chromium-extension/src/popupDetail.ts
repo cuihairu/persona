@@ -76,6 +76,10 @@ export interface DetailActions {
     /** fill the active page tab; label overrides the default button text */
     fill?: () => void;
     fillLabel?: string;
+    /** Open & Fill (1P website row): open the item's url in a new tab and
+     * relay the fill once it loads. Wired by the popup only when the
+     * target carries a url. */
+    openAndFill?: () => void;
     /** persist the favorite flip (set_favorite); resolves to the new
      * state, or null when the native write failed (star stays put) */
     toggleFavorite?: () => Promise<boolean | null>;
@@ -196,6 +200,9 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
         appendFieldRow(rows, 'Password', '••••••••', 'password', actions, body);
         appendTotpRow(rows, target, actions);
     }
+    if (target.url && actions.openAndFill) {
+        appendWebsiteRow(rows, target, actions);
+    }
 
     appendCustomFields(rows, target, actions, body);
 
@@ -273,6 +280,40 @@ function appendFieldRow(
         });
         row.appendChild(btn);
     }
+    rows.appendChild(row);
+}
+
+/** 1P website row: the item's url with an Open & Fill action — opens a
+ * new tab and relays the fill once it loads (popupOpenFill). The button
+ * carries data-role so the demo driver can click the real path. */
+function appendWebsiteRow(rows: HTMLElement, target: DetailTarget, actions: DetailActions): void {
+    const row = document.createElement('div');
+    row.className = 'drow';
+
+    const lab = document.createElement('div');
+    lab.className = 'dlabel';
+    lab.textContent = 'Website';
+    row.appendChild(lab);
+
+    const val = document.createElement('div');
+    val.className = 'dvalue';
+    let display = target.url ?? '';
+    try {
+        display = new URL(target.url ?? '').host || display;
+    } catch {
+        // keep the raw string — demo/shim urls may not parse
+    }
+    val.textContent = display;
+    val.title = target.url ?? display;
+    row.appendChild(val);
+
+    const btn = document.createElement('button');
+    btn.className = 'action secondary';
+    btn.textContent = 'Open & fill';
+    btn.dataset.role = 'open-and-fill';
+    btn.addEventListener('click', () => actions.openAndFill?.());
+    row.appendChild(btn);
+
     rows.appendChild(row);
 }
 
