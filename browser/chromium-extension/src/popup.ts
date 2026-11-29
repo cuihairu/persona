@@ -1,6 +1,6 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
-import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow } from './nativeBridge.js';
+import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, updateItem, type UpdateItemRequest, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow } from './nativeBridge.js';
 import { renderDetail, type DetailTarget, type DetailAttachment, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { openAndFill, waitForTabComplete, type TabUpdateApi } from './popupOpenFill.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
@@ -939,7 +939,16 @@ async function openVaultDetail(item: CloudListItem) {
     const fill = active
         ? () => void fillFromDetail(item.item_id, bucket === 'totp' ? 'totp' : 'password')
         : undefined;
-    showDetail(target, { fill, fillLabel: fill ? 'Fill on page' : undefined, ...attachmentActions });
+    // Edit (EXT-1P-051): wired for the login-ish kinds the edit pane
+    // covers; other kinds show no Edit button until their forms land.
+    const edit =
+        bucket === 'password' || bucket === 'totp' ? () => openEditPane(item, target) : undefined;
+    showDetail(target, {
+        fill,
+        fillLabel: fill ? 'Fill on page' : undefined,
+        edit,
+        ...attachmentActions
+    });
 }
 
 /** Download one attachment: relay to the native bridge (gesture-gated,
@@ -1044,6 +1053,7 @@ function showDetail(
     opts?: {
         fill?: () => void;
         fillLabel?: string;
+        edit?: () => void;
         downloadAttachment?: (attachment: DetailAttachment) => void;
         removeAttachment?: (attachment: DetailAttachment) => void;
     }
@@ -1054,6 +1064,7 @@ function showDetail(
         loadTotp: () => loadTotpFor(target.url, target.itemId),
         fill: opts?.fill,
         fillLabel: opts?.fillLabel,
+        edit: opts?.edit,
         downloadAttachment: opts?.downloadAttachment,
         removeAttachment: opts?.removeAttachment,
         openAndFill: target.url
@@ -1232,9 +1243,16 @@ function setNewItemOpen(open: boolean) {
     }
 }
 
+/** Close the edit pane when the new-item pane takes over pane-right. */
+function hideEditPane() {
+    const pane = document.getElementById('editItemPane');
+    if (pane) pane.hidden = true;
+}
+
 /** Open the form and resolve the save target from the active tab. */
 async function openNewItemPane() {
     setNewItemOpen(true);
+    hideEditPane();
     if (niOriginInput) niOriginInput.value = '…';
     niSubmitButton?.toggleAttribute('disabled', true);
     const active = await getActiveTabOrigin().catch(() => null);
@@ -1288,6 +1306,97 @@ niSubmitButton?.addEventListener('click', async () => {
         void refreshAutofill();
     } else {
         setNewItemStatus(`Error: ${resp?.error ?? 'save failed'}`);
+    }
+});
+
+// ============ Edit item (EXT-1P-051, bridge protocol v9) ============
+// Full-field edit of one existing item through update_item. This pane is
+// the login-kind face (name/username/url + password rotation); the native
+// command is kind-agnostic. The password field starts empty and the popup
+// never holds the current password, so "leave blank to keep" is the only
+// mode — stricter than 1Password's in-place reveal-edit.
+
+const editPaneEl = document.getElementById('editItemPane');
+const eiNameInput = document.getElementById('eiName') as HTMLInputElement | null;
+const eiUsernameInput = document.getElementById('eiUsername') as HTMLInputElement | null;
+const eiPasswordInput = document.getElementById('eiPassword') as HTMLInputElement | null;
+const eiUrlInput = document.getElementById('eiUrl') as HTMLInputElement | null;
+const eiSubmitButton = document.getElementById('eiSubmit') as HTMLButtonElement | null;
+const eiCancelButton = document.getElementById('eiCancel') as HTMLButtonElement | null;
+const eiStatusEl = document.getElementById('eiStatus');
+
+let editTargetId: string | null = null;
+/** Kept so a successful save can re-render the detail face from fresh
+ * native data (the list itself refreshes via initCloudVault). */
+let editItem: CloudListItem | null = null;
+
+function setEditStatus(text: string) {
+    if (eiStatusEl) eiStatusEl.textContent = text;
+}
+
+/** The edit pane, the new-item pane and the detail pane are mutually
+ * exclusive views of pane-right. */
+function setEditOpen(open: boolean) {
+    if (!editPaneEl) return;
+    editPaneEl.hidden = !open;
+    if (detailPaneEl) detailPaneEl.hidden = open;
+    if (!open) {
+        editTargetId = null;
+        editItem = null;
+        if (eiNameInput) eiNameInput.value = '';
+        if (eiUsernameInput) eiUsernameInput.value = '';
+        if (eiPasswordInput) eiPasswordInput.value = '';
+        if (eiUrlInput) eiUrlInput.value = '';
+        setEditStatus('');
+    }
+}
+
+/** Open the edit pane prefilled from the detail face (login fields). */
+function openEditPane(item: CloudListItem, target: DetailTarget) {
+    if (!editPaneEl) return;
+    editTargetId = item.item_id;
+    editItem = item;
+    if (eiNameInput) eiNameInput.value = target.title ?? '';
+    if (eiUsernameInput) eiUsernameInput.value = target.subtitle ?? '';
+    if (eiUrlInput) eiUrlInput.value = target.url ?? '';
+    if (eiPasswordInput) eiPasswordInput.value = '';
+    setEditStatus('');
+    if (newItemPaneEl) newItemPaneEl.hidden = true;
+    editPaneEl.hidden = false;
+    if (detailPaneEl) detailPaneEl.hidden = true;
+}
+
+eiCancelButton?.addEventListener('click', () => setEditOpen(false));
+
+eiSubmitButton?.addEventListener('click', async () => {
+    if (!editTargetId) return;
+    const title = eiNameInput?.value ?? '';
+    if (!title.trim()) {
+        setEditStatus('Error: name must not be empty');
+        return;
+    }
+    const extras: UpdateItemRequest = {
+        item_id: editTargetId,
+        user_gesture: true,
+        title,
+        username: eiUsernameInput?.value ?? '',
+        url: eiUrlInput?.value ?? ''
+    };
+    const rotated = eiPasswordInput?.value ?? '';
+    if (rotated) extras.password = rotated;
+    eiSubmitButton?.toggleAttribute('disabled', true);
+    setEditStatus('Saving…');
+    const resp = await updateItem(extras)
+        .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+    eiSubmitButton?.toggleAttribute('disabled', false);
+    if (resp?.ok && resp.payload?.item_id) {
+        setEditOpen(false);
+        setCloudStatus('Saved — pull to refresh');
+        void initCloudVault();
+        void refreshAutofill();
+        if (editItem) void openVaultDetail(editItem);
+    } else {
+        setEditStatus(`Error: ${resp?.error ?? 'edit failed'}`);
     }
 });
 

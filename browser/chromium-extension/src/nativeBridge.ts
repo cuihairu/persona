@@ -145,6 +145,34 @@ export interface SaveCredentialResponsePayload {
     name: string;
 }
 
+// ============ Item edit (EXT-1P-051, bridge protocol v9) ============
+
+export interface UpdateItemRequest {
+    item_id: string;
+    /** Must ride an explicit Save click — the host refuses silent writes. */
+    user_gesture: boolean;
+    /** Present ⇒ replace; blank ⇒ clear the field. */
+    title?: string;
+    username?: string;
+    url?: string;
+    /** Present ⇒ replace the whole tag list (empty clears). */
+    tags?: string[];
+    /** New password for a Password item — merged, siblings survive. */
+    password?: string;
+    /**
+     * Full payload replace as an externally-tagged CredentialData
+     * (`{"SshKey": {...}}`); the variant must match the item's kind.
+     * Only send this when the face edits every payload field.
+     */
+    data?: Record<string, unknown>;
+}
+
+export interface UpdateItemResponsePayload {
+    item_id: string;
+    /** Blocks the host applied, in order. */
+    updated: string[];
+}
+
 // ============ Password generator (bridge protocol v5) ============
 
 export interface GeneratePasswordRequest {
@@ -1088,6 +1116,17 @@ export async function saveCredential(
     host = defaultNativeHost()
 ): Promise<NativeBridgeResponse<SaveCredentialResponsePayload>> {
     return sendAuthedNativeMessage<SaveCredentialResponsePayload>('save_credential', request, host);
+}
+
+/**
+ * Edit one existing item (EXT-1P-051). Every block is optional — absent
+ * means untouched. Must ride an explicit Save click (`user_gesture`).
+ */
+export async function updateItem(
+    request: UpdateItemRequest,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<UpdateItemResponsePayload>> {
+    return sendAuthedNativeMessage<UpdateItemResponsePayload>('update_item', request, host);
 }
 
 // ============ Password generator (bridge protocol v5) ============

@@ -61,6 +61,14 @@ export const POPUP_I18N: PopupI18nEntry[] = [
     { id: 'niGenerate', key: 'popupGenerate' },
     { id: 'niSubmit', key: 'popupNewItemSave' },
     { id: 'niCancel', key: 'popupNewItemCancel' },
+    { id: 'titleEditItem', key: 'popupEditTitle' },
+    { id: 'labelEiName', key: 'popupEditName' },
+    { id: 'labelEiUsername', key: 'popupEditUsername' },
+    { id: 'labelEiPassword', key: 'popupEditNewPassword' },
+    { id: 'eiPassword', key: 'popupEditNewPasswordHint', attr: 'placeholder' },
+    { id: 'labelEiUrl', key: 'popupEditUrl' },
+    { id: 'eiSubmit', key: 'popupEditSave' },
+    { id: 'eiCancel', key: 'popupEditCancel' },
 ];
 
 /**

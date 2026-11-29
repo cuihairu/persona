@@ -118,6 +118,25 @@
           </div>
         </section>
 
+        <section class="card" id="editItemPane" hidden>
+          <h2><span id="titleEditItem">Edit item</span></h2>
+          <div class="sec">
+            <label for="eiName"><span id="labelEiName">Name</span></label>
+            <input id="eiName" type="text" autocomplete="off" spellcheck="false" />
+            <label for="eiUsername"><span id="labelEiUsername">Username</span></label>
+            <input id="eiUsername" type="text" autocomplete="off" spellcheck="false" />
+            <label for="eiPassword"><span id="labelEiPassword">New password</span></label>
+            <input id="eiPassword" type="password" placeholder="Leave blank to keep the current password" autocomplete="new-password" />
+            <label for="eiUrl"><span id="labelEiUrl">Website</span></label>
+            <input id="eiUrl" type="text" autocomplete="off" spellcheck="false" />
+            <div class="row" style="margin-top:8px;">
+              <button id="eiSubmit" class="action">Save changes</button>
+              <button id="eiCancel" class="action secondary">Cancel</button>
+            </div>
+            <span class="tiny" id="eiStatus"></span>
+          </div>
+        </section>
+
         <div class="detail" id="detailPane">
           <div class="detail-empty" id="detailEmpty">Select a credential to see its details.</div>
         </div>

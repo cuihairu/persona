@@ -83,6 +83,23 @@ describe('renderDetail', () => {
         expect(withoutFill.querySelector('button.action:not(.secondary)')).toBeNull();
     });
 
+    it('shows the edit button only when an edit action is provided and wires its click', () => {
+        const withEdit = document.createElement('div');
+        document.body.appendChild(withEdit);
+        const edit = jest.fn();
+        renderDetail(withEdit, makeTarget(), makeActions({ edit }));
+        const btn = withEdit.querySelector('[data-role="edit-item"]') as HTMLButtonElement;
+        expect(btn).not.toBeNull();
+        expect(btn.textContent).toBe('Edit');
+        btn.click();
+        expect(edit).toHaveBeenCalledTimes(1);
+
+        const withoutEdit = document.createElement('div');
+        document.body.appendChild(withoutEdit);
+        renderDetail(withoutEdit, makeTarget(), makeActions());
+        expect(withoutEdit.querySelector('[data-role="edit-item"]')).toBeNull();
+    });
+
     it('wires the copy button to copyField and announces success', async () => {
         const root = document.createElement('div');
         document.body.appendChild(root);

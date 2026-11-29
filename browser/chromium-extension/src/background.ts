@@ -9,6 +9,7 @@ import {
     passkeyAssert,
     findForSave,
     saveCredential,
+    updateItem,
     generatePassword,
     healthScan,
     checkBreaches,
@@ -31,6 +32,8 @@ import {
     type FindForSaveResponsePayload,
     type SaveCredentialRequest,
     type SaveCredentialResponsePayload,
+    type UpdateItemRequest,
+    type UpdateItemResponsePayload,
     type GeneratePasswordRequest,
     type GeneratePasswordResponsePayload,
     type HealthScanResponsePayload,
@@ -261,6 +264,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message?.type === 'persona_save_credential') {
         handleSaveCredential(message.request).then(sendResponse);
+        return true;
+    }
+
+    // Item edit (EXT-1P-051, bridge protocol v9): popup-only surface (the
+    // edit pane sends an explicit item_id it already shows), so unlike the
+    // save bar there is no page-origin policy line here.
+    if (message?.type === 'persona_update_item') {
+        handleUpdateItem(message.request).then(sendResponse);
         return true;
     }
 
@@ -951,6 +962,22 @@ async function handleSaveCredential(
         const response = await saveCredential(request);
         if (!response.ok) {
             return { success: false, error: response.error ?? 'Save failed' };
+        }
+        return { success: true, data: response.payload };
+    } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    }
+}
+
+// ============ Item edit (EXT-1P-051, bridge protocol v9) ============
+
+async function handleUpdateItem(
+    request: UpdateItemRequest
+): Promise<AutofillResult<UpdateItemResponsePayload>> {
+    try {
+        const response = await updateItem(request);
+        if (!response.ok) {
+            return { success: false, error: response.error ?? 'Edit failed' };
         }
         return { success: true, data: response.payload };
     } catch (error) {

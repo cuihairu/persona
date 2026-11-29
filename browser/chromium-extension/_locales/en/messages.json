@@ -262,5 +262,29 @@
   },
   "popupShortcutNotSet": {
     "message": "not set"
+  },
+  "popupEditTitle": {
+    "message": "Edit item"
+  },
+  "popupEditName": {
+    "message": "Name"
+  },
+  "popupEditUsername": {
+    "message": "Username"
+  },
+  "popupEditNewPassword": {
+    "message": "New password"
+  },
+  "popupEditNewPasswordHint": {
+    "message": "Leave blank to keep the current password"
+  },
+  "popupEditUrl": {
+    "message": "Website"
+  },
+  "popupEditSave": {
+    "message": "Save changes"
+  },
+  "popupEditCancel": {
+    "message": "Cancel"
   }
 }

@@ -138,6 +138,9 @@ export interface DetailActions {
     /** fill the active page tab; label overrides the default button text */
     fill?: () => void;
     fillLabel?: string;
+    /** open the edit pane for this item (EXT-1P-051); wired by the popup
+     * only for kinds with an edit form — unwired kinds show no button */
+    edit?: () => void;
     /** Open & Fill (1P website row): open the item's url in a new tab and
      * relay the fill once it loads. Wired by the popup only when the
      * target carries a url. */
@@ -302,6 +305,17 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
         fillBtn.textContent = actions.fillLabel ?? 'Fill on page';
         fillBtn.addEventListener('click', () => actions.fill?.());
         body.appendChild(fillBtn);
+    }
+
+    // Edit (EXT-1P-051): secondary action next to fill; the popup wires
+    // it only where an edit form exists.
+    if (actions.edit) {
+        const editBtn = document.createElement('button');
+        editBtn.className = 'action secondary';
+        editBtn.dataset.role = 'edit-item';
+        editBtn.textContent = 'Edit';
+        editBtn.addEventListener('click', () => actions.edit?.());
+        body.appendChild(editBtn);
     }
 
     const status = document.createElement('div');
