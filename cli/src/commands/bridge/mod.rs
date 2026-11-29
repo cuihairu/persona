@@ -664,6 +664,29 @@ async fn handle_request(
                 None
             };
 
+            // Secure-note body (EXT-1P-028): the per-item-key encrypted
+            // payload renders read-only; blank bodies omit the whole block.
+            // No copy role rides it (copy whitelist has no note arm).
+            let secure_note = if cred.credential_type == CredentialType::SecureNote {
+                let data = service
+                    .get_credential_data(&item_id)
+                    .await?
+                    .ok_or_else(|| anyhow!("not_found"))?;
+                match data {
+                    CredentialData::SecureNote(p) => {
+                        let body = p.note.trim().to_string();
+                        if body.is_empty() {
+                            None
+                        } else {
+                            Some(GetItemDetailSecureNote { note: body })
+                        }
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+
             // Structured custom fields: concealed values stay copy-only —
             // the payload carries no value for them (same philosophy as
             // the CVV); copies go through the `custom:<id>` field below.
@@ -716,6 +739,7 @@ async fn handle_request(
                     fields,
                     card,
                     identity,
+                    secure_note,
                 })?,
             ))
         }

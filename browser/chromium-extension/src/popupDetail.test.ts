@@ -248,6 +248,46 @@ describe('renderDetail', () => {
         const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
         expect(values).toEqual(['—']);
     });
+
+    it('renders the secure-note face with the body read-only and no copy buttons', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({
+                title: 'Recovery codes',
+                subtitle: undefined,
+                credentialType: 'secure_note',
+                url: undefined,
+                secureNote: { note: 'Bank: 4321\nSafe: Xy-99\nKeep offline' }
+            }),
+            makeActions()
+        );
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Note']);
+        const value = root.querySelector('.drow .dvalue') as HTMLElement;
+        expect(value.textContent).toBe('Bank: 4321\nSafe: Xy-99\nKeep offline');
+        // line breaks survive: pre-wrap on the body
+        expect(value.style.whiteSpace).toBe('pre-wrap');
+        // display-only: no copy actions anywhere
+        expect(Array.from(root.querySelectorAll('.drow button'))).toEqual([]);
+    });
+
+    it('note kind alone flips the face and degrades to a placeholder without payload', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({ credentialType: 'secure_note', subtitle: undefined, url: undefined }),
+            makeActions()
+        );
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Note']);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values).toEqual(['—']);
+    });
 });
 
 describe('renderDetail metadata footer', () => {

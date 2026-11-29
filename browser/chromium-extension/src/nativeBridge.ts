@@ -855,6 +855,11 @@ export interface GetItemDetailResponsePayload {
         organization?: string;
         job_title?: string;
     };
+    /** Secure-note body (EXT-1P-028): the per-item-key encrypted payload,
+     * read-only in the pane. Absent for non-note items and blank bodies. */
+    secure_note?: {
+        note: string;
+    };
 }
 
 /**

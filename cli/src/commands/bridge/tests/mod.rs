@@ -460,6 +460,37 @@ async fn seed_identity_credential(
     cred.id
 }
 
+/// Seed a SecureNote item (EXT-1P-028): the body lives in the
+/// per-item-key encrypted payload, not the plaintext notes column.
+async fn seed_secure_note_credential(
+    db_path: &Path,
+    identity_id: uuid::Uuid,
+    name: &str,
+    note: &str,
+) -> uuid::Uuid {
+    use persona_core::models::credential::{SecureNoteData, SecurityLevel};
+
+    let db = open_db(db_path).await.unwrap();
+    let mut service = crate::commands::service::new_service(db).await.unwrap();
+    assert_eq!(
+        service.authenticate_user(PASSWORD).await.unwrap(),
+        persona_core::auth::authentication::AuthResult::Success
+    );
+    let cred = service
+        .create_credential(
+            identity_id,
+            name.to_string(),
+            CredentialType::SecureNote,
+            SecurityLevel::High,
+            &CredentialData::SecureNote(SecureNoteData {
+                note: note.to_string(),
+            }),
+        )
+        .await
+        .unwrap();
+    cred.id
+}
+
 #[cfg(target_os = "macos")]
 fn clipboard_available() -> bool {
     Command::new("which")
@@ -788,6 +819,7 @@ mod item_detail;
 mod lock;
 mod pairing;
 mod passkey;
+mod secure_note_detail;
 mod state;
 mod suggestions;
 mod sync;

@@ -298,6 +298,18 @@ pub(super) struct GetItemDetailResponse {
     /// to the detail pane the user opened deliberately.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) identity: Option<GetItemDetailIdentity>,
+    /// Secure-note body (EXT-1P-028). `None` for non-note items and for
+    /// blank bodies. This is the per-item-key encrypted payload
+    /// (`CredentialData::SecureNote`), not the plaintext notes column.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) secure_note: Option<GetItemDetailSecureNote>,
+}
+
+/// Secure-note display block: the body renders read-only in the pane and
+/// carries no copy role (the native copy whitelist has no note arm).
+#[derive(Debug, Serialize)]
+pub(super) struct GetItemDetailSecureNote {
+    pub(super) note: String,
 }
 
 /// Identity display block. Mirrors core `IdentityData`; every field is a

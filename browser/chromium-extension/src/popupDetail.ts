@@ -26,6 +26,9 @@ export interface DetailTarget {
      * Documents render (the pane is a deliberate, session-gated read)
      * but every row is display-only — no copy roles. */
     identity?: IdentityDetailFields;
+    /** Secure-note body (get_item_detail): read-only text, pre-wrap.
+     * No copy role — the native copy whitelist has no note arm. */
+    secureNote?: { note: string };
     /** Added/Updated/Last used metadata footer (get_item_detail). */
     timestamps?: DetailTimestamps;
     /** Structured custom fields (get_item_detail fields[]). Concealed
@@ -219,6 +222,8 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
         appendCardRows(rows, target, actions, body);
     } else if (isIdentityTarget(target)) {
         appendIdentityRows(rows, target, actions, body);
+    } else if (isSecureNoteTarget(target)) {
+        appendSecureNoteRows(rows, target, actions, body);
     } else {
         appendFieldRow(rows, 'Username', target.subtitle ?? '—', target.subtitle ? 'username' : null, actions, body);
         appendFieldRow(rows, 'Password', '••••••••', 'password', actions, body);
@@ -413,6 +418,43 @@ function appendIdentityRows(
     if (id.tax_id) appendFieldRow(rows, 'Tax ID', id.tax_id, null, actions, body);
     if (id.organization) appendFieldRow(rows, 'Organization', id.organization, null, actions, body);
     if (id.job_title) appendFieldRow(rows, 'Job title', id.job_title, null, actions, body);
+}
+
+function isSecureNoteTarget(target: DetailTarget): boolean {
+    if (target.secureNote) return true;
+    const kind = (target.credentialType ?? '').toLowerCase();
+    return kind === 'secure_note' || kind === 'securenote' || kind.includes('note');
+}
+
+/** Secure-note face: the encrypted body read-only, line breaks kept
+ * (pre-wrap). No copy button — the native copy whitelist has no note
+ * arm; a missing payload degrades to the placeholder row. */
+function appendSecureNoteRows(
+    rows: HTMLElement,
+    target: DetailTarget,
+    actions: DetailActions,
+    body: HTMLElement
+): void {
+    const note = target.secureNote?.note;
+    const row = document.createElement('div');
+    row.className = 'drow';
+
+    const lab = document.createElement('div');
+    lab.className = 'dlabel';
+    lab.textContent = 'Note';
+    row.appendChild(lab);
+
+    const val = document.createElement('div');
+    val.className = 'dvalue note-text';
+    val.textContent = note ?? '—';
+    if (note) {
+        val.title = note;
+        // replace <br> churn: pre-wrap keeps the author's line breaks
+        val.style.whiteSpace = 'pre-wrap';
+        val.style.wordBreak = 'break-word';
+    }
+    row.appendChild(val);
+    rows.appendChild(row);
 }
 
 /** Metadata footer (1P-style Added/Updated/Last used) at the bottom of the

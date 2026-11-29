@@ -878,6 +878,9 @@ async function openVaultDetail(item: CloudListItem) {
         if (p.identity) {
             target.identity = p.identity;
         }
+        if (p.secure_note) {
+            target.secureNote = p.secure_note;
+        }
     }
 
     const bucket = normalizeKind(kind);
@@ -888,6 +891,11 @@ async function openVaultDetail(item: CloudListItem) {
     }
     // identity: display face only — form filling stays out (EXT-1P-047)
     if (bucket === 'identity') {
+        showDetail(target, {});
+        return;
+    }
+    // secure note: nothing to fill on a page
+    if (bucket === 'secure_note') {
         showDetail(target, {});
         return;
     }
