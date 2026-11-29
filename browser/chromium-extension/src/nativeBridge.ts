@@ -779,6 +779,10 @@ export type CopyField =
     | 'cardholder_name'
     | 'expiry_date'
     | 'cvv'
+    /** API credential machine secrets (EXT-1P-028) — copy is their use */
+    | 'api_key'
+    | 'api_secret'
+    | 'token'
     /** structured custom fields — `custom:<field-id>` from fields[] */
     | `custom:${string}`;
 
@@ -859,6 +863,16 @@ export interface GetItemDetailResponsePayload {
      * read-only in the pane. Absent for non-note items and blank bodies. */
     secure_note?: {
         note: string;
+    };
+    /** API credential fields (EXT-1P-028). Key/secret/token are copy-only
+     * machine secrets (masked display); permissions/expiry display-only.
+     * Absent for non-key items; blank optionals are omitted. */
+    api_key?: {
+        api_key: string;
+        api_secret?: string;
+        token?: string;
+        permissions?: string[];
+        expires_at?: string;
     };
 }
 

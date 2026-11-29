@@ -881,6 +881,9 @@ async function openVaultDetail(item: CloudListItem) {
         if (p.secure_note) {
             target.secureNote = p.secure_note;
         }
+        if (p.api_key) {
+            target.apiKey = p.api_key;
+        }
     }
 
     const bucket = normalizeKind(kind);
@@ -896,6 +899,11 @@ async function openVaultDetail(item: CloudListItem) {
     }
     // secure note: nothing to fill on a page
     if (bucket === 'secure_note') {
+        showDetail(target, {});
+        return;
+    }
+    // api key: secrets are copy-only — there is no page shape to fill
+    if (bucket === 'api_key') {
         showDetail(target, {});
         return;
     }

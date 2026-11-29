@@ -303,6 +303,11 @@ pub(super) struct GetItemDetailResponse {
     /// (`CredentialData::SecureNote`), not the plaintext notes column.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) secure_note: Option<GetItemDetailSecureNote>,
+    /// API credential display fields (EXT-1P-028). `None` for non-key
+    /// items. Key/secret/token ride the copy whitelist (machine secrets —
+    /// copy is their use); permissions and expiry are display-only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) api_key: Option<GetItemDetailApiKey>,
 }
 
 /// Secure-note display block: the body renders read-only in the pane and
@@ -310,6 +315,21 @@ pub(super) struct GetItemDetailResponse {
 #[derive(Debug, Serialize)]
 pub(super) struct GetItemDetailSecureNote {
     pub(super) note: String,
+}
+
+/// API credential display block. Mirrors core `ApiKeyData` (expiry
+/// flattened to an RFC3339 string); blank optionals are omitted.
+#[derive(Debug, Serialize)]
+pub(super) struct GetItemDetailApiKey {
+    pub(super) api_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) api_secret: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) token: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) permissions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) expires_at: Option<String>,
 }
 
 /// Identity display block. Mirrors core `IdentityData`; every field is a

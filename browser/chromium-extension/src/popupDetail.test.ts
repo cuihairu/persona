@@ -288,6 +288,65 @@ describe('renderDetail', () => {
         const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
         expect(values).toEqual(['—']);
     });
+
+    it('renders the api-key face: key visible, secret/token masked copy-only, meta display-only', async () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        const copyField = jest.fn().mockResolvedValue({ ok: true, clearAfterSeconds: 12 });
+        renderDetail(
+            root,
+            makeTarget({
+                title: 'CI deploy key',
+                subtitle: undefined,
+                credentialType: 'api_key',
+                url: undefined,
+                apiKey: {
+                    api_key: 'ak_live_9f8e7d6c',
+                    api_secret: 'sk_shadow_42',
+                    token: 'tok_cli_7',
+                    permissions: ['read:vault', 'write:items'],
+                    expires_at: '2027-01-15T08:00:00+00:00'
+                }
+            }),
+            makeActions({ copyField })
+        );
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['API key', 'Secret', 'Token', 'Permissions', 'Expires']);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values[0]).toBe('ak_live_9f8e7d6c');
+        expect(values[1]).toBe('••••••••');
+        expect(values[3]).toBe('read:vault, write:items');
+        expect(values[4]).toBe('2027-01-15');
+        // secret/token mask to dots (same zero-knowledge treatment as passwords)
+        const secret = root.querySelectorAll('.drow .dvalue')[1] as HTMLElement;
+        const token = root.querySelectorAll('.drow .dvalue')[2] as HTMLElement;
+        expect(secret.classList.contains('dots')).toBe(true);
+        expect(token.classList.contains('dots')).toBe(true);
+        // copy buttons ride key/secret/token only; secret copies via its role
+        const copyButtons = Array.from(root.querySelectorAll('.drow button'));
+        expect(copyButtons.map((b) => b.closest('.drow')?.querySelector('.dlabel')?.textContent)).toEqual([
+            'API key', 'Secret', 'Token'
+        ]);
+        (copyButtons[1] as HTMLButtonElement).click();
+        await flush();
+        expect(copyField).toHaveBeenCalledWith('api_secret');
+    });
+
+    it('api-key kind alone flips the face and degrades to a placeholder', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({ credentialType: 'api_key', subtitle: undefined, url: undefined }),
+            makeActions()
+        );
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['API key']);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values).toEqual(['—']);
+    });
 });
 
 describe('renderDetail metadata footer', () => {

@@ -571,6 +571,30 @@ async fn handle_request(
                     }
                     text
                 }
+                // API credential secrets are copy-only: machine secrets —
+                // copy is their use, and there is no page shape to fill.
+                "api_key" | "api_secret" | "token" => {
+                    if cred.credential_type != CredentialType::ApiKey {
+                        return Err(anyhow!("unsupported_credential_type"));
+                    }
+                    let data = service
+                        .get_credential_data(&item_id)
+                        .await?
+                        .ok_or_else(|| anyhow!("not_found"))?;
+                    let key = match data {
+                        CredentialData::ApiKey(k) => k,
+                        _ => return Err(anyhow!("unsupported_credential_type")),
+                    };
+                    let text = match field.as_str() {
+                        "api_key" => key.api_key,
+                        "api_secret" => key.api_secret.unwrap_or_default(),
+                        _ => key.token.unwrap_or_default(),
+                    };
+                    if text.trim().is_empty() {
+                        return Err(anyhow!("not_found: field '{field}' is empty"));
+                    }
+                    text
+                }
                 other => return Err(anyhow!("invalid_payload: unknown field '{other}'")),
             };
 
@@ -687,6 +711,31 @@ async fn handle_request(
                 None
             };
 
+            // API credential face (EXT-1P-028): key/secret/token ride the
+            // copy path (see the copy arm); permissions/expiry are
+            // display-only. Blank optionals are omitted.
+            let api_key = if cred.credential_type == CredentialType::ApiKey {
+                let data = service
+                    .get_credential_data(&item_id)
+                    .await?
+                    .ok_or_else(|| anyhow!("not_found"))?;
+                match data {
+                    CredentialData::ApiKey(p) => {
+                        let non_empty = |s: String| Some(s).filter(|v| !v.trim().is_empty());
+                        Some(GetItemDetailApiKey {
+                            api_key: p.api_key,
+                            api_secret: p.api_secret.and_then(non_empty),
+                            token: p.token.and_then(non_empty),
+                            permissions: p.permissions,
+                            expires_at: p.expires_at.map(|t| t.to_rfc3339()),
+                        })
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+
             // Structured custom fields: concealed values stay copy-only —
             // the payload carries no value for them (same philosophy as
             // the CVV); copies go through the `custom:<id>` field below.
@@ -740,6 +789,7 @@ async fn handle_request(
                     card,
                     identity,
                     secure_note,
+                    api_key,
                 })?,
             ))
         }

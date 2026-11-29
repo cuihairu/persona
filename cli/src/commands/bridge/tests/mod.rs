@@ -491,6 +491,56 @@ async fn seed_secure_note_credential(
     cred.id
 }
 
+/// Seed an ApiKey item with rich payload (EXT-1P-028). `blank` drops the
+/// optional secret/token/permissions/expiry so the omission contract is
+/// testable. (The minimal variant used by fill/suggestion rejections is
+/// `seed_api_key_credential` above.)
+async fn seed_rich_api_key_credential(
+    db_path: &Path,
+    identity_id: uuid::Uuid,
+    name: &str,
+    blank: bool,
+) -> uuid::Uuid {
+    use chrono::TimeZone;
+    use persona_core::models::credential::{ApiKeyData, SecurityLevel};
+
+    let data = if blank {
+        ApiKeyData {
+            api_key: "ak_bare".to_string(),
+            api_secret: None,
+            token: None,
+            permissions: Vec::new(),
+            expires_at: None,
+        }
+    } else {
+        ApiKeyData {
+            api_key: "ak_live_9f8e7d6c".to_string(),
+            api_secret: Some("sk_shadow_42".to_string()),
+            token: Some("tok_cli_7".to_string()),
+            permissions: vec!["read:vault".to_string(), "write:items".to_string()],
+            expires_at: Some(chrono::Utc.with_ymd_and_hms(2027, 1, 15, 8, 0, 0).unwrap()),
+        }
+    };
+
+    let db = open_db(db_path).await.unwrap();
+    let mut service = crate::commands::service::new_service(db).await.unwrap();
+    assert_eq!(
+        service.authenticate_user(PASSWORD).await.unwrap(),
+        persona_core::auth::authentication::AuthResult::Success
+    );
+    let cred = service
+        .create_credential(
+            identity_id,
+            name.to_string(),
+            CredentialType::ApiKey,
+            SecurityLevel::High,
+            &CredentialData::ApiKey(data),
+        )
+        .await
+        .unwrap();
+    cred.id
+}
+
 #[cfg(target_os = "macos")]
 fn clipboard_available() -> bool {
     Command::new("which")
@@ -804,6 +854,7 @@ async fn insert_workspace_row(db: &Database, path: &str, settings_json: &str) {
 }
 
 mod account;
+mod api_key_detail;
 mod approval;
 mod autolock;
 mod breach;

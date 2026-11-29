@@ -29,6 +29,10 @@ export interface DetailTarget {
     /** Secure-note body (get_item_detail): read-only text, pre-wrap.
      * No copy role — the native copy whitelist has no note arm. */
     secureNote?: { note: string };
+    /** API credential fields (get_item_detail). Secret/token mask to
+     * dots and are copy-only (same zero-knowledge treatment as the
+     * password row); key/permissions/expiry render. */
+    apiKey?: ApiKeyDetailFields;
     /** Added/Updated/Last used metadata footer (get_item_detail). */
     timestamps?: DetailTimestamps;
     /** Structured custom fields (get_item_detail fields[]). Concealed
@@ -81,6 +85,16 @@ export interface IdentityDetailFields {
     tax_id?: string;
     organization?: string;
     job_title?: string;
+}
+
+/** Mirrors the native GetItemDetailApiKey payload (protocol v9):
+ * key always present, everything else omitted when blank. */
+export interface ApiKeyDetailFields {
+    api_key: string;
+    api_secret?: string;
+    token?: string;
+    permissions?: string[];
+    expires_at?: string;
 }
 
 export interface CopyOutcome {
@@ -141,7 +155,18 @@ export function groupCode(code: string): string {
     return groups.join(' ');
 }
 
-type Role = 'username' | 'password' | 'totp' | 'card_number' | 'cardholder_name' | 'expiry_date' | 'cvv';
+type Role =
+    | 'username'
+    | 'password'
+    | 'totp'
+    | 'card_number'
+    | 'cardholder_name'
+    | 'expiry_date'
+    | 'cvv'
+    /** API credential machine secrets (EXT-1P-028) */
+    | 'api_key'
+    | 'api_secret'
+    | 'token';
 /** Known field names plus `custom:<id>` addressing for structured custom
  * fields. The native side enforces the real whitelist. */
 export type CopyRole = Role | (string & {});
@@ -224,6 +249,8 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
         appendIdentityRows(rows, target, actions, body);
     } else if (isSecureNoteTarget(target)) {
         appendSecureNoteRows(rows, target, actions, body);
+    } else if (isApiKeyTarget(target)) {
+        appendApiKeyRows(rows, target, actions, body);
     } else {
         appendFieldRow(rows, 'Username', target.subtitle ?? '—', target.subtitle ? 'username' : null, actions, body);
         appendFieldRow(rows, 'Password', '••••••••', 'password', actions, body);
@@ -455,6 +482,31 @@ function appendSecureNoteRows(
     }
     row.appendChild(val);
     rows.appendChild(row);
+}
+
+function isApiKeyTarget(target: DetailTarget): boolean {
+    if (target.apiKey) return true;
+    const kind = (target.credentialType ?? '').toLowerCase();
+    return kind === 'api_key' || kind === 'apikey' || kind.includes('token');
+}
+
+/** API credential face: the key renders; secret/token mask to dots and
+ * are copy-only (copy is a machine secret's whole use); permissions and
+ * expiry are display-only. Absent optionals render no rows. */
+function appendApiKeyRows(
+    rows: HTMLElement,
+    target: DetailTarget,
+    actions: DetailActions,
+    body: HTMLElement
+): void {
+    const k = target.apiKey ?? { api_key: '' };
+    appendFieldRow(rows, 'API key', k.api_key || '—', k.api_key ? 'api_key' : null, actions, body);
+    if (k.api_secret) appendFieldRow(rows, 'Secret', '••••••••', 'api_secret', actions, body, true);
+    if (k.token) appendFieldRow(rows, 'Token', '••••••••', 'token', actions, body, true);
+    if (k.permissions?.length) {
+        appendFieldRow(rows, 'Permissions', k.permissions.join(', '), null, actions, body);
+    }
+    if (k.expires_at) appendFieldRow(rows, 'Expires', k.expires_at.slice(0, 10), null, actions, body);
 }
 
 /** Metadata footer (1P-style Added/Updated/Last used) at the bottom of the
