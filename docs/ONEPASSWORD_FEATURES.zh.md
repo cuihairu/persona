@@ -45,4 +45,4 @@
 
 备注
 
-- 1Password 本身不作为加密钱包，但可以把助记词/私钥作为 secret 存储。Persona 在此之上落地了该扩展：一等公民钱包支持（BIP32/44/SLIP-10 派生与签名）已于 2026-09 上线（`core/src/models/wallet.rs`、`core/src/crypto/wallet_crypto.rs`，含官方测试向量）。
+- 1Password 本身不作为加密钱包，但可以把助记词/私钥作为 secret 存储。Persona 在此之上落地了该扩展：一等公民钱包支持（BIP32/44/SLIP-10 派生与签名）已于 2026-09 上线（`core/src/models/wallet/`、`core/src/crypto/wallet_crypto.rs`，含官方测试向量）。

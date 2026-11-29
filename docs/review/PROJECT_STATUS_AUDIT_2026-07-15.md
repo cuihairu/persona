@@ -37,7 +37,7 @@
 
 ## 进度基线
 
-基于父提交中的 [`todo.md`](./todo.md) 内容统计：
+基于父提交中的 `todo.md` 内容统计：
 
 - 已完成：52 项
 - 未完成：21 项
@@ -94,7 +94,7 @@
 
 ### 2. `ssh generate` 生成逻辑发生功能回退
 
-在 [cli/src/commands/ssh.rs](/home/cui/workspaces/persona/cli/src/commands/ssh.rs:191)：
+在 cli/src/commands/ssh.rs：
 
 ```rust
 let signing_key = SigningKey::from_bytes(&[0u8; 32]);
@@ -112,7 +112,7 @@ let signing_key = SigningKey::from_bytes(&[0u8; 32]);
 
 ### 3. `ssh list-all` 行为已损坏
 
-在 [cli/src/commands/ssh.rs](/home/cui/workspaces/persona/cli/src/commands/ssh.rs:130)：
+在 cli/src/commands/ssh.rs：
 
 ```rust
 SshSubcommand::ListAll => list_keys("", config).await,
@@ -120,14 +120,14 @@ SshSubcommand::ListAll => list_keys("", config).await,
 
 而 `list_keys` 会通过身份名解析身份：
 
-- [cli/src/commands/ssh.rs](/home/cui/workspaces/persona/cli/src/commands/ssh.rs:165)
-- [cli/src/commands/ssh.rs](/home/cui/workspaces/persona/cli/src/commands/ssh.rs:230)
+- cli/src/commands/ssh.rs
+- cli/src/commands/ssh.rs
 
 空字符串不会对应有效身份，因此这里等价于把原本的跨身份枚举能力回退成失效实现。
 
 ### 4. 非交互模式支持被回退
 
-在 [cli/src/commands/ssh.rs](/home/cui/workspaces/persona/cli/src/commands/ssh.rs:153)：
+在 cli/src/commands/ssh.rs：
 
 当前 `ensure_service` 强制走交互式密码输入，不再读取 `PERSONA_MASTER_PASSWORD`。
 
@@ -138,7 +138,7 @@ SshSubcommand::ListAll => list_keys("", config).await,
 
 ### 5. Agent 启动链路被简化并丢失健壮性
 
-在 [cli/src/commands/ssh.rs](/home/cui/workspaces/persona/cli/src/commands/ssh.rs:289) 之后可以看到：
+在 cli/src/commands/ssh.rs 之后可以看到：
 
 - 不再解析 agent 二进制路径
 - 不再创建和管理专用 state/socket 路径
@@ -149,7 +149,7 @@ SshSubcommand::ListAll => list_keys("", config).await,
 
 ### 6. `stop-agent` 平台兼容性回退
 
-在 [cli/src/commands/ssh.rs](/home/cui/workspaces/persona/cli/src/commands/ssh.rs:556)：
+在 cli/src/commands/ssh.rs：
 
 当前直接调用 `kill`，丢失了之前的 Windows 停止逻辑。
 
@@ -160,7 +160,7 @@ SshSubcommand::ListAll => list_keys("", config).await,
 
 ### 7. `init` 配置序列化修复是本次提交里少数真实有效的改动
 
-在 [cli/src/commands/init.rs](/home/cui/workspaces/persona/cli/src/commands/init.rs:180)：
+在 cli/src/commands/init.rs：
 
 - 当前版本改为通过 `CliConfig::default()` 生成配置并用 `toml::to_string_pretty` 序列化
 

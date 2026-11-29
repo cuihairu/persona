@@ -2,7 +2,8 @@
 
 > [English](KEY_HIERARCHY.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/KEY_HIERARCHY.zh.md)
 
-Persona encrypts each stored item with its own random key and wraps that item key with the master key derived from the user's password. This minimizes blast radius: a compromised item key cannot decrypt any other secret.
+Persona encrypts each stored item with its own random key and wraps that item key with the master key derived from the user's password.
+This minimizes blast radius: a compromised item key cannot decrypt any other secret.
 
 ## Flow
 
@@ -26,9 +27,15 @@ Persona currently has six distinct password-based KDF paths. They serve differen
 | Sync-group pairing short-code KDF          | Argon2id            | crate defaults; domain-separated salt `persona-pairing-v1` ‖ pairing salt                                                                                                                                                                                                                                                     | `core/src/sync/pairing.rs` (`derive_pairing_secret` — short pairing code → SRP "password" role)                                                                                                                                                                                                                                                                |
 | Wallet keystore encryption                 | Argon2id            | crate defaults (m≈19 MiB / t=2 / p=1), random per-key salt                                                                                                                                                                                                                                                                    | `core/src/crypto/wallet_encryption.rs` (via `crypto/encryption.rs` `derive_key_from_password` — wraps wallet private keys)                                                                                                                                                                                                                                     |
 
-Note: the wallet keystore row (last) is a **separate** path from PERSENC1 above — same algorithm, different purpose and salt domain. Do not conflate the two.
+Note: the wallet keystore row (last) is a **separate** path from PERSENC1 above — same algorithm,
+different purpose and salt domain.
+Do not conflate the two.
 
-The PBKDF2 iteration count and the Argon2 parameters must be re-reviewed quarterly (see `THREAT_MODEL.md`). When raising parameters, apply the change with a re-wrap/re-encrypt migration rather than in place, so existing rows stay readable and legacy rows get upgraded on next write. The master-key iteration count is persisted per vault for exactly this reason: the iteration count is an input to derivation, so it must travel with the vault it wrapped.
+The PBKDF2 iteration count and the Argon2 parameters must be re-reviewed quarterly (see `THREAT_MODEL.md`).
+When raising parameters, apply the change with a re-wrap/re-encrypt migration rather than in place,
+so existing rows stay readable and legacy rows get upgraded on next write.
+The master-key iteration count is persisted per vault for exactly this reason: the iteration count is an input to derivation,
+so it must travel with the vault it wrapped.
 
 > **Latest review: 2026-10-12** (`docs/review/2026-10-12-kdf-parameter-review.md`): every Argon2id path sits exactly at the OWASP floor and PERSENC1 sits above it — all kept; **PBKDF2-HMAC-SHA256 100k is below the current OWASP recommendation (600k)**, and the proposal to raise it via a re-wrap migration is registered and awaiting a decision; parameters stay unchanged until then.
 >
@@ -36,4 +43,5 @@ The PBKDF2 iteration count and the Argon2 parameters must be re-reviewed quarter
 
 ## Legacy compatibility
 
-Older rows that lack `wrapped_item_key` are treated as legacy and will be decrypted directly with the master key. New writes always use per-item keys.
+Older rows that lack `wrapped_item_key` are treated as legacy and will be decrypted directly with the master key.
+New writes always use per-item keys.

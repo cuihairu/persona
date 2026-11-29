@@ -35,7 +35,7 @@
 - [x] 桌面：自动锁定端到端（后端事件 → 倒计时横幅 → 强制锁定清掉内存中的主密码，即使前端已不在）
 - [x] 浏览器：打磨过的 TOTP 自动填充 UX（登录后链式填充、陈旧码重取、剩余秒数提示、多候选选择器 —— 2026-09）
 - [x] SSH agent：真机 E2E 测试 —— `ssh -T git@github.com` 于 2026-09-25 通过（经 `scripts/e2e-ssh-github.sh` 的真实 GitHub 往返，"successfully authenticated"；负向用例 —— 拒绝确认、限速、审计行 —— 当日关闭；审计链已验证）
-- [ ] SSH agent：Windows 专项测试与优化 —— 编译层面 2026-09-28 关闭（`cargo check --target x86_64-pc-windows-gnu` 全 workspace 绿）；运行时验收（named-pipe 审批流、生物识别门禁、NSIS 安装器、SSH agent named-pipe 端到端）需要真实 Windows 机器 —— 阻塞于硬件，与 OS 自动填充（缺口 #13）同族阻塞。2026-10-16 巡检复核：阻塞仍成立（本机 Linux，无 Windows 真机）
+- [ ] SSH agent：Windows 专项测试与优化 —— 编译层面 2026-09-28 关闭（`cargo check --target x86_64-pc-windows-gnu` 全 workspace 绿）；运行时验收（named-pipe 审批流、生物识别门禁、NSIS 安装器、SSH agent named-pipe 端到端）需要真实 Windows 机器 —— 阻塞于硬件，与 OS 自动填充（缺口 #13）同族阻塞。named-pipe SSH agent 端到端已于 2026-11-03 在远程 Windows 会话闭环；NSIS 安装器、生物识别门禁与桌面审批弹窗仍未验收
 - [x] 可复现构建（2026-09-24：deb 同机逐字节可复现；工具链经 `rust-toolchain.toml` + CI 钉在 1.97.0；`$HOME` 经 `scripts/build-repro.sh` 重映射；剩余差距见 `docs/REPRODUCIBLE_BUILDS.md`）
 
 ## 里程碑 5 —— 钱包毕业（押后至里程碑 4 之后；今天为实验性）

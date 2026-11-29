@@ -2,7 +2,11 @@
 
 > [English](THREAT_MODEL.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/THREAT_MODEL.zh.md)
 
-This document defines the security boundary, principal threats, landed controls, and review mechanism for Persona's current mainline product. Scope follows the root `BOUNDARY.md`: Persona is a local-first, zero-knowledge identity-material manager, primarily protecting passwords, API keys, TOTP, SSH keys, browser fill data, and related metadata for the same user across different identity contexts.
+This document defines the security boundary, principal threats, landed controls,
+and review mechanism for Persona's current mainline product.
+Scope follows the root `BOUNDARY.md`: Persona is a local-first, end-to-end-encrypted identity-material manager,
+primarily protecting passwords, API keys, TOTP, SSH keys, browser fill data,
+and related metadata for the same user across different identity contexts.
 
 ## Goals and Non-Goals
 
@@ -119,7 +123,8 @@ The following changes must explicitly update this threat model in the PR, or sta
 
 ## Optional Sync Server (persona-server)
 
-The Events API (`POST/GET /api/v1/events`) and `/metrics` are persona-server's first production network endpoints, registered here per "Change Thresholds":
+The Events API (`POST/GET /api/v1/events`) and `/metrics` are persona-server's first production network endpoints,
+registered here per "Change Thresholds":
 
 - **Data scope**: receives and stores only audit event digests and metadata — action, resource_type, optional user/identity/credential/session ID, timestamp, success flag, bounded metadata (≤32 entries, bounded key/value lengths). The protocol carries no plaintext secrets or key material; the request body is length-limited on two layers — `Content-Length` pre-check of on-the-wire bytes ≤1 MiB (including gzip-compressed transfer) and post-decompression plaintext ≤10 MiB (defuses decompression bombs and backstops chunked requests without Content-Length); ≤500 entries per batch.
 - **Authentication**: shared Bearer token (legacy single token `PERSONA_SERVER_TOKEN` or multi-device tokens `PERSONA_SERVER_TOKENS`), constant-time comparison against all entries; unconfigured means 503 full disable (fail-closed). `/`, `/health`, and `/metrics` are unauthenticated.
@@ -127,25 +132,29 @@ The Events API (`POST/GET /api/v1/events`) and `/metrics` are persona-server's f
 - **Metrics surface**: `/metrics` exposes request counters (method + route template + status code) and event-ingress counters, with bounded label cardinality and no user data or path parameters.
 - **Known limitations**: the retention window is off by default (the event store grows unboundedly; a positive integer for `PERSONA_SERVER_EVENTS_RETENTION_DAYS` prunes by day, default 0 = no cleanup, see `server/src/main.rs`); no rate limiting or quota; `ip_address`/`user_agent` are client self-reported fields; permissive CORS (current clients are not browsers); a single token carries no per-client identity.
 
-Client reporter (`core::events::Emitter` + `ServerEventSink`, best-effort replication of local audit events to the Events API above):
+Client reporter (`core::events::Emitter` + `ServerEventSink`,
+best-effort replication of local audit events to the Events API above):
 
 - **Data scope**: identical to the server's storage scope — local audit digests and bounded metadata, carrying no plaintext secrets or key material; the wire layer pre-validates each entry byte-wise against the server's limits, and poison-pill events are dropped client-side (the server validates all-or-nothing, so a single entry never drags down the whole batch).
 - **Token**: the Bearer token is host-injected (`ServerEventSink::new(base_url, token)`); core reads no environment variables and persists nothing to disk; reports go only to the explicitly configured base_url.
 - **Non-persistent**: an in-memory queue replicates best-effort — a process crash loses unflushed batches, with no persistent outbox and no backfill; the local sqlite audit store remains the only evidentiary source (continuing the "no tamper-evidence / non-repudiation claim").
 - **Backpressure**: reporting never blocks audit writes — a full queue drops the oldest and counts it; on send failure the whole batch requeues in original order with 1s→5min exponential backoff; the final flush in `stop()` is best-effort, so the abort loss window is capped at one batch_size.
-- **Transport compression** (gap closed): batches with plaintext body >1 KiB are gzip-compressed (flate2 default level) and sent with `Content-Encoding: gzip`; the server side decompresses via `RequestDecompressionLayer` (tower-http 0.6); smaller batches are sent as plaintext. Purely transport-layer compression — protocol shape, authentication, and audit-evidence semantics are unchanged; compression is encapsulated inside `ServerEventSink` with zero host changes. The decompression surface is already length-limited (1 MiB on the wire / 10 MiB plaintext); corrupted gzip streams return 4xx.
+- **Transport compression** (gap closed): batches with plaintext body >1 KiB are gzip-compressed (flate2 default level) and sent with `Content-Encoding: gzip`; the server side decompresses via `RequestDecompressionLayer` (tower-http 0.7); smaller batches are sent as plaintext. Purely transport-layer compression — protocol shape, authentication, and audit-evidence semantics are unchanged; compression is encapsulated inside `ServerEventSink` with zero host changes. The decompression surface is already length-limited (1 MiB on the wire / 10 MiB plaintext); corrupted gzip streams return 4xx.
 - **AutoLock events** (gap closed): `PersonaService::set_event_emitter` propagates synchronously to `AutoLockManager`, whose SessionLocked/Unlocked audits go through the same reporting chain after being written to the store; audit rows for background-monitor timeout locks get session_id/user_id/details backfilled in the same batch. `LockPending`/`Activity` are UI events, not audit actions — neither written to the audit log nor reported (status quo maintained).
 
 Host wiring (the endpoints where desktop / CLI / mobile construct the Emitter and inject it into `PersonaService`):
 
 - **desktop (Tauri)**: the `settings.sync` section lives in the vault's `workspaces.settings` JSON column, but `server_token` is **always written as an empty-string placeholder** — the real token value lives in the OS keyring (keyring 4: Linux secret-service / macOS Keychain / Windows Credential Manager; service `"persona-sync"`, key = vault db_path; the field-level encryption gap is closed). Legacy plaintext from before the keyring batch is migrated into the keyring once at runtime and the DB is cleared; if the keyring is unavailable before migration, **the plaintext is kept rather than destroying data** (reporting disabled, retried at the next attach). `get_workspace_settings`, which is unlock-free (needed by the unlock-screen trimmed UI), therefore returns a sync section without the token — IPC exposes no token while locked; a new unlock-free boolean query `sync_token_present` (leaking only the single "ever configured" bit of metadata) drives the frontend placeholder, with no token backfill. Fail-closed semantics: submitting a non-empty token whose keyring write fails refuses the save; attaching the reporter requires all three of enabled + non-empty url + keyring token present; disabling clears the keyring (failure only warns — a leftover token stays within the same OS user's trust domain); copying the vault file to another machine → no matching keyring entry → reporting stays off and requires re-entry. Saving the config re-attaches the reporter (stop old, start new); process exit does a best-effort final flush via `RunEvent::Exit`.
 - **CLI**: env-only (`PERSONA_SERVER_URL` + `PERSONA_SERVER_TOKEN` must both be non-empty to enable; whitespace counts as unset), **never persisted to disk** — the config-file channel is deliberately not provided; `stop()` at the end of `main` flushes best-effort, and the release `panic = "abort"` crash path skips the flush (loss window identical to the in-memory queue limit above).
-- **mobile (persona-mobile, three-platform native hosts + Rust FFI bridge)**: the Flutter shell was removed entirely on 2026-10-02; there are now three native hosts (iOS Swift / Android Kotlin / HarmonyOS ArkTS) sharing one Rust bridge (`mobile/rust`, hand-written extern "C") through each platform's standard native binding (C ABI staticlib / JNI cdylib / NAPI). Bridge functions: `persona_service_init` (account-creation/auth sequence aligned with desktop), `persona_service_unlock/lock/is_unlocked`, `persona_configure_sync` (enables only when url+token are both non-empty after trim, detached if either is blank — fail-closed aligned with CLI; the URL gets no format pre-validation, consistent with desktop attach, so format errors surface at send time with backoff), `persona_shutdown` (lock and clear keys + best-effort final flush + clear the slot). **The Rust side never persists to disk or reads environment variables**: url/token are injected by the host (Swift/Kotlin/ArkTS layer) via FFI parameters; service state stays in a Rust-side global slot, and key material never crosses the FFI boundary. Unfinished surfaces, stated honestly: iOS/Android hosts have wired the init/unlock/lock/is_unlocked/shutdown sequence; HarmonyOS `PersonaBridge.ets` is a same-signature stub (napi wrapper layer pending; real-machine acceptance needs a device/emulator); `persona_configure_sync` is not yet exposed to the host side (neither the iOS C header `Persona.h` nor the JNI layer exports it) — reporting configuration is not yet wired on any of the three hosts, so the current security conclusions cover the Rust FFI bridge layer and the already-wired sequences; losing unflushed batches on process kill is a known limitation (same as CLI/desktop). Android cdylib cross-compilation is in CI (`desktop-build.yml`: cargo-ndk aarch64 → `libpersona_mobile.so` + arm64 APK artifact); acceptance against a real server awaits a device environment.
+- **mobile (persona-mobile, three-platform native hosts + Rust FFI bridge)**: the Flutter shell was removed entirely on 2026-10-02; there are now three native hosts (iOS Swift / Android Kotlin / HarmonyOS ArkTS) sharing one Rust bridge (`mobile/rust`, hand-written extern "C") through each platform's standard native binding (C ABI staticlib / JNI cdylib / NAPI). Bridge functions: `persona_service_init` (account-creation/auth sequence aligned with desktop), `persona_service_unlock/lock/is_unlocked`, `persona_configure_sync` (enables only when url+token are both non-empty after trim, detached if either is blank — fail-closed aligned with CLI; the URL gets no format pre-validation, consistent with desktop attach, so format errors surface at send time with backoff), `persona_shutdown` (lock and clear keys + best-effort final flush + clear the slot). **The Rust side never persists to disk or reads environment variables**: url/token are injected by the host (Swift/Kotlin/ArkTS layer) via FFI parameters; service state stays in a Rust-side global slot, and key material never crosses the FFI boundary. Unfinished surfaces, stated honestly: iOS/Android hosts have wired the init/unlock/lock/is_unlocked/shutdown sequence; HarmonyOS `PersonaBridge.ets` is a same-signature stub (napi wrapper layer pending; real-machine acceptance needs a device/emulator); `persona_configure_sync` is declared in the iOS C header `mobile/ios/include/Persona.h` but is not exported by the JNI layer — reporting configuration is not yet wired on any of the three hosts, so the current security conclusions cover the Rust FFI bridge layer and the already-wired sequences; losing unflushed batches on process kill is a known limitation (same as CLI/desktop). Android cdylib cross-compilation is in CI (`desktop-build.yml`: cargo-ndk aarch64 → `libpersona_mobile.so` + arm64 APK artifact); acceptance against a real server awaits a device environment.
 - **Reporting surface unchanged**: all three hosts use the same `ServerEventSink` (Bearer + POST /api/v1/events) and send only to the user-configured base_url; on desktop, the new egress surface is exactly the server that configuration points to.
 
 ## Backup Custody Endpoint (`/api/v1/backups`, 2026-09)
 
-Sync phase one: custody of whole-database encrypted backups. The client gzips a VACUUM INTO physical snapshot and encrypts it with PERSENC1 (Argon2id + AES-256-GCM, the same format as the CLI `--encrypt` export) before uploading; the server only ever sees ciphertext.
+Sync phase one: custody of whole-database encrypted backups.
+The client gzips a VACUUM INTO physical snapshot and encrypts it with PERSENC1 (Argon2id + AES-256-GCM,
+the same format as the CLI `--encrypt` export) before uploading;
+the server only ever sees ciphertext.
 
 - **Data scope**: stores only the ciphertext file (`{backup_dir}/{uuid}.persenc`) and metadata (device name, byte count, sha256, timestamp). The server has neither the backup passphrase nor the master password, so the ciphertext is undecryptable; the device name is derived from the matched device token and cannot be self-reported by the client.
 - **Authentication**: the same Bearer gate as events — multi-device tokens `PERSONA_SERVER_TOKENS` (`"laptop:tok1,phone:tok2"`, constant-time comparison against all entries with no early exit) or a legacy single token (the "default" device); an invalid format is a startup error (fail-closed). Upload limit 256 MiB (Content-Length pre-check plus streaming counter as a double guard; over-limit uploads delete the partial file); the sub-route has no decompression layer (ciphertext is incompressible, removing one decompression-bomb surface).
@@ -205,25 +214,32 @@ visibility inventory is in its §9.
 Per-identity "remove from this device": enter packs all data of the marked identities (including attachment ciphertext
 file bytes), gzips it, and encrypts it as `<db dir>/travel.persenc` with PERSENC1 (an independent travel passphrase,
 Argon2id 64 MiB default parameters), then deletes it from the main vault in a single transaction — leaving zero trace in
-the main vault, **and the master password cannot open the sidecar (by design, not a defect)**; exit enters the travel passphrase to restore as-is.
+the main vault, **and the master password cannot open the sidecar (by design, not a defect)**;
+exit enters the travel passphrase to restore as-is.
 This design introduces a new single-point asset and a new loss surface:
 
 - **Passphrase strength is self-borne**: the sidecar has only one passphrase protecting it, and its strength rests entirely on the user; losing the passphrase
-  = the removed identities are permanently unrecoverable (no escrow, no reset, no master-password fallback). The UI/CLI states "no master-password fallback"
+  = the removed identities are permanently unrecoverable (no escrow, no reset, no master-password fallback).
+The UI/CLI states "no master-password fallback"
   explicitly at enter time.
 - **Deleting the sidecar = data loss**: while travel is active (`travel_mode=true`), manually deleting the sidecar or losing it through media damage means permanent data loss.
   The status command and the desktop settings page present this honestly with an `inconsistent` red warning (without pretending it is recoverable),
   and perform no automatic cleanup.
 - **A local attacker can delete the sidecar (denial of service, accepted)**: a process of the same OS user can destroy the only copy of a removed identity by
-  writing the sidecar file. We do not claim to protect against a local attacker destroying data (the same trust boundary as
-  "a malicious process can read the keyring"); a malicious process could equally delete the main vault, so travel mode adds no new boundary —
+  writing the sidecar file.
+We do not claim to protect against a local attacker destroying data (the same trust boundary as
+  "a malicious process can read the keyring");
+a malicious process could equally delete the main vault, so travel mode adds no new boundary —
   it only concentrates the loss surface onto one file.
 - **Encryption surface**: the sidecar ciphertext leaks no plaintext to the device holder, a cloud sync folder, or a USB copy
-  (the same PERSENC1 format as the whole-database backup); crash-window semantics — the main vault is only touched after the sidecar is written successfully,
-  a crash between 4→5 = the sidecar exists but the flag is false (enter refuses, suggesting exit or deleting the leftover),
+  (the same PERSENC1 format as the whole-database backup);
+crash-window semantics — the main vault is only touched after the sidecar is written successfully,
+  a crash between 4→5 = the sidecar exists but the flag is false (enter refuses,
+suggesting exit or deleting the leftover),
   a crash between 5→6 = exit self-heals by overwriting.
 - **Password-change exclusion**: changing the master password is refused while travel is active (the sidecar has no master-password binding, and a password change
-  would not itself break the sidecar, but to avoid proving every combination of "key material semantics drifting while active",
+  would not itself break the sidecar,
+but to avoid proving every combination of "key material semantics drifting while active",
   the request is refused outright and returns `TRAVEL_MODE_ACTIVE`; the change is allowed after exit).
 - **Running-state cleanup**: a successful desktop enter stops the SSH agent (the agent memory may hold keys of the removed
   identities); audit_logs keep only id references (plaintext metadata moves into the sidecar along with change_history,
@@ -244,7 +260,8 @@ the new assets and threat surface are recorded here in black and white:
   Linux secret-service offers essentially no defense against same-session processes; **Windows Credential
   Manager has no per-entry ACL, so any same-user user-mode process can read it directly**. This is the inherent
   cost of the same direct-storage design 1Password uses: once the local user boundary is breached (malware
-  running as the current user), the escrowed master password is exposed. The only mitigation is a "user-level front-line defense"
+  running as the current user), the escrowed master password is exposed.
+The only mitigation is a "user-level front-line defense"
   (OS user authentication, app-provenance control); countering this scenario needs dedicated hardware (TPM/SEP
   binding + AT-CK-class process isolation), beyond this design's scope.
 - **Biometric-path brute force**: biometric_unlock fetches the password and then goes through the real `authenticate_user`,
@@ -252,7 +269,8 @@ the new assets and threat surface are recorded here in black and white:
   without prompting; InvalidCredentials deletes the entry on the spot and returns
   `BIOMETRIC_RESET` (preventing repeated fingerprint taps from locking the account).
 - **Stale entries**: a password change outside the desktop (CLI) cannot reach the keyring linkage — the InvalidCredentials
-  self-deletion (above) is the backstop; a successful in-desktop password change updates the entry synchronously, and a write failure deletes it
+  self-deletion (above) is the backstop;
+a successful in-desktop password change updates the entry synchronously, and a write failure deletes it
   (fail-closed: rather have the user retype the password than leave an old password that cannot open the vault).
 - **System-prompt impersonation**: any process can request the OS authentication prompt, and the user cannot tell from the
   prompt itself who initiated it. Mitigations: the action id/message are fixed to Persona-exclusive
@@ -265,7 +283,8 @@ the new assets and threat surface are recorded here in black and white:
 - **Timeout**: the ceremony runs on a dedicated thread with a 120s timeout + a macOS inner reply wait of 110s,
   so a hung prompt does not drag down the UI thread.
 - **enable gate**: the master password is verified before the OS authentication prompt — an unverified password is
-  never written to the keyring; enable goes through the unlock gate (like set_locale), while disable idempotently deletes without a gate
+  never written to the keyring;
+enable goes through the unlock gate (like set_locale), while disable idempotently deletes without a gate
   (tightening operations are kept permissive).
 - **SSH agent linkage**: the agent's require_biometric policy denies by default + explicit OS provider injection
   (removing the silent-passthrough surface of a built-in Mock).
@@ -275,9 +294,12 @@ the new assets and threat surface are recorded here in black and white:
   the gate-layer password entry. Under this tier T1 (a same-user malicious process reading the keyring) can only obtain
   ciphertext it cannot open: decryption must pass hardware authentication (SE/TPM/Keystore) and the private key is never exported.
   Residual threat surface: enrollment drift (a changed fingerprint) → an unwrap failure automatically deletes the blob and falls back to the master password
-  (a second comparison of the core envelope fingerprint as defense in depth); after a password change the old blob wraps a stale key,
-  and the desktop password-change linkage deletes it on the spot; `BIOMETRIC_CANCELLED` does not delete the blob (cancel ≠ failure).
-  Linux is pinned to the gate tier (no hardware wrapping); the macOS/Windows hardware tiers stay disabled by default until a real-device spike
+  (a second comparison of the core envelope fingerprint as defense in depth);
+after a password change the old blob wraps a stale key,
+  and the desktop password-change linkage deletes it on the spot;
+`BIOMETRIC_CANCELLED` does not delete the blob (cancel ≠ failure).
+  Linux is pinned to the gate tier (no hardware wrapping);
+the macOS/Windows hardware tiers stay disabled by default until a real-device spike
   verifies them — an unverified path does not sit on the production unlock chain. CI-side measurement
   (2026-09-26, desktop-build macos runner): the VM has no Secure Enclave and
   spike probe 1 fails immediately (`os_status=-25293` `errSecAuthFailed`, no signing
@@ -304,43 +326,54 @@ does not require clicking the Persona icon first"**, adding a threat surface:
 - **Larger visibility surface (inherent, accepted)**: the hotkey summon no longer requires focusing the Persona window,
 - **Larger visibility surface (inherent, accepted)**: the hotkey summon no longer requires focusing the Persona window,
   and entry-name/username search results appear directly in the floating window for any bystander (shoulder-surfing surface).
-  Mitigation: the floating window self-dismisses on focus loss (does not linger), Esc dismisses, it hides immediately on account lock,
+Mitigation: the floating window self-dismisses on focus loss (does not linger), Esc dismisses,
+it hides immediately on account lock,
   and in the locked state it does not search at all. Same boundary as 1Password Quick Access.
 - **Unlocked-state gates unchanged**: all search/copy in the floating window goes through the unlocked `PersonaService`,
   with the same gate set as the main window at the command layer (`SERVICE_LOCKED` refuses outright, sensitive fields go
-  through the `reveal_credential_secret` reauth gate + audit). **Nothing is copied in the locked state** — the floating window only
+  through the `reveal_credential_secret` reauth gate + audit).
+**Nothing is copied in the locked state** — the floating window only
   prompts to unlock in the main window (deliberately not replicating the unlock flow in the 620×460 small window;
   rationale in the `quick_access.rs` module comment).
 - **Clipboard**: reuses the existing `copyWithAutoClear` (30s auto-clear), the same path as the credential list /
   generator, adding no clipboard exposure duration.
 - **Hotkey grab is not a privilege-escalation surface**: the binding string lives in workspace settings (plaintext, no key),
-  so a grab failure / being occupied affects only availability. The settings page displays "configured" and "actually in effect" separately,
+  so a grab failure / being occupied affects only availability.
+The settings page displays "configured" and "actually in effect" separately,
   and **failures are not silent** (including the backend's verbatim reason).
 - **Plugin load fail-open degrades to "unavailable" rather than crashing**: the global-shortcut plugin is
   loaded at runtime inside `setup` (not on the `Builder::plugin` chain) — its setup fails on
   headless Linux / Wayland without XWayland, and running it on the Builder chain would fail the whole
-  app build. The absence of an optional enhancement must never prevent a password manager from starting; the failure reason
+app build. The absence of an optional enhancement must never prevent a password manager from starting;
+the failure reason
   is recorded in running state and shown on the settings page.
 - **Not claimed**: the hotkey cannot distinguish "the user pressed it" from "a same-user malicious process simulating an input event",
-  the same boundary as OS shortcuts; the floating window does no browser autofill (fill belongs to the browser extension),
+  the same boundary as OS shortcuts;
+the floating window does no browser autofill (fill belongs to the browser extension),
   so it introduces no "press-to-deliver credentials to an arbitrary page" path.
 
 ## Connect Local Automation Endpoint (`127.0.0.1` HTTP, 2026-09, secrets automation)
 
 The desktop host embeds an in-process axum listener (DR-1) so local scripts/tools can pull credentials read-only
-within a token scope. **The switch is off by default**: no listener created means no port surface; when enabled the bind is
-hardcoded to loopback and the port is OS-assigned (no configuration surface, cannot be coaxed into listening on 0.0.0.0).
+within a token scope. **The switch is off by default**: no listener created means no port surface;
+when enabled the bind is
+hardcoded to loopback and the port is OS-assigned (no configuration surface,
+cannot be coaxed into listening on 0.0.0.0).
 _Update 2026-11-07_: a second transport `--unix-socket` serves a Unix domain socket with no TCP port at all —
 socket file `0600` plus an accept-time `SO_PEERCRED` uid check against the socket owner (foreign uid dropped before
-HTTP parsing), and the Host allowlist is not applicable (no name-resolution surface; `Origin`/token/rate defenses unchanged).
+HTTP parsing), and the Host allowlist is not applicable (no name-resolution surface;
+`Origin`/token/rate defenses unchanged).
 New threat surface:
 
 - **Trust root and visibility**: an unlocked-state + token two-way gate (either missing refuses). The token decides
 - **Trust root and visibility**: an unlocked-state + token two-way gate (either missing refuses). The token decides
-  "which types under which identity"; entries outside the scope return 404 identically to 403 (they do not exist to the consumer,
-  preventing probing). health is unauthenticated but zero-information (does not report unlock state, does not report vault existence).
+  "which types under which identity";
+entries outside the scope return 404 identically to 403 (they do not exist to the consumer,
+  preventing probing).
+health is unauthenticated but zero-information (does not report unlock state, does not report vault existence).
 - **Not claimed**: defense against a local malicious process — at the moment the token lands in its hands (environment variable /
-  argument / config file) it is visible to it, the same boundary as 1Password CLI; defense against the host process being
+  argument / config file) it is visible to it, the same boundary as 1Password CLI;
+defense against the host process being
   compromised — automation neither widens nor narrows that boundary; multi-user OS isolation (same existing posture).
 - **Three defenses against malicious web pages** (DR-4): the browser is the only "foreign caller" on 127.0.0.1, and
   the three independent defenses each fail-closed — ① Host header allowlist (only
@@ -350,30 +383,39 @@ New threat surface:
   token is required, and missing/unknown/revoked all return an identical 401. A malicious page must bypass all three
   simultaneously to reach data, and the token itself is not reachable from a page.
 - **Known residual (this usage is prohibited in the docs)**: if a user puts a plaintext token into **browser
-  extension-reachable storage** (localStorage, extension settings), the three defenses above are meaningless to a page holding that
-  token — the defenses target "pages without a token". The warning at the plaintext display spot on the settings page is one-shot only
+extension-reachable storage** (localStorage, extension settings),
+the three defenses above are meaningless to a page holding that
+  token — the defenses target "pages without a token".
+The warning at the plaintext display spot on the settings page is one-shot only
   and does not change this boundary.
 - **Token-leak blast radius**: a **read-only** surface bounded by the three-dimensional scope (verbs always read,
   no write path = no tampering radius) + immediate revocation (no cache, the next request gets 401) + audit
   visibility (Used goes through per-token per-minute throttled aggregation). Tokens are stored only as SHA-256 hashes,
-  so a vault/backup leak does not equal a token leak; plaintext `pconn_` prefix + 32B random, not offline brute-forceable.
+  so a vault/backup leak does not equal a token leak;
+plaintext `pconn_` prefix + 32B random, not offline brute-forceable.
   The passkey/wallet/ssh/custom types are never authorizable (they do not exist at the vocabulary level).
 - **Management surface**: create/revoke go through the reauth gate (core `ensure_sensitive_operation_allowed`
-  is authoritative); plaintext appears only once, in the create response; management actions in the locked state are first refused by the sensitive gate.
+is authoritative); plaintext appears only once, in the create response;
+management actions in the locked state are first refused by the sensitive gate.
 - **DoS / resource surface**: a hardcoded 120-requests-per-minute 429 limit per token, protecting the host
-  from being dragged down by an automation consumer; during lock 503 `vault_locked` is returned and **the quota is not decremented**;
+  from being dragged down by an automation consumer;
+during lock 503 `vault_locked` is returned and **the quota is not decremented**;
   health does not consume quota. The listener footprint is minimal (a single loopback port), returning
   data only in the unlocked state, and 503 while locked.
 - **Revocation and audit**: revocation is immediate and idempotent; the three
-  audit actions `ConnectTokenCreated/Revoked/Used` enter the audit log; create/revoke records carry resource_id, with no token plaintext at rest.
+  audit actions `ConnectTokenCreated/Revoked/Used` enter the audit log;
+create/revoke records carry resource_id, with no token plaintext at rest.
 
 ## Wallet (Experimental Track) (M5, 2026-10-13, wallet graduation)
 
 BTC (BIP-143 P2WPKH) / ETH (EIP-155/1559) / Solana derivation and signing have landed (official
 vectors regressed), and the CLI and desktop wallet flows are usable. But wallet keys (the BIP39 mnemonic and the
-private keys/xprv derived from it) are the **highest-tier asset**: loss is irreversible (no private key = permanently lost funds), with no dispute/rollback
-mechanism. **Experimental-track declaration: this section carries none of the mainline security commitments and must not be used for production-grade fund safety** —
-the same posture as "Non-Goals" item 4 and the final item of "Currently Accepted Limitations"; graduation (graduation criteria and
+private keys/xprv derived from it) are the **highest-tier asset**: loss is irreversible (no private key = permanently lost funds),
+with no dispute/rollback
+mechanism.
+**Experimental-track declaration: this section carries none of the mainline security commitments and must not be used for production-grade fund safety** —
+the same posture as "Non-Goals" item 4 and the final item of "Currently Accepted Limitations";
+graduation (graduation criteria and
 open questions such as hardware wallets) is in [WALLET_DESIGN.md](WALLET_DESIGN.md).
 
 **Key hierarchy and passphrase isolation** (see WALLET_DESIGN.md §2/§3): the mnemonic and xprv are **doubly
@@ -381,7 +423,8 @@ wrapped** (Argon2id + AES-256-GCM, the same wallet passphrase, each with indepen
 unlockable), so either surviving copy recovers all addresses. The wallet passphrase is **independent of the master
 password**, and a master-password rotation **does not touch** `crypto_wallets` — a master-password leak is not a
 fund-material leak (blast-radius isolation). Existing exposure before `persona wallet passwd`: `change_wallet_password`
-exists but has no production caller; the docs have settled on adding the command and an `EncryptedMnemonic` rewrap path.
+exists but has no production caller;
+the docs have settled on adding the command and an `EncryptedMnemonic` rewrap path.
 
 | Threat surface                               | Threat                             | Landed controls                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Still needs attention                                                                                                                                       |
 | -------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -390,8 +433,10 @@ exists but has no production caller; the docs have settled on adding the command
 | Signing surface                              | Forged/poisoned transaction signed | Verify before persist (ETH/Solana verify locally; a failure does not land in the store; BTC assembly failure degrades to audit only and never produces a broadcastable illusion); mandatory backend anti-poisoning (2026-10-13): the core heuristic (first 6 + last 6 characters) is enforced at the CLI and desktop signing entry points, an unconfirmed hit refuses to sign (CLI `--confirm-poisoning-check` / desktop second-confirmation ack); the passphrase is never logged; the confirmation panel must list from/to/amount/fee/chain id | The known-address set is currently = all wallet addresses; " + user-marked" is open; no hardware wallet, and the signing passphrase = the wallet passphrase |
 
 **Signing-confirmation UX invariants** (backend-enforced, the UI is only a presentation layer; WALLET_DESIGN.md §5):
-verify before persist, mandatory confirmation-panel fields (missing fields block submission), the passphrase is typed inside the panel and
-never logged, and the audit records a digest-level summary. The Context suggestion track does **not apply to the wallet** —
+verify before persist, mandatory confirmation-panel fields (missing fields block submission),
+the passphrase is typed inside the panel and
+never logged, and the audit records a digest-level summary.
+The Context suggestion track does **not apply to the wallet** —
 a suggest candidate is an avatar, not a wallet, and wallet selection is always explicit.
 
 **Change threshold**: any change to wallet key types, export formats, signing algorithms, or confirmation fields

@@ -66,13 +66,13 @@ Node.js 内置的安全审计工具（本仓桌面端走 pnpm workspace）。
 **运行检查:**
 
 ```bash
-pnpm --filter persona-desktop audit
+pnpm audit
 
 # 仅显示中等及以上级别的漏洞
-pnpm --filter persona-desktop audit --audit-level=moderate
+pnpm audit --audit-level=moderate
 
 # 自动修复（谨慎使用）
-pnpm --filter persona-desktop audit fix
+pnpm audit fix
 ```
 
 ## 许可证策略
@@ -168,7 +168,11 @@ ignore = [
 | GHSA-wrw7-89jp-8q8g (medium) | glib 0.18.5        | Tauri（Linux GTK 后端）→ gtk-rs（仅 Linux 桌面）                    | `VariantStrIter` 迭代器 soundness 缺陷；Persona 桌面端不直接以该迭代器遍历不可信 Variant 数据                                                                                                                                                                                                | 待上游 gtk-rs 传递依赖升级（glib 0.18.5 仍在 `desktop/src-tauri/Cargo.lock`） |
 | GHSA-848j-6mx2-7j84 (low)    | ~~elliptic 6.6.1~~ | ~~website (umi) → webpack → node-libs-browser → crypto-browserify~~ | **已断开（2026-10 复审）**：根 `package.json` overrides 将 `crypto-browserify` 指向自研 no-op stub（`vendor/crypto-browserify-stub`，pnpm `link:`），elliptic 整链退出依赖树；umi 的 node-libs-browser polyfill map 仍 require.resolve 该包但不加载，website 产物不调用 node crypto polyfill | 已解除（stub 断链）                                                           |
 
-已修复（同批复核）：workspace `lru` 0.12.5→0.18.4（ratatui 0.26→0.30 + rqrr 0.7→0.11）；`desktop/src-tauri` `rand` 0.8.5→0.8.8；docs `vite` 5.4.21→6.4.3 + `esbuild` 0.21.5→0.25.12（当初用 npm overrides 拉平，后续经 vite ^6.4.3 自然解析到 0.25.12，override 已移除；vitepress 1.6.4 构建验证通过）；`image-size`（GHSA-5p2g-fcmc-qvqq / GHSA-w3rx-r6r6-pgpr，high）pnpm override `less@<4.9.1`→4.9.1 后整链消失——less 4.9.1 已移除 image-size 依赖，另留 `image-size@<2.0.4`→2.0.4 防御性 pin（OSV 确认 2.0.4 无已知漏洞；Dependabot 告警元数据滞后仍标"无补丁"）。
+已修复（同批复核）：workspace `lru` 0.12.5→0.18.5（ratatui 0.26→0.30 + rqrr 0.7→0.11）； `desktop/src-tauri` `rand` 0.8.5→0.8.8；
+docs `vite` 5.4.21→6.4.3 + `esbuild` 0.21.5→0.25.12（当初用 npm overrides 拉平，后续经 vite ^6.4.3 自然解析到 0.25.12，override 已移除；
+vitepress 1.6.4 构建验证通过）；
+`image-size`（GHSA-5p2g-fcmc-qvqq / GHSA-w3rx-r6r6-pgpr，high）pnpm override `less@<4.9.1`→4.9.1 后整链消失——less 4.9.1 已移除 image-size 依赖，另留 `image-size@<2.0.4`→2.0.4 防御性 pin（OSV 确认 2.0.4 无已知漏洞；
+Dependabot 告警元数据滞后仍标"无补丁"）。
 
 ## Makefile 命令
 
@@ -204,6 +208,7 @@ make security-audit
 
 - 每次 `push` 到 `main` 分支
 - 每个 `pull_request`
+- 两者均跳过纯文档变更（`.github/workflows/ci.yml:6-21` 的 `paths-ignore`：`**.md`、`docs/**`、LICENSE、`.gitignore`、`*.svg`、`.editorconfig`）
 
 **检查项目:**
 
@@ -216,8 +221,9 @@ make security-audit
 
 - Rust 侧（`cargo deny check advisories`，v2 advisories）：任何级别
   RustSec 漏洞都令 CI 失败（"Vulnerable" 默认 deny，豁免需显式登记）；
-- JS/TS 侧（pnpm audit）：`--audit-level=moderate` 且 `continue-on-error`
-  ——高危以上报告出来，但不阻塞合并；
+- JS/TS 侧（pnpm audit）：`--audit-level=moderate`，审计失败即失败 job
+  （不再 `continue-on-error` 静默放行）；moderate 及以上漏洞会阻断合并；
+  是否下调阻断等级属维护者策略决定（AUDIT-010）；
 - 许可证违规 → CI 失败（allowlist 机制）
 - 未知依赖来源 → 警告
 

@@ -13,9 +13,9 @@ residuals**.
 
 | Item                                                         | Verdict                              | Evidence |
 | ------------------------------------------------------------ | ------------------------------------ | -------- |
-| E1 Extension-side passkey create/assert dual-gate regression | ✅ Covered                           | See §1   |
+| E1 Extension-side passkey create/assert dual-gate regression | Covered                           | See §1   |
 | E2 OS passkey provider (v3) on-device acceptance             | ⏸ Deferred (on-device prerequisite) | See §2   |
-| E3 Cross-origin iframe passkey hook behavior                 | ✅ Design ruling: no injection       | See §3   |
+| E3 Cross-origin iframe passkey hook behavior                 | Design ruling: no injection       | See §3   |
 
 Net verdict: the v2/v3 protocol, core validation, dual gates, and audit metadata have no
 unexpected gaps; the residuals are all on-device/platform prerequisites (E2, P4.2/P4.3) or

@@ -1,6 +1,7 @@
 # 技术架构
 
-Persona 采用”加密核心 + 多入口客户端 + 可选服务端”的分层架构，所有敏感操作都由本地 Rust 核心库完成。CLI、桌面端、SSH Agent 共享同一套模型/服务/存储，最大化复用能力；可选服务端承担事件收集、自动化 API 与端到端加密同步中继。
+Persona 采用”加密核心 + 多入口客户端 + 可选服务端”的分层架构，所有敏感操作都由本地 Rust 核心库完成。 CLI、桌面端、SSH Agent 共享同一套模型/服务/存储，最大化复用能力；
+可选服务端承担事件收集、自动化 API 与端到端加密同步中继。
 
 概念上，Persona 是**数字身份运行时**：客户端是 UI/adapter，核心是模型与裁决者。六个一级概念（分身、上下文、材料、策略、动作、主体）见核心概念。
 
@@ -160,9 +161,9 @@ flowchart TB
 
 **关键规则**（设计意图与现状）：
 
-- 能读取密码 ≠ 可以导出私钥 —— ✅ 成立（Connect `export`/`sign` 永不可授予 token；本地导出走 CLI 确认，`authorize` 判 `InteractionRequired`）
-- 能使用私钥签名 ≠ 可以取得私钥原文 —— ✅ 成立（SSH Agent 只输出签名，无导出端点；`authorize` 对 `SshKey` 的 Export 在非交互上下文拒绝）
-- 交互场景（用户主动确认）与非交互场景（无人值守脚本）使用不同授权条件 —— ✅ 成立：`InteractionRequired` 在非交互上下文折叠为 `Denied`（fail-closed，不等一个永远不来的确认）；CLI 有 `--yes`/`PERSONA_NON_INTERACTIVE` 旁路（需显式启用）
+- 能读取密码 ≠ 可以导出私钥 —— 成立（Connect `export`/`sign` 永不可授予 token；本地导出走 CLI 确认，`authorize` 判 `InteractionRequired`）
+- 能使用私钥签名 ≠ 可以取得私钥原文 —— 成立（SSH Agent 只输出签名，无导出端点；`authorize` 对 `SshKey` 的 Export 在非交互上下文拒绝）
+- 交互场景（用户主动确认）与非交互场景（无人值守脚本）使用不同授权条件 —— 成立：`InteractionRequired` 在非交互上下文折叠为 `Denied`（fail-closed，不等一个永远不来的确认）；CLI 有 `--yes`/`PERSONA_NON_INTERACTIVE` 旁路（需显式启用）
 
 ## 组件职责
 
@@ -184,4 +185,5 @@ flowchart TB
 5. **受控自动化**：外部应用持 Connect Token 请求凭证，核心验证 Token 的 Principal 绑定、Resource/Action（read/use 子集）scope、过期时刻与 vault 解锁态；scope 拒绝写 `UnauthorizedAccess` 审计。
 6. **可选事件上报**：审计事件先落本地 SQLite（存证源），再由 `core::events` Emitter 尽力异步推送到 server（批量 + 指数退避，失败丢弃不回补）。
 
-此架构让 Persona 在”本地优先 + 端到端加密（服务器只见密文）”的前提下保持高度模块化：客户端新增功能只需调用核心服务；服务端扩展不会接触明文；SSH Agent 与桌面端共享加密与存储实现，降低维护成本。（术语口径见项目简介。）
+此架构让 Persona 在”本地优先 + 端到端加密（服务器只见密文）”的前提下保持高度模块化：客户端新增功能只需调用核心服务； 服务端扩展不会接触明文； SSH Agent 与桌面端共享加密与存储实现，降低维护成本。
+（术语口径见项目简介。 ）

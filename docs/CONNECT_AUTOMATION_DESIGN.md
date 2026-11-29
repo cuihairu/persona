@@ -31,7 +31,8 @@
 **Non-goals (explicitly out of scope for the first stage)**
 
 - **Write paths**: automation does not modify the vault (no create/update/delete). 1P Connect is likewise
-  read-first; the audit attribution, conflict surface, and mistake radius of automation writing to the vault are separate topics (§9).
+  read-first;
+the audit attribution, conflict surface, and mistake radius of automation writing to the vault are separate topics (§9).
 - **passkey / wallet / SSH key private-key surface**: scope excludes sensitive types by default; passkey
   attestation flows through the desktop approval chain, not the token endpoint.
 - **Remote/LAN shape**: only 127.0.0.1 is served. A containerized standalone Connect server and remote automation
@@ -55,17 +56,20 @@
 
 ### DR-1 Deployment shape: listener embedded in the host process (rejected: standalone resident process / container)
 
-The HTTP service is embedded in the **already-unlocked host process**; core ships a framework-agnostic service layer that both hosts reuse:
+The HTTP service is embedded in the **already-unlocked host process**;
+core ships a framework-agnostic service layer that both hosts reuse:
 
 - **A1 Desktop embedded (first)**: start an axum listener inside desktop's tokio runtime.
-  No new process boundary for the keys; desktop exiting = automation stops naturally (honest semantics: automation follows
+  No new process boundary for the keys;
+desktop exiting = automation stops naturally (honest semantics: automation follows
   the unlock session).
 - **A2 CLI `persona connect serve` (later)**: for headless servers/CI long sessions,
   the same core service layer + the same token store (inside the workspace database), foreground process + Ctrl-C
   to quit, no daemonization (systemd user units are configured by the user — the promised example lives in
   [`EXTERNAL_INTEGRATION.md`](./EXTERNAL_INTEGRATION.md), Step 2 "start the listener").
 - **Rejected standalone process/container**: 1P Connect's container shape serves "server-hosted, multi-consumer
-  remote access" — the opposite of the local-first boundary; a standalone local resident process would instead introduce cross-process
+  remote access" — the opposite of the local-first boundary;
+a standalone local resident process would instead introduce cross-process
   key transfer (violating the single boundary of "the unlocked state lives inside the host process") plus a second lifecycle manager.
 - **Dependencies**: axum 0.8 (same version as server/connect-server, an existing workspace precedent;
   desktop's separate workspace has 0.7 — each location's version is decided by its own lockfile) +
@@ -92,7 +96,8 @@ The HTTP service is embedded in the **already-unlocked host process**; core ship
   - `verbs`: `read` (the only legal value at the start; future write paths add enum values).
 - **Storage**: a new table `connect_tokens` inside the workspace database (id, hash, fingerprint,
   scope JSON, created_at, last_used_at, revoked_at, label). Traveling with the database =
-  backups cover it and machine migrations carry it, consistent with "the database is the first source of truth"; **not part of the sync track**
+  backups cover it and machine migrations carry it, consistent with "the database is the first source of truth";
+**not part of the sync track**
   (v1 does not sync; if synced in the future, tokens must still be per-device local assets — registered
   as an open-question input for the sync design).
 - **Verification**: SHA-256, then constant-time comparison; every request bumps `last_used_at` (batch writes are throttled). Revocation takes effect immediately (decided by a table lookup, no caching window — v1 has no token cache;
@@ -113,10 +118,10 @@ The HTTP service is embedded in the **already-unlocked host process**; core ship
 | `/connect/items/{id}`      | GET    | one item, all fields (decrypted JSON; 404 if outside scope)                                                   |
 | `/connect/items/{id}/totp` | POST   | current TOTP code + remaining seconds (reuses the CLI/desktop TOTP parsing path)                              |
 
-- **Response envelope**: follows the server convention `{"ok":true,"data":…}` / `{"ok":false,
-"error":{…}}`; error codes align with the desktop `ApiResponse`, so consumers learn one error-handling shape.
+- **Response envelope**: follows the server convention `{"ok":true,"data":…}` / `{"ok":false,"error":{…}}`; error codes align with the desktop `ApiResponse`, so consumers learn one error-handling shape.
 - **Rate limit**: 120 requests per token per minute (in-memory counter, 429 when exceeded) — guards against an out-of-control
-  polling loop dragging down the host; the cap is hardcoded, not configurable (a bigger config surface means a bigger misuse surface).
+  polling loop dragging down the host;
+the cap is hardcoded, not configurable (a bigger config surface means a bigger misuse surface).
 - **Audit**: every authentication success/failure enters the audit log (token fingerprint, endpoint; the source
   PID is omitted when it cannot be obtained — an honest registration: there is no reliable caller identity on 127.0.0.1).
 
@@ -137,7 +142,8 @@ In addition:
 - **Off by default**: not enabled in settings = no listener is created. The toggle wording follows the THREAT_MODEL
   style and states plainly: "once enabled, local processes can read credentials within a token's grant".
 - **Lock gate**: vault not unlocked (including after auto-lock/manual lock/travel enter) = 503 on all data
-  endpoints + `error: "vault_locked"`; it recovers the moment the vault is unlocked. A valid token against a locked vault does **not** consume
+endpoints + `error: "vault_locked"`; it recovers the moment the vault is unlocked.
+A valid token against a locked vault does **not** consume
   429 quota (a locked-screen automation retry storm cannot brick a token).
 - **Response headers**: `Cache-Control: no-store` (TOTP codes and plaintext fields never enter any
   intermediate cache), `Content-Type` strictly `application/json`.
@@ -164,7 +170,10 @@ Script/SDK ──Bearer pconn_…──> 127.0.0.1:port (axum, inside the host p
              audit: token fingerprint + endpoint + result
 ```
 
-Plaintext fields exist only in host-process memory and the response body; the security of the consumer side (script environment variables, CI logs) is the **consumer's responsibility** — the docs warn plainly "the response contains plaintext, do not write it to logs".
+Plaintext fields exist only in host-process memory and the response body;
+the security of the consumer side (script environment variables,
+CI logs) is the **consumer's responsibility** — the docs warn plainly "the response contains plaintext,
+do not write it to logs".
 
 ## 5. Boundaries against existing systems
 

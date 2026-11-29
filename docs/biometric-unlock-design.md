@@ -9,7 +9,8 @@ This document is the expanded design for the "Biometric Unlock" chapter of `docs
 
 ## 0. Requirement origin
 
-The user's exact words: "unlock by calling OS features", "macOS should support this too", "does Linux / Android / iOS all support it?".
+The user's exact words: "unlock by calling OS features", "macOS should support this too",
+"does Linux / Android / iOS all support it?".
 
 Persona already has one biometric layer (landed 2026-09-21, all three desktop
 platforms): **the master password is custodied in the OS keyring + an OS
@@ -190,7 +191,7 @@ ship Developer ID signing + entitlements; we have no certificate.
 | Route | Mechanism                                                                                                                  | Persistence                                        | Certificate requirement    | Risk                                                  |
 | ----- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------- | ----------------------------------------------------- |
 | A     | DP keychain generic password + SecAccessControl(biometryCurrentSet)                                                        | Survives reboot                                    | Developer ID + entitlement | -34018 under ad-hoc (known)                           |
-| B     | **Non-permanent** SE key (`SecKeyCreateRandomKey` + `kSecAttrTokenIDSecureEnclave` + `kSecAttrIsPermanent: false`) + ECIES | ⚠️ Private key destroyed when the process exits    | None                       | Key cannot be recreated; the blob bricks after reboot |
+| B     | **Non-permanent** SE key (`SecKeyCreateRandomKey` + `kSecAttrTokenIDSecureEnclave` + `kSecAttrIsPermanent: false`) + ECIES | Private key destroyed when the process exits    | None                       | Key cannot be recreated; the blob bricks after reboot |
 | B'    | **Permanent** SE key (same as above but `IsPermanent: true` + AccessControl)                                               | Survives reboot (keychain stores the SE reference) | Pending spike              | Unknown whether creation also hits -34018             |
 
 **Research conclusion (2026-09-26, no local Mac so no on-device verification)**:
@@ -264,8 +265,7 @@ unchanged.
 
 ## 6. Windows: Passport KSP (implementation committed, pending an on-device spike)
 
-The route choice is unchanged: **first choice NCrypt `Microsoft Passport Key
-Storage Provider`** (TPM-protected private key, user authentication enforced by
+The route choice is unchanged: **first choice NCrypt `Microsoft Passport KeyStorage Provider`** (TPM-protected private key, user authentication enforced by
 the Hello policy), second choice WebAuthn platform authenticator. The first
 choice is implemented as
 `desktop/src-tauri/src/biometric/windows_tpm.rs`, **spike-gated** (wired up
@@ -366,8 +366,7 @@ green. Runtime behavior is verified only in the Windows job of `desktop-build`
 and in the on-device spike.
 
 **GitHub runner measurement (2026-09-26, desktop-build)**: the test profile
-**cannot start its binary** on the Windows runner — `0xc0000139
-STATUS_ENTRYPOINT_NOT_FOUND` (the native loader dependency of the Tauri test
+**cannot start its binary** on the Windows runner — `0xc0000139STATUS_ENTRYPOINT_NOT_FOUND` (the native loader dependency of the Tauri test
 binary is missing an export in the runner environment; this repo has never
 compiled the test profile on Windows before). So the runtime behavior of
 Passport KSP **cannot be obtained on the runner**; the probes are only

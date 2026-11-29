@@ -376,7 +376,7 @@ Key points:
 
 ## Cloud Drive Folders (iCloud / Dropbox / WebDAV…)
 
-⚠️ **Do not put a live `identities.db` in a cloud drive's sync folder**.
+**Do not put a live `identities.db` in a cloud drive's sync folder**.
 SQLite assumes it has exclusive write access to the file, and a cloud
 drive's bidirectional sync produces conflict copies and a real risk of
 corruption — this is the most common way people shoot themselves in the

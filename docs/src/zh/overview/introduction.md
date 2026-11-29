@@ -14,7 +14,7 @@
 
 ## 解决方案
 
-Persona 旨在解决上述问题——定位是**本地优先、端到端加密的多分身数字身份运行时（Digital Identity Runtime）**：同一个人的每个分身（Identity）持有独立的身份材料（Material），材料的 reveal / fill / sign 等动作（Action）统一由策略（Policy）裁决，并在上下文（Context）中建议与切换。
+Persona 的定位是**本地优先、端到端加密的多分身数字身份运行时（Digital Identity Runtime）**：同一个人的每个分身（Identity）持有独立的身份材料（Material），材料的 reveal / fill / sign 等动作（Action）统一由策略（Policy）裁决，并在上下文（Context）中建议与切换。
 
 一句话：**Password、SSH、TOTP、Wallet、Passkey 都是身份材料，不是功能列表；1Password 级别的能力是功能基准，不是产品叙事。**
 
@@ -44,7 +44,8 @@ Persona 旨在解决上述问题——定位是**本地优先、端到端加密�
 
 ## 核心概念
 
-Persona 的整个设计建立在六个一级概念上：**分身（Identity）、上下文（Context）、身份材料（Material）、策略（Policy）、动作（Action）**，以及预留的主体（Principal）。详见核心概念——那一组文档是 Persona 的理论基础：概念之间如何分离、各自在代码里的落点、以及哪些仍属规划。
+Persona 的整个设计建立在六个一级概念上：**分身（Identity）、上下文（Context）、身份材料（Material）、策略（Policy）、动作（Action）**，以及预留的主体（Principal）。
+详见核心概念——那一组文档是 Persona 的理论基础：概念之间如何分离、各自在代码里的落点、以及哪些仍属规划。
 
 ## 加密与解锁
 
@@ -78,6 +79,7 @@ Persona 的整个设计建立在六个一级概念上：**分身（Identity）�
 
 ## 发展愿景
 
-同一套身份边界覆盖桌面、浏览器、CLI 和 SSH：每个分身的密钥与凭据本地加密存储，切换分身不改材料，动作（reveal / fill / sign）由策略逐次裁决。Agent（Claude Code / Codex / CI）以受控主体身份进入同一套模型是预留方向，不含实现承诺。
+同一套身份边界覆盖桌面、浏览器、CLI 和 SSH：每个分身的密钥与凭据本地加密存储，切换分身不改材料，动作（reveal / fill / sign）由策略逐次裁决。
+Agent（Claude Code / Codex / CI）以受控主体身份进入同一套模型是预留方向，不含实现承诺。
 
 先把"同一个人的多个分身及其身份材料"组织、保护并授权清楚，再谈更大的平台——模型向上能长成身份运行时，向下始终是本地优先、端到端加密。

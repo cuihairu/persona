@@ -4,7 +4,9 @@
 
 **Master your digital identity. Switch freely with one click.**
 
-This directory is the entry point for Persona's design and security documentation. Milestones: [ROADMAP](./ROADMAP.md). Daily tasks: [TODO](https://github.com/cuihairu/persona/blob/main/todo.md) at the repo root.
+This directory is the entry point for Persona's design and security documentation.
+Milestones: [ROADMAP](./ROADMAP.md).
+Daily tasks: [TODO](https://github.com/cuihairu/persona/blob/main/todo.md) at the repo root.
 
 ## Product & Boundaries
 
@@ -16,7 +18,7 @@ This directory is the entry point for Persona's design and security documentatio
 
 - [ONEPASSWORD_FEATURES](./ONEPASSWORD_FEATURES.md) – Full 1Password feature list (benchmark checklist)
 - [FEATURE_GAP_ANALYSIS](./FEATURE_GAP_ANALYSIS.md) – Persona vs 1Password, current state
-- [DOC_SOURCE_CONSISTENCY_AUDIT](./DOC_SOURCE_CONSISTENCY_AUDIT.md) – Docs-vs-source consistency audit table (three discrepancy buckets, 67 items, 2026-10-13; [Chinese version](./审计-文档一致性.md))
+- [DOC_SOURCE_CONSISTENCY_AUDIT](./DOC_SOURCE_CONSISTENCY_AUDIT.md) – Docs-vs-source consistency audit table (three discrepancy buckets, 67 items (2026-10-13) plus the G2/G2R re-audit rounds (2026-11); [Chinese version](./审计-文档一致性.md))
 
 ## Architecture
 
@@ -27,8 +29,8 @@ This directory is the entry point for Persona's design and security documentatio
 - [NON_INTERACTIVE_MODE](./NON_INTERACTIVE_MODE.md) – Non-interactive mode guide for CI/CD
 - [REMOTE_AUTH](./REMOTE_AUTH.md) – Remote authentication abstraction
 - [KEY_HIERARCHY](./KEY_HIERARCHY.md) – Key hierarchy and KDF paths
-- [E2EE_SYNC_DESIGN](./E2EE_SYNC_DESIGN.md) – E2EE sync design (stages 1–4 landed: device keys / SRP choice / group-key envelope / four conflict-resolution decisions — status and evidence in §10)
-- [sync-group-mode](./sync-group-mode.md) – Cross-device sync (default sync method): dynamic-password + PAKE pairing with no accounts; implementation status marked per batch (S1 protocol + relay implemented, desktop wiring and S2+ not implemented)
+- [E2EE_SYNC_DESIGN](./E2EE_SYNC_DESIGN.md) – E2EE sync design (stages 1–4 landed: device keys / SRP choice / group-key envelope / four conflict-resolution decisions — status and evidence in §11 (Implementation Stage Mapping))
+- [sync-group-mode](./sync-group-mode.md) – Cross-device sync (default sync method): dynamic-password + PAKE pairing with no accounts; implementation status: S1–S5 all implemented (pairing protocol + relay, desktop wiring, snapshot convergence, device surface, self-rescue)
 - [SELF_HOST_SERVER](./SELF_HOST_SERVER.md) – Self-hosted server (deployment, environment variables, API endpoints)
 - [CONNECT_AUTOMATION_DESIGN](./CONNECT_AUTOMATION_DESIGN.md) – Local Connect automation endpoint design (127.0.0.1 HTTP + scope tokens)
 - [CONTEXT_AWARE_DESIGN](./CONTEXT_AWARE_DESIGN.md) – Context-aware identity suggestions design
@@ -56,4 +58,5 @@ This directory is the entry point for Persona's design and security documentatio
 
 ---
 
-_The early scenario-analysis docs (scenarios-analysis / security-requirements) are no longer maintained separately; their content has been merged into [BOUNDARY](https://github.com/cuihairu/persona/blob/main/BOUNDARY.md) and [THREAT_MODEL](./THREAT_MODEL.md)._
+_The early scenario-analysis docs (scenarios-analysis / security-requirements) are no longer maintained separately;
+their content has been merged into [BOUNDARY](https://github.com/cuihairu/persona/blob/main/BOUNDARY.md) and [THREAT_MODEL](./THREAT_MODEL.md)._

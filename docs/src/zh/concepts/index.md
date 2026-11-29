@@ -1,6 +1,7 @@
 # 核心概念
 
-Persona 围绕六个一级概念组织：**Identity（分身）、Context（上下文）、Material（身份材料）、Policy（策略）、Action（动作）**，以及预留的 **Principal（主体）**。它们共同回答一个问题：
+Persona 围绕六个一级概念组织：**Identity（分身）、Context（上下文）、Material（身份材料）、Policy（策略）、Action（动作）**，以及预留的 **Principal（主体）**。
+它们共同回答一个问题：
 
 > 一个人（或一个 Agent、一台设备）在某个数字环境中，以哪个身份、持有哪些身份材料、通过什么策略、执行什么动作？
 
@@ -38,12 +39,12 @@ flowchart TB
 
 | 概念      | 现状                              | 主要落点                                                               |
 | --------- | --------------------------------- | ---------------------------------------------------------------------- |
-| Identity  | ✅ 已实现                         | `identities` 表 + active 指针（见用户手册：身份）                      |
-| Material  | ✅ 已实现                         | credentials / crypto_wallets / passkeys 表（见[身份材料](./material)） |
-| Policy    | 🟡 已实现为安全硬门槛，部分可配置 | origin binding、user gesture、SSH 策略、审批闸门（见[策略](./policy)） |
-| Action    | 🟡 协议层已分离                   | bridge 请求类型 + 授权闸门（见[动作](./action)）                       |
-| Context   | 🟡 部分机制已落地                 | origin binding、按身份过滤、站点默认值（见[上下文](./context)）        |
-| Principal | ⬜ 预留，未实现                   | 方向见[主体](./principal)                                              |
+| Identity  | 已实现                         | `identities` 表 + active 指针（见用户手册：身份）                      |
+| Material  | 已实现                         | credentials / crypto_wallets / passkeys 表（见[身份材料](./material)） |
+| Policy    | 已实现为安全硬门槛，部分可配置 | origin binding、user gesture、SSH 策略、审批闸门（见[策略](./policy)） |
+| Action    | 协议层已分离                   | bridge 请求类型 + 授权闸门（见[动作](./action)）                       |
+| Context   | 部分机制已落地                 | origin binding、按身份过滤、站点默认值（见[上下文](./context)）        |
+| Principal | 预留，未实现                   | 方向见[主体](./principal)                                              |
 
 > 「已实现」指代码里存在并可测试；「部分落地」指机制存在但未抽象成一级模型，
 > 或只有部分入口使用；「预留」指设计方向，不含实现承诺。

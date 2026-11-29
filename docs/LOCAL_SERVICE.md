@@ -13,7 +13,9 @@
 > for the same caveat at protocol level, and `STORAGE_AND_SYNC.md` for how
 > storage/sync actually works today.
 
-This document explains how Persona’s clients (CLI, desktop/Tauri app, browser extension, SSH agent, and future mobile apps) communicate with the core vault, and how users can choose between local-only, self-hosted, or Persona-managed storage/sync options.
+This document explains how Persona’s clients (CLI, desktop/Tauri app, browser extension, SSH agent,
+and future mobile apps) communicate with the core vault, and how users can choose between local-only, self-hosted,
+or Persona-managed storage/sync options.
 
 ## Goals
 

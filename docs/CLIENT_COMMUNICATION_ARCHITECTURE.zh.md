@@ -19,7 +19,8 @@
 > [`STORAGE_AND_SYNC.md`](https://github.com/cuihairu/persona/blob/main/docs/STORAGE_AND_SYNC.md)。本文其余内容按设计稿阅读，
 > 供未来实现对照。
 
-Persona 数字身份管理系统的**目标架构**是统一的客户端通信设计：设想所有客户端（CLI、桌面应用、浏览器扩展、SSH Agent）通过一套标准化的 IPC 协议与本地服务进行通信。该设计当前**未实现**（现状见上方 Status 块与 `LOCAL_SERVICE.md`）；下文以设计态措辞描述目标形态。
+Persona 数字身份管理系统的**目标架构**是统一的客户端通信设计：设想所有客户端（CLI、桌面应用、浏览器扩展、SSH Agent）通过一套标准化的 IPC 协议与本地服务进行通信。
+该设计当前**未实现**（现状见上方 Status 块与 `LOCAL_SERVICE.md`）； 下文以设计态措辞描述目标形态。
 
 ## 架构概览
 

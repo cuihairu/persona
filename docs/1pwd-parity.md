@@ -155,7 +155,8 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 
 ## imac 实装与并排截图（T4，2026-11-29 persona 侧完成）
 
-执行通道：fleetd `dispatch-file` 派单 imac executor。Chrome **158.0.8127.89**（品牌版，用户当日安装）独立 profile。证据 7 件已回传：`~/.cache/persona-ui-shots/imac-t4/`（源 imac `C:\Users\cui\workspaces\t4-evidence\`）。
+执行通道：fleetd `dispatch-file` 派单 imac executor。 Chrome **158.0.8127.89**（品牌版，用户当日安装）独立 profile。
+证据 7 件已回传：`~/.cache/persona-ui-shots/imac-t4/`（源 imac `C:\Users\cui\workspaces\t4-evidence\`）。
 
 - [x] 加载 unpacked（弹窗）——`shot0-extensions.png`（chrome://extensions 实装，ID `nnemicmpigkgcijocffhifgeeofbaejn`）+ `shot1-popup.png`（未配对初始态如实截：Disconnected / Not connected / 生成器在位）。品牌 Chrome 158 忽略 `--load-extension`，实装走 CDP `Extensions.loadUnpacked`（F3）。
 - [x] 生成器——`shot2-generator.png`（字符模式）+ `shot2b-generator-passphrase.png`（词组模式）；两图如实记录桥接生成回 `unknown_type: generate_password`（F2 现场证据）。
@@ -176,7 +177,8 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 
 ## Android 模拟器对照（2026-11-29，文档级）
 
-用户裁定口径：本机网络对 Google 全域不可达（`google.com` / `play.google.com` / `android.clients.google.com` / `f-droid.org` 实测均 000；本机 ：8888 探测非通 Google 代理）→ 1Password Android 无合规 APK 来源（官方仅 Play 分发，第三方镜像按红线拒用）→ **1P 侧按官方文档对齐，无实机截图**；persona 侧实机走查。
+用户裁定口径：本机网络对 Google 全域不可达（`google.com` / `play.google.com` / `android.clients.google.com` / `f-droid.org` 实测均 000；
+本机 ：8888 探测非通 Google 代理）→ 1Password Android 无合规 APK 来源（官方仅 Play 分发，第三方镜像按红线拒用）→ **1P 侧按官方文档对齐，无实机截图**； persona 侧实机走查。
 
 - persona 实机：本机 KVM AVD `persona-m1`（android-33 google_apis x86_64 320x640，无 Play Store），冷启动，APK `app-debug.apk`（24.6MB）。新鲜度证明：gradle `:app:assembleDebug` 全任务 UP-TO-DATE ＝ APK 输入与 `1290d9f` 源码树逐字节一致（含 mobile/rust 原生库），未重编。
 - 证据 9 件：`~/.cache/persona-ui-shots/android-m3/`（ps0-ps7 + NOTES.md；demo 主密码在 NOTES）。
@@ -214,7 +216,8 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 
 ## T6b：1Password trial 建户 + persona 全配对 + px 并排截图（2026-11-29，imac executor）
 
-执行通道：fleetd `dispatch-file` 派单 imac（经 machine.rs Windows 启动修复 `542f783` 后真实跑通）。证据 28 件回传：`~/.cache/persona-ui-shots/t6/`（源 imac `C:\Users\cui\workspaces\t6-evidence\`，NOTES 全程记录）。
+执行通道：fleetd `dispatch-file` 派单 imac（经 machine.rs Windows 启动修复 `542f783` 后真实跑通）。
+证据 28 件回传：`~/.cache/persona-ui-shots/t6/`（源 imac `C:\Users\cui\workspaces\t6-evidence\`，NOTES 全程记录）。
 
 ### 落地事实
 

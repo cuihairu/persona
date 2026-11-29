@@ -4,7 +4,8 @@
 
 ## Overview
 
-Persona SSH Agent is a developer-friendly SSH agent implementation that stores SSH keys securely in the Persona encrypted vault, with enterprise-grade policy controls and biometric authentication.
+Persona SSH Agent is a developer-friendly SSH agent implementation that stores SSH keys securely in the Persona encrypted vault,
+with enterprise-grade policy controls and biometric authentication.
 
 ## Features
 

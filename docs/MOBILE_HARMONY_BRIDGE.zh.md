@@ -28,7 +28,7 @@ DevEco/OpenHarmony SDK，实现等该环境到位。**
    OHOS SDK 的 native 工具链（NDK clang 包装）提供 `CC_aarch64_unknown_linux_ohos` 等变量。
    产物落 `entry/libs/<abi>/libpersona_mobile.so`。
 2. **C shim**（`entry/src/main/cpp/napi_init.cpp` + `CMakeLists.txt`，DevEco 默认模板）：
-   声明 C ABI（与 `include/Persona.h` 同签名），经 CMake `IMPORTED` target 按 ABI 链接
+   声明 C ABI（与 `mobile/ios/include/Persona.h` 同签名），经 CMake `IMPORTED` target 按 ABI 链接
    预构建 `.so`，注册一个 napi 模块（`persona_mobile`），导出：`personaInit`、
    `personaVersion`、`personaServiceInit`、`personaServiceUnlock`、`personaServiceLock`、
    `personaServiceIsUnlocked`、`personaShutdown`、`personaCredentialSearch`、
@@ -52,8 +52,7 @@ DevEco/OpenHarmony SDK，实现等该环境到位。**
 
 ## 构建与验证链
 
-- **现有 Linux 舰队机可做**：两个 ohos target 的 rust 交叉构建 + `cargo test -p
-persona-mobile`（宿主机）+ shim 无关单测。CI 可仿照 Android job 并列接入。
+- **现有 Linux 舰队机可做**：两个 ohos target 的 rust 交叉构建 + `cargo test -ppersona-mobile`（宿主机）+ shim 无关单测。CI 可仿照 Android job 并列接入。
 - **需 DevEco Studio（仅 Windows/macOS）**：`hvigorw assembleHap`、模拟器、`hdc install`
   与真机走查。验收配方同 Android P0 轮：init → 解锁 → 锁定 → 再解锁 → 凭据列表 →
   注册 → SRP 登录 → 设备清单，再用第二台设备登录触发 herald NOTICE。

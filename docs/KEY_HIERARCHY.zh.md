@@ -28,7 +28,8 @@ Persona 当前有六条不同的基于密码的 KDF 路径。它们服务于不�
 
 注意：钱包 keystore 行（最后一行）与上面的 PERSENC1 是**独立**路径——算法相同，用途与 salt 域不同。两者不可混用。
 
-PBKDF2 迭代次数与 Argon2 参数必须每季度复审（见 `THREAT_MODEL.md`）。提升参数时，应以 re-wrap/re-encrypt 迁移方式应用变更，而非原地修改，使现有行保持可读、legacy 行在下次写入时升级。主密钥迭代数之所以按库持久化，正是出于这个原因：迭代数是派生输入，必须随其包裹的库一起走。
+PBKDF2 迭代次数与 Argon2 参数必须每季度复审（见 `THREAT_MODEL.md`）。
+提升参数时，应以 re-wrap/re-encrypt 迁移方式应用变更，而非原地修改，使现有行保持可读、legacy 行在下次写入时升级。 主密钥迭代数之所以按库持久化，正是出于这个原因：迭代数是派生输入，必须随其包裹的库一起走。
 
 > **最近评审：2026-10-12**（`docs/review/2026-10-12-kdf-parameter-review.md`）：各 Argon2id 路径恰在 OWASP 下限、PERSENC1 在下限以上——均维持；**PBKDF2-HMAC-SHA256 100k 低于 OWASP 现行建议（600k）**，升级走 re-wrap 迁移的提案已登记、等用户拍板，拍板前参数不动。
 >

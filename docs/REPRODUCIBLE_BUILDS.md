@@ -17,7 +17,8 @@ measurement method, the measured data, and the re-verification commands.
 
 ## Measured Baseline (2026-09-24)
 
-Method: two consecutive `tauri build --bundles deb` runs on the same source tree (before the second, `touch src-tauri/src/main.rs` to force recompiling the main crate + relinking), comparing artifacts layer by layer.
+Method: two consecutive `tauri build --bundles deb` runs on the same source tree (before the second,
+`touch src-tauri/src/main.rs` to force recompiling the main crate + relinking), comparing artifacts layer by layer.
 
 | Layer                                           | Result                                                                                                                                                                                                 |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -28,7 +29,8 @@ Method: two consecutive `tauri build --bundles deb` runs on the same source tree
 | gzip headers (both tar.gz layers)               | Identical across both runs: the bundler already zeroes the gzip mtime and sets the OS byte to 0xff (tauri-bundler 2.x uses flate2, no time traces)                                                     |
 | Raw deb as a whole                              | `d777883b…` vs `3fd1d15f…` (**not reproducible**; the only source is the tar-layer differences above)                                                                                                  |
 
-Conclusion: **all irreproducibility is concentrated in the tar mtime and owner at the deb packaging layer**; compilation and frontend artifacts are already deterministic.
+Conclusion: **all irreproducibility is concentrated in the tar mtime and owner at the deb packaging layer**;
+compilation and frontend artifacts are already deterministic.
 
 ## Normalization: `scripts/normalize-deb.sh`
 
@@ -183,7 +185,7 @@ Three full builds (`--docker` mode; in-container cargo full build 9m40s–12m12s
 ## Dependency Input Pinning Status
 
 - `Cargo.lock` ×2 (root workspace + desktop/src-tauri) committed;
-- `pnpm-lock.yaml` committed; tauri-cli 2.12.1 / vite ^8.3.4 pinned by lockfiles;
+- `pnpm-lock.yaml` committed; tauri-cli 2.12.6 / vite ^8.3.8 pinned by lockfiles;
 - Static resources such as icons and polkit policy committed (no generated artifacts);
 - **Container pinning (2026-09-24)**: both FROM lines of `docker/Dockerfile.server` are
   digest-pinned (closing the CI release surface's float) —

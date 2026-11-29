@@ -5,7 +5,8 @@
 Status: **Stages 1+2 implemented** (2026-10-12: core `ContextService` + `context.toml`
 parsing + `persona suggest [--json]` + `persona context map/get/unmap/status`;
 2026-10-13, stage 2: `persona shell-hook` (bash/zsh snippet, PS1 prefix ⛵ candidate) +
-`persona use` (= an alias for switch; the audit entry carries the reason when the top suggestion is confirmed) + history learning
+`persona use` (= an alias for switch;
+the audit entry carries the reason when the top suggestion is confirmed) + history learning
 (migration 020 `context_learn`/`context_settings`, off by default,
 `persona context learn on|off|status|clear`, suggestion weight 0.7, 30-day window);
 2026-10-13, stage 3: `persona ssh run --host` prints a suggestion line using the target host as its only signal
@@ -13,17 +14,20 @@ parsing + `persona suggest [--json]` + `persona context map/get/unmap/status`;
 (the CLI first verifies the name exists, and the agent loads only
 that identity's keys under `PERSONA_AGENT_IDENTITY`, failing closed);
 2026-10-14, stage 4 bridge half: the bridge protocol's `get_suggestions` accepts optional `host`/`cwd` signals,
-the response gains a `context` field and items gain an `identity` annotation, and the suggested identity's credentials merge into the candidate list ranked first
+the response gains a `context` field and items gain an `identity` annotation,
+and the suggested identity's credentials merge into the candidate list ranked first
 (shared with `persona suggest` through core `suggest()`; `PERSONA_NO_CONTEXT` switches the whole layer off;
 corrupt mappings degrade silently); same day, browser half: the popup consumes `context`/`identity` — ordering
-follows the bridge-side order (the suggested identity is already ranked first), each entry is labeled with its identity name, and one line at the top reads "Context suggests X"
+follows the bridge-side order (the suggested identity is already ranked first),
+each entry is labeled with its identity name, and one line at the top reads "Context suggests X"
 (`autofillUx.ts` pure-function test, 5 cases). Remaining: the desktop tray candidate.
 Related: [Core concept: context](https://github.com/cuihairu/persona/blob/main/docs/src/concepts/context.md),
 [ROADMAP M7](ROADMAP.md#milestone-7-identity-runtime-positioning-concepts-feature-track-follows).
 
 ## 1. Goals and positioning
 
-The next step after autofill is **identity suggestion**: when the user enters a directory, opens a repository, or connects to a
+The next step after autofill is **identity suggestion**: when the user enters a directory, opens a repository,
+or connects to a
 host, Persona should know "which identity is most likely now" and rank it first — rather than leaving the
 user to pick by hand among six identities.
 
@@ -57,17 +61,19 @@ User confirms → persona switch (the only identity-change path, audited)
 
 | Dimension | Signal                                                                    | Source                                               | Reliability                                                               | In v1?        |
 | --------- | ------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------- | ------------- |
-| Terminal  | `cwd`                                                                     | `std::env::current_dir`                              | Scripts can forge it, but suggestions do not authorize, so it is harmless | ✅            |
-| Git       | Walk up from `cwd` to `.git`, read `remote origin` → forge and owner/repo | Shell call into git, or `git2`                       | High                                                                      | ✅            |
-| Terminal  | `hostname`                                                                | `gethostname` / `PERSONA_HOST` override              | High (can be changed via env var; see below)                              | ✅            |
-| Terminal  | Parent process chain (is the shell interactive)                           | `/proc/<ppid>/comm` heuristic                        | Medium; only prompt on an interactive TTY, leave scripts alone            | ⚠️ Stage 2    |
-| SSH       | Host / key requested by the agent                                         | Existing agent policy input                          | High                                                                      | ✅ (stage 3)  |
-| Browser   | page origin / per-site default                                            | Existing autofillDefaults                            | High                                                                      | ⚠️ Stage 4    |
-| Desktop   | Current window/project                                                    | Tauri side                                           | Medium                                                                    | ⚠️ Stage 4    |
-| Device    | Machine role (dev-pc / laptop / server)                                   | Hostname convention, or `~/.persona/machine-profile` | User self-declared                                                        | ✅ (optional) |
+| Terminal  | `cwd`                                                                     | `std::env::current_dir`                              | Scripts can forge it, but suggestions do not authorize, so it is harmless | 已实现            |
+| Git       | Walk up from `cwd` to `.git`, read `remote origin` → forge and owner/repo | Shell call into git, or `git2`                       | High                                                                      | 已实现            |
+| Terminal  | `hostname`                                                                | `gethostname` / `PERSONA_HOST` override              | High (can be changed via env var; see below)                              | 已实现            |
+| Terminal  | Parent process chain (is the shell interactive)                           | `/proc/<ppid>/comm` heuristic                        | Medium; only prompt on an interactive TTY, leave scripts alone            | Stage 2    |
+| SSH       | Host / key requested by the agent                                         | Existing agent policy input                          | High                                                                      | yes (stage 3)  |
+| Browser   | page origin / per-site default                                            | Existing autofillDefaults                            | High                                                                      | Stage 4    |
+| Desktop   | Current window/project                                                    | Tauri side                                           | Medium                                                                    | Stage 4    |
+| Device    | Machine role (dev-pc / laptop / server)                                   | Hostname convention, or `~/.persona/machine-profile` | User self-declared                                                        | yes (optional) |
 
-Privacy boundary: all signals are computed locally and never leave the machine; suggestion history never enters sync and never enters the server;
-the audit log records only "which suggestion the user confirmed" (reusing the existing switch audit), never the signal itself.
+Privacy boundary: all signals are computed locally and never leave the machine;
+suggestion history never enters sync and never enters the server;
+the audit log records only "which suggestion the user confirmed" (reusing the existing switch audit),
+never the signal itself.
 
 ## 4. Suggestion algorithm v1 (deterministic scoring)
 
@@ -104,14 +110,17 @@ identity = "Ops"
 Off by default; once `persona context learn on` is set, every `persona switch` writes
 `(identity, cwd_hash, host, ts)` into a new SQLite table (local, never synced).
 When suggesting, one learned candidate is produced from "how recently the same signal group was used". Rationale:
-learning builds on behavior the user already has, and the result only affects the default, so the risk is low; but keeping it off by default
+learning builds on behavior the user already has, and the result only affects the default, so the risk is low;
+but keeping it off by default
 preserves the "no surprises" principle.
 
 ## 5. User model and data
 
 - Mapping table: `~/.persona/context.toml` (global) + optional `$repo/.persona/context.toml`
-  (inside the repository; ignored by `.gitignore` by default — sharing identity preferences across a repository is a team decision,
-  so nothing is auto-shared; an in-repo **plaintext** mapping may only reference identity names and never touches key material);
+  (inside the repository;
+ignored by `.gitignore` by default — sharing identity preferences across a repository is a team decision,
+  so nothing is auto-shared;
+an in-repo **plaintext** mapping may only reference identity names and never touches key material);
 - Override chain (highest precedence first): environment variable `PERSONA_CONTEXT_OVERRIDE=<identity>` >
   in-repo mapping > global mapping > history learning > active identity;
 - Identity name references share their source with `persona switch` (if the name check fails, skip that candidate and warn).
@@ -127,17 +136,21 @@ preserves the "no surprises" principle.
 - **Bridge protocol (stage 4, implemented 2026-10-14)**: a `get_suggestions` request may carry
   optional `host`/`cwd` fields; the serving side (the bridge, not the server) scores with the **same** core
   `suggest()`: the response gains `context` (identity/score/reason), items gain an
-  `identity` annotation, and the suggested identity's credentials merge into the candidates ranked first (cards merge the same way) —
+  `identity` annotation,
+and the suggested identity's credentials merge into the candidates ranked first (cards merge the same way) —
   backward compatible: with fields omitted / no mappings, behavior matches today (no `context` in the response,
-  legacy extension shape unchanged); the extension side (`popup.ts`) consumes the same response: ordering follows the bridge-side order,
-  each entry is labeled with its identity name, and one context hint line sits at the top (`autofillUx.ts` pure function;
+  legacy extension shape unchanged);
+the extension side (`popup.ts`) consumes the same response: ordering follows the bridge-side order,
+  each entry is labeled with its identity name,
+and one context hint line sits at the top (`autofillUx.ts` pure function;
   `nativeBridge.ts` types gain the optional `identity`/`context` fields);
 - **SSH (stage 3)**: the host dimension already present in agent policy feeds into ContextService —
   when touching `*.company.com`, suggest the Work identity; `--identity` moves from reserved to a filter.
 
 ### 6.1 Why not debut in the bridge protocol
 
-The browser extension is the highest-frequency entry point today, but it already has a baseline suggestion from "per-site default + active identity";
+The browser extension is the highest-frequency entry point today,
+but it already has a baseline suggestion from "per-site default + active identity";
 cwd/host signals are worth the most in terminal scenarios. v1 locks onto the CLI, gets ContextService
 proven in core, and only then rolls out horizontally to the browser and desktop.
 
@@ -163,7 +176,8 @@ proven in core, and only then rolls out horizontally to the browser and desktop.
 1. Opt-in auto-switch: allow a direct switch when there is a single high-confidence candidate? (Leaning: revisit in v2;
    v1 only prompts) — the review's "one-click switch" vision is landed here as "suggestion + one-click confirm";
 2. Should the history learning table reuse the sync channel for cross-device consistency? (Leaning: tombstone semantics
-   are too heavy; v1 can stay local, and cross-device can be assessed later as "per-device learning + a synced global mapping table");
+   are too heavy;
+v1 can stay local, and cross-device can be assessed later as "per-device learning + a synced global mapping table");
 3. Should suggestion results feed the desktop "recently used" ordering? (Does not affect this design; pure UI layer).
 
 ## 10. Failure modes and fallback

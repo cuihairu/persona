@@ -6,7 +6,8 @@
 
 ## 1. 背景与目标
 
-Passkey 是 WebAuthn/FIDO2 的可发现凭据（discoverable credential）：每个 relying party（RP，即网站）一对 ES256 密钥，私钥不出验证器。1Password/Bitwarden 的做法是把自己实现为**软件验证器**：私钥加密存在保险库里，随库同步，浏览器侧拦截 `navigator.credentials` 并用库中私钥完成注册/断言。
+Passkey 是 WebAuthn/FIDO2 的可发现凭据（discoverable credential）：每个 relying party（RP，即网站）一对 ES256 密钥，私钥不出验证器。
+1Password/Bitwarden 的做法是把自己实现为**软件验证器**：私钥加密存在保险库里，随库同步，浏览器侧拦截 `navigator.credentials` 并用库中私钥完成注册/断言。
 
 Persona 的目标：把 passkey 作为一种身份材料（identity material），与密码、TOTP、SSH key 同等对待——身份域隔离、per-item key 加密、可审计、浏览器无感填充。
 
@@ -60,7 +61,8 @@ RP 侧校验与我们相关的规则：
 
 关键决策：**私钥只存在于 core 进程内存（解锁态），扩展永远只搬运请求参数与签名结果**。这与现有 `request_fill`（扩展拿填充值）不同——passkey 连敏感值都不给扩展，只给非敏感的公钥产物。
 
-信任边界沿用 `BRIDGE_PROTOCOL.md`：配对 + HMAC + 短期会话 + origin 绑定 + user gesture；新增 core 侧 origin↔rp_id 校验作为最后一道防线（扩展被攻破也不能为错域签名）。
+信任边界沿用 `BRIDGE_PROTOCOL.md`：配对 + HMAC + 短期会话 + origin 绑定 + user gesture；
+新增 core 侧 origin↔rp_id 校验作为最后一道防线（扩展被攻破也不能为错域签名）。
 
 ## 5. 数据模型与存储
 
@@ -124,7 +126,8 @@ pub struct PasskeyItem {
 }
 ```
 
-core 校验 rp_id 与 origin 匹配后，返回非敏感摘要：`[{id, rp_id, user_name, user_display_name, created_at}]`。**不返回 credential_id 之外的字节**。
+core 校验 rp_id 与 origin 匹配后，返回非敏感摘要：`[{id, rp_id, user_name, user_display_name, created_at}]`。
+**不返回 credential_id 之外的字节**。
 
 ### 7.2 passkey_create — 注册（attestation）
 
@@ -165,11 +168,14 @@ core 侧流程：
 }
 ```
 
-core 侧流程：同 7.3 的 origin↔rp_id 校验 → 组装 `authenticator_data`（UP|UV，signCount=0，无 AT）→ `signature = ES256_sign(priv, auth_data ‖ SHA256(client_data_json))`（DER；签名对象顺序遵循 WebAuthn 标准 §6.5.6：authenticatorData 在前，clientDataHash 在后）→ 返回 `{credential_id_b64, authenticator_data_b64, signature_der_b64}` → 审计 `passkey_asserted{rp_id, origin, item_id, result}`。
+core 侧流程：同 7.3 的 origin↔rp_id 校验 → 组装 `authenticator_data`（UP|UV，signCount=0，无 AT）→ `signature = ES256_sign(priv,auth_data ‖ SHA256(client_data_json))`（DER；
+签名对象顺序遵循 WebAuthn 标准 §6.5.6：authenticatorData 在前，clientDataHash 在后）→ 返回 `{credential_id_b64, authenticator_data_b64,signature_der_b64}` → 审计 `passkey_asserted{rp_id, origin, item_id, result}`。
 
 ### 7.4 版本兼容
 
-`protocol_version` 升 2；v1 扩展收到未知消息返回既有 `unknown_type` 错误码，向后兼容。协议文档增补三节 + 错误码：`passkey_rp_mismatch`、`passkey_alg_unsupported`、`passkey_item_not_found`。（初稿曾列 `passkey_origin_mismatch`——代码从不产生该错误码，origin↔rp_id 不匹配统一走 `passkey_rp_mismatch`。）
+`protocol_version` 升 2； v1 扩展收到未知消息返回既有 `unknown_type` 错误码，向后兼容。
+协议文档增补三节 + 错误码：`passkey_rp_mismatch`、`passkey_alg_unsupported`、`passkey_item_not_found`。
+（初稿曾列 `passkey_origin_mismatch`——代码从不产生该错误码，origin↔rp_id 不匹配统一走 `passkey_rp_mismatch`。 ）
 
 ## 8. 浏览器扩展集成
 
@@ -187,7 +193,8 @@ core 侧流程：同 7.3 的 origin↔rp_id 校验 → 组装 `authenticator_dat
 
 ### 8.3 平台限制说明（写进用户文档）
 
-Safari 不支持 main-world 注入拦截 WebAuthn——Safari host shell 下的 passkey 依赖 Phase 4 OS provider。Chromium（Chrome/Edge/Brave）v1 全覆盖。
+Safari 不支持 main-world 注入拦截 WebAuthn——Safari host shell 下的 passkey 依赖 Phase 4 OS provider。
+Chromium（Chrome/Edge/Brave）v1 全覆盖。
 
 ## 9. 安全设计
 
@@ -237,7 +244,8 @@ Safari 不支持 main-world 注入拦截 WebAuthn——Safari host shell 下的 
 
 ## 13.1 P4 实施计划（OS passkey provider + conditional mediation，2026-09-22 细化）
 
-P4 的两项是**同一工作流**：浏览器的 conditional-UI 下拉对扩展不可见（§2、§8.1），Persona 条目要出现在原生 passkey 选择 UI，唯一途径是向 OS 注册凭据提供方。JS 侧拦截 `mediation: "conditional"` 并自造 UI 会破坏原生 passkey 回退，明确不做。
+P4 的两项是**同一工作流**：浏览器的 conditional-UI 下拉对扩展不可见（§2、§8.1），Persona 条目要出现在原生 passkey 选择 UI，唯一途径是向 OS 注册凭据提供方。
+JS 侧拦截 `mediation: "conditional"` 并自造 UI 会破坏原生 passkey 回退，明确不做。
 
 先决条件：macOS / Windows 真机与签名环境（本仓库 Linux CI 只做协议与 core 回归）。
 

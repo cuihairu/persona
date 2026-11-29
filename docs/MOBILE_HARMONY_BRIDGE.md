@@ -32,7 +32,7 @@ returned JSON heap string into a `napi_value`, `persona_free_string` it, return.
    toolchain (NDK clang wrapper) supplies `CC_aarch64_unknown_linux_ohos` et al.
    Artifacts land in `entry/libs/<abi>/libpersona_mobile.so`.
 2. **C shim** (`entry/src/main/cpp/napi_init.cpp` + `CMakeLists.txt`, the DevEco default
-   template): declares the C ABI (same signatures as `include/Persona.h`), links the
+   template): declares the C ABI (same signatures as `mobile/ios/include/Persona.h`), links the
    prebuilt `.so` via an `IMPORTED` CMake target per ABI, and registers one napi module
    (`persona_mobile`) exporting: `personaInit`, `personaVersion`,
    `personaServiceInit`, `personaServiceUnlock`, `personaServiceLock`,

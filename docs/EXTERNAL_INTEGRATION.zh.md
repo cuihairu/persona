@@ -12,7 +12,8 @@
 | **CLI（`persona secrets`）** | shell 脚本、Makefile、Terraform/K8s 声明式工具                                                       | 仅 persona CLI 在 PATH                 |
 | ~~库引用~~                   | **不推荐**：core crate 无稳定 API/版本承诺，且要求消费者进程拿到主密码才能解锁——等价于交出整个保险库 | —                                      |
 
-权限模型对两种形态一致：授权由 `core/src/authz.rs` 的统一裁决点 `authorize(principal, resource, action, ctx)` 执行（动词 `read/use/export/sign`；Connect token 主体只能拿到 `read/use`，经 HTTP 只暴露 `read`）。export（明文批量导出）与 sign（SSH 签名）对 token 主体**不可授予**。
+权限模型对两种形态一致：授权由 `core/src/authz.rs` 的统一裁决点 `authorize(principal, resource, action, ctx)` 执行（动词 `read/use/export/sign`；
+Connect token 主体只能拿到 `read/use`，经 HTTP 只暴露 `read`）。 export（明文批量导出）与 sign（SSH 签名）对 token 主体**不可授予**。
 
 ---
 
@@ -50,7 +51,7 @@ pconn_C-LUE7XcPUhlPMdbh6v7Rx_Z6GzrbDqRDqx_DN_1Yrg
   persona connect token revoke 20a19e6d-9d42-4851-b2e7-d8da03f9049b   # 或 4b322627054123fd
   ```
 
-  实测：revoke 成功输出 `✓ Token 67474c13-3496-4f71-a08c-1dc01644b2b7 revoked`，随后该 token 的请求立刻 401。
+  实测：revoke 成功输出 `Token 67474c13-3496-4f71-a08c-1dc01644b2b7 revoked`，随后该 token 的请求立刻 401。
 
 - `persona connect token list` 状态列：`active`（绿）/ `revoked`（红）/ `expired`（黄，按 `expires_at` 现算），附 `never used` / `last used …` / `revoked at …` 与 `expires at …` 行。
 
@@ -165,7 +166,8 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $B/items/<id>/totp
 
 ## 端点参考（实测响应）
 
-所有响应带 `content-type: application/json` 与 `cache-control: no-store`；成功包络 `{"ok":true,"data":…}`，错误包络 `{"ok":false,"error":{"code","message"}}`。
+所有响应带 `content-type: application/json` 与 `cache-control: no-store`；
+成功包络 `{"ok":true,"data":…}`，错误包络 `{"ok":false,"error":{"code","message"}}`。
 
 ### `GET /health` — 免认证存活探针
 

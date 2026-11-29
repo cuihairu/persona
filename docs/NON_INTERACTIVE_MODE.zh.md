@@ -348,7 +348,7 @@ for cred in credentials:
 
 ### 主密码处理
 
-⚠️ **安全警告：** 在环境变量中设置 `PERSONA_MASTER_PASSWORD` 可能使你的密码暴露在：
+**安全警告：** 在环境变量中设置 `PERSONA_MASTER_PASSWORD` 可能使你的密码暴露在：
 
 - 进程列表（`ps aux`）
 - Shell 历史

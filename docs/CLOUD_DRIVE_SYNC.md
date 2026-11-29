@@ -30,7 +30,7 @@ you can't sync), and the cloud provider could in principle delete or roll back
 files (logged honestly in the threat model — same "don't trust the server"
 stance as the cross-device mode).
 
-> ⚠️ **Hard rule** (carried over from `STORAGE_AND_SYNC.md` §"Cloud Drive
+> **Hard rule** (carried over from `STORAGE_AND_SYNC.md` §"Cloud Drive
 > Folders"): **never put a live `identities.db` in a cloud-drive folder.**
 > SQLite assumes exclusive write access; a cloud folder's bidirectional sync
 > produces conflict copies and real corruption risk. This transport writes only

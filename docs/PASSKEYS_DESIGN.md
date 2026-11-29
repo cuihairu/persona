@@ -6,9 +6,15 @@ Status: Design draft (pending review) · Date: 2026-09-13 · Roadmap: Milestone 
 
 ## 1. Background and Goals
 
-A passkey is a WebAuthn/FIDO2 discoverable credential: one ES256 key pair per relying party (RP, i.e. a website), with the private key never leaving the authenticator. 1Password and Bitwarden both implement themselves as **software authenticators**: the private key is encrypted inside the password vault, syncs with the vault, and a browser-side hook intercepts `navigator.credentials` to complete registration/assertion with the vault's private key.
+A passkey is a WebAuthn/FIDO2 discoverable credential: one ES256 key pair per relying party (RP, i.e.
+a website), with the private key never leaving the authenticator.
+1Password and Bitwarden both implement themselves as **software authenticators**: the private key is encrypted inside the password vault,
+syncs with the vault,
+and a browser-side hook intercepts `navigator.credentials` to complete registration/assertion with the vault's private key.
 
-Persona's goal: treat passkeys as a form of identity material, on par with passwords, TOTP, and SSH keys — isolated to the identity domain, per-item key encrypted, auditable, and filled into the browser without the user noticing.
+Persona's goal: treat passkeys as a form of identity material, on par with passwords, TOTP,
+and SSH keys — isolated to the identity domain, per-item key encrypted, auditable,
+and filled into the browser without the user noticing.
 
 v1 coverage:
 
@@ -58,13 +64,18 @@ RP-side validation rules that matter to us:
    assertion 返回页面                                                      └─────────────────────┘
 ```
 
-Key decision: **private keys exist only in core process memory (unlocked state); the extension only ever carries request parameters and signature results**. This differs from the existing `request_fill` (where the extension receives the fill value) — for passkeys, not even a sensitive value reaches the extension, only non-sensitive public key artifacts.
+Key decision: **private keys exist only in core process memory (unlocked state);
+the extension only ever carries request parameters and signature results**.
+This differs from the existing `request_fill` (where the extension receives the fill value) — for passkeys,
+not even a sensitive value reaches the extension, only non-sensitive public key artifacts.
 
-The trust boundaries follow `BRIDGE_PROTOCOL.md`: pairing + HMAC + short-lived sessions + origin binding + user gesture; a new core-side origin↔rp_id check is added as the last line of defense (a compromised extension still cannot sign for the wrong domain).
+The trust boundaries follow `BRIDGE_PROTOCOL.md`: pairing + HMAC + short-lived sessions + origin binding + user gesture;
+a new core-side origin↔rp_id check is added as the last line of defense (a compromised extension still cannot sign for the wrong domain).
 
 ## 5. Data Model and Storage
 
-A new first-class model `PasskeyItem` (at the same level as `Credential`, isolated to the identity domain, using the existing per-item key wrapping hierarchy):
+A new first-class model `PasskeyItem` (at the same level as `Credential`, isolated to the identity domain,
+using the existing per-item key wrapping hierarchy):
 
 ```rust
 pub struct PasskeyItem {
@@ -94,7 +105,9 @@ pub struct PasskeyItem {
 - The same identity + same rp_id + same user_name may hold multiple entries (the site itself supports multiple passkeys); the selection UI deduplicates for display
 - Item history (item versioning): **not implemented** — `EntityType` has no Passkey variant (`change_history.rs`), so passkey rotation/field changes do not enter change_history/item history
 
-`CredentialType` **does not** gain a `Passkey` variant: passkey is a standalone model, to avoid diluting the semantics of `Credential`'s secret fields; the list/search/TUI layers can simply present it as an item type.
+`CredentialType` **does not** gain a `Passkey` variant: passkey is a standalone model,
+to avoid diluting the semantics of `Credential`'s secret fields;
+the list/search/TUI layers can simply present it as an item type.
 
 ## 6. Cryptography and Dependency Selection
 
@@ -106,13 +119,17 @@ Following the principle of "prefer audited libraries":
 | COSE/CBOR encoding/decoding    | `coset` (maintained by Google, used by Fuchsia, built on ciborium) | Full COSE_Key and COSE_Algorithm constants; no hand-rolled CBOR |
 | SHA-256                        | Reuse `sha2`                                                       | rpIdHash, client data hash                                      |
 
-What remains in-house is only the assembly of "authenticator data / attestation object" — a small stretch of spec-fixed byte assembly (~100 lines), with regression testing done against an RP-side library (see §12) — the same strategy as the wallet migration: libraries for protocol codecs, standard vectors as the backstop.
+What remains in-house is only the assembly of "authenticator data / attestation object" — a small stretch of spec-fixed byte assembly (~100 lines),
+with regression testing done against an RP-side library (see §12) — the same strategy as the wallet migration: libraries for protocol codecs,
+standard vectors as the backstop.
 
-In-memory form of the private key: `p256::SecretKey`; it goes through the `zeroize` path both before and after hitting disk (consistent with existing secret handling).
+In-memory form of the private key: `p256::SecretKey`;
+it goes through the `zeroize` path both before and after hitting disk (consistent with existing secret handling).
 
 ## 7. Bridge Protocol v2
 
-Three new messages on top of v1 (all require `auth` HMAC + `origin` + `user_gesture`); the `hello` capability list gains `passkey_create`, `passkey_assert`, and `passkey_list`:
+Three new messages on top of v1 (all require `auth` HMAC + `origin` + `user_gesture`);
+the `hello` capability list gains `passkey_create`, `passkey_assert`, and `passkey_list`:
 
 ### 7.1 passkey_list — List the passkeys for a given RP (data source for the selection UI)
 
@@ -124,7 +141,8 @@ Three new messages on top of v1 (all require `auth` HMAC + `origin` + `user_gest
 }
 ```
 
-After core verifies that rp_id matches the origin, it returns a non-sensitive summary: `[{id, rp_id, user_name, user_display_name, created_at}]`. **No bytes beyond these summary fields are returned** (never private key material).
+After core verifies that rp_id matches the origin, it returns a non-sensitive summary: `[{id, rp_id, user_name,user_display_name, created_at}]`.
+**No bytes beyond these summary fields are returned** (never private key material).
 
 ### 7.2 passkey_create — Registration (attestation)
 
@@ -165,11 +183,19 @@ Core-side flow:
 }
 ```
 
-Core-side flow: the same origin↔rp_id validation as 7.3 → assemble `authenticator_data` (UP|UV, signCount=0, no AT) → `signature = ES256_sign(priv, auth_data ‖ SHA256(client_data_json))` (DER; the signature input order follows WebAuthn spec §6.5.6: authenticatorData first, clientDataHash after) → return `{credential_id_b64, authenticator_data_b64, signature_der_b64}` → audit `passkey_asserted{rp_id, origin, item_id, result}`.
+Core-side flow: the same origin↔rp_id validation as 7.3 → assemble `authenticator_data` (UP|UV, signCount=0,
+no AT) → `signature = ES256_sign(priv, auth_data ‖ SHA256(client_data_json))` (DER;
+the signature input order follows WebAuthn spec §6.5.6: authenticatorData first,
+clientDataHash after) → return `{credential_id_b64, authenticator_data_b64,signature_der_b64}` → audit `passkey_asserted{rp_id, origin, item_id, result}`.
 
 ### 7.4 Version Compatibility
 
-Bump `protocol_version` to 2; a v1 extension receiving an unknown message returns the existing `unknown_type` error code — backward compatible. The protocol doc gains three sections plus error codes: `passkey_rp_mismatch`, `passkey_alg_unsupported`, `passkey_item_not_found`. (An earlier draft listed `passkey_origin_mismatch` — the code never produces that error code; origin↔rp_id mismatch uniformly goes through `passkey_rp_mismatch`.)
+Bump `protocol_version` to 2;
+a v1 extension receiving an unknown message returns the existing `unknown_type` error code — backward compatible.
+The protocol doc gains three sections plus error codes: `passkey_rp_mismatch`, `passkey_alg_unsupported`,
+`passkey_item_not_found`.
+(An earlier draft listed `passkey_origin_mismatch` — the code never produces that error code;
+origin↔rp_id mismatch uniformly goes through `passkey_rp_mismatch`.)
 
 ## 8. Browser Extension Integration
 
@@ -187,7 +213,8 @@ Bump `protocol_version` to 2; a v1 extension receiving an unknown message return
 
 ### 8.3 Platform Limitations (to be written into user documentation)
 
-Safari does not support main-world injection to intercept WebAuthn — passkeys under the Safari host shell depend on the Phase 4 OS provider. Chromium (Chrome/Edge/Brave) is fully covered in v1.
+Safari does not support main-world injection to intercept WebAuthn — passkeys under the Safari host shell depend on the Phase 4 OS provider.
+Chromium (Chrome/Edge/Brave) is fully covered in v1.
 
 ## 9. Security Design
 
@@ -239,7 +266,8 @@ Safari does not support main-world injection to intercept WebAuthn — passkeys 
 
 The two P4 items are **the same workflow**: the browser's conditional-UI dropdown is invisible to extensions
 (§2, §8.1), and the only way for Persona items to appear in the native passkey selection UI is to register a
-credential provider with the OS. Intercepting `mediation: "conditional"` on the JS side and fabricating our own UI would break the native passkey fallback — explicitly not done.
+credential provider with the OS.
+Intercepting `mediation: "conditional"` on the JS side and fabricating our own UI would break the native passkey fallback — explicitly not done.
 
 Prerequisites: real macOS/Windows machines and a signing environment (this repo's Linux CI only does protocol and core regression).
 

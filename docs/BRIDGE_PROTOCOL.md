@@ -6,7 +6,8 @@ The Persona Native Messaging Bridge Protocol defines secure communication betwee
 
 ## Overview
 
-The browser extension communicates with the locally running `persona bridge` process through the Chrome Native Messaging API. The protocol supports:
+The browser extension communicates with the locally running `persona bridge` process through the Chrome Native Messaging API.
+The protocol supports:
 
 - Status queries (locked/unlocked state)
 - Autofill suggestion retrieval
@@ -198,7 +199,8 @@ The extension asks the local bridge for a one-time pairing code (the user must a
 
 ### 3. pairing_finalize - Complete pairing
 
-After the user runs `approval_command`, the extension submits the pairing code to finalize the binding and obtain the pairing key and session information.
+After the user runs `approval_command`,
+the extension submits the pairing code to finalize the binding and obtain the pairing key and session information.
 
 **Request:**
 
@@ -637,7 +639,8 @@ only the message name and the audit semantics differ.
 The OS provider performs the assertion on the user's behalf after the selection has been completed in the system UI.
 The trust chain is identical to `passkey_assert` (§11): user gesture + the desktop approval gate (the op name is passed through as
 `passkey_credential_provider_assert`, so the popup UI can identify the source) + the core-side
-origin↔rp_id check + the sensitive-operation gate. The only difference is auditing: the `passkey_asserted` event carries
+origin↔rp_id check + the sensitive-operation gate.
+The only difference is auditing: the `passkey_asserted` event carries
 `via=os_provider` metadata (the extension path is `via=extension`), so provider assertions are independently traceable.
 
 **Request / Response:** same shape as §11; the response type is
@@ -681,15 +684,19 @@ case-insensitive. `validate_origin_binding` lets URL-less entries through outrig
 
 ### 15. save_credential - Save / update login (protocol v4)
 
-The write path behind a single explicit click on the save bar. An omitted `item_id` means create (bound to the request origin,
+The write path behind a single explicit click on the save bar.
+An omitted `item_id` means create (bound to the request origin,
 `SecurityLevel::High`, name from `name_hint` falling back to the host, and the email inside the username
 is copied into the payload's email field); a present `item_id` means update that entry's password — **only the
-password field is replaced**, the rest of the payload (email, security questions) is kept as-is; an update must carry an explicit
+password field is replaced**, the rest of the payload (email, security questions) is kept as-is;
+an update must carry an explicit
 item_id — there is no "pick one to overwrite on the user's behalf" path.
 
 **Gates** (isomorphic to the passkey write path): user gesture required (the save-bar click) → the desktop approval
 gate (op=`credential_save`, auto/require/off semantics as in the previous section) → active identity check
-(mandatory for create; for update the entry must belong to the active identity) → origin binding check (on update, a TLD+1 match is enforced whenever the entry has
+(mandatory for create;
+for update the entry must belong to the active identity) → origin binding check (on update,
+a TLD+1 match is enforced whenever the entry has
 a URL) → audit `bridge_save_credential`.
 
 **Request:**
@@ -720,16 +727,20 @@ Error codes: `user_gesture_required`, `invalid_payload` (empty password),
 `locked` / `authentication_failed`.
 
 Extension-side behavior (reference implementation in `browser/chromium-extension/src/content.ts`): after form submission
-(a real `submit` event or an SPA submit-button click) the fields are captured → the save bar offers four choices, "Save / Update /
+(a real `submit` event or an SPA submit-button click) the fields are captured → the save bar offers four choices,
+"Save / Update /
 Never for this site / Dismiss"; only that single explicit click counts as `user_gesture`. Most logins navigate away,
-so the captured proposal is parked in `chrome.storage.session` (in-memory, never written to disk); the landing page retrieves it within 2 minutes
-by **exactly identical** origin and replays the save bar; dismissing drops the parked proposal, and "Never for this site" is recorded per
+so the captured proposal is parked in `chrome.storage.session` (in-memory, never written to disk);
+the landing page retrieves it within 2 minutes
+by **exactly identical** origin and replays the save bar;
+dismissing drops the parked proposal, and "Never for this site" is recorded per
 origin in storage. Blocked / suspicious domains pass the same gate as fills — writing a password into a phishing
 site is just as harmful as filling one in.
 
 ### 16. generate_password - Password generation (protocol v5)
 
-A pure computation message: it neither reads nor writes the vault, needs only session authentication, and requires no user gesture.
+A pure computation message: it neither reads nor writes the vault, needs only session authentication,
+and requires no user gesture.
 
 **Request:**
 
@@ -762,7 +773,7 @@ A generation failure returns `generation_failed`.
 
 ### 17. sync_connect - Cloud sync bootstrap (protocol v6)
 
-Hands the local sync configuration to the extension: the bridge issues the `(server_url, token, device_id, group_key)` quartet,
+Hands the local sync configuration to the extension: the bridge issues the `(server_url, token, device_id,group_key)` quartet,
 and the extension then connects **directly over HTTP** to the sync server's `/api/v1/sync/*` to fetch and decrypt the cloud vault — the data plane
 bypasses the native messaging bridge, which only handles authentication and key handover (M5 batch 1).
 
@@ -782,7 +793,8 @@ the same entries the desktop uses) and the server URL from the workspace setting
 ```
 
 - Triple gate: paired-session HMAC + `user_gesture: true` (omitted → `user_gesture_required`;
-  this message hands out the vault decryption key, so it must be triggered by an explicit click) + a session is mandatory (unpaired → `pairing_required`)
+  this message hands out the vault decryption key,
+so it must be triggered by an explicit click) + a session is mandatory (unpaired → `pairing_required`)
 - Gate order: session authentication first, then payload parsing, then the gesture check
 
 **Response:** `sync_connect_response`
@@ -813,10 +825,14 @@ the same entries the desktop uses) and the server URL from the workspace setting
 
 ### 18. account_login / account_status / account_logout - Account-domain trio (protocol v7)
 
-The extension logs in / queries / logs out of the **account-domain** session through the local bridge (M5 batch 2): all SRP math (Argon2id pre-hash, M1 derivation, M2 verification)
-runs on the host Rust side (orchestrated by core `AccountsApi::srp_login`), and the password and premaster secret never leave the orchestration module.
-The token is written straight to the OS keyring (`persona-account` entry, key = vault db_path, same name and key as the desktop token_store) — **the token itself never crosses the bridge protocol**;
-the extension only sees the expiry and the session fingerprint. The server URL reuses the sync configuration from the vault settings
+The extension logs in / queries / logs out of the **account-domain** session through the local bridge (M5 batch 2): all SRP math (Argon2id pre-hash,
+M1 derivation, M2 verification)
+runs on the host Rust side (orchestrated by core `AccountsApi::srp_login`),
+and the password and premaster secret never leave the orchestration module.
+The token is written straight to the OS keyring (`persona-account` entry, key = vault db_path,
+same name and key as the desktop token_store) — **the token itself never crosses the bridge protocol**;
+the extension only sees the expiry and the session fingerprint.
+The server URL reuses the sync configuration from the vault settings
 (the same read path as §17).
 
 **account_login request:**
@@ -900,9 +916,11 @@ to the cloud. Same core orchestration as the desktop `sync_now`; the differences
 
 ### 20. sync_resolve_conflict - Conflict resolution (protocol v7)
 
-The resolution entry point for true conflicts (same entry, equal lamport, concurrent double versions with different device_id)
+The resolution entry point for true conflicts (same entry, equal lamport,
+concurrent double versions with different device_id)
 (M5 batch 4): adopts the concurrent copy pointed to by `adopt_op_id`, whose content overwrites the current
-winner in the vault, and the remaining copies are dropped from the view. Same core orchestration as the desktop `SyncConflictsModal`
+winner in the vault, and the remaining copies are dropped from the view.
+Same core orchestration as the desktop `SyncConflictsModal`
 (`SyncSession::resolve_conflict`, main database first, then the oplog).
 
 **Request:**
@@ -1228,7 +1246,8 @@ Every request that touches sensitive data must include the `origin` field:
 
 `passkey_create` / `passkey_assert` / `passkey_credential_provider_assert`
 (§13) / `credential_save` (§15) can require a second confirmation while the desktop app is running — independent of the
-extension's self-reported user gesture, so a compromised extension cannot sign or write silently (threat model in `PASSKEYS_DESIGN.md` §10).
+extension's self-reported user gesture,
+so a compromised extension cannot sign or write silently (threat model in `PASSKEYS_DESIGN.md` §10).
 
 **Transport**: the bridge (a short-lived process per request) connects as a client to the Unix domain socket
 `<agent state dir>/passkey-approval.sock` (default `~/.persona/passkey-approval.sock`,
@@ -1259,7 +1278,8 @@ Response (desktop → bridge):
 ```
 
 - `reason` values: `denied` (rejected by the user or frontend), `timeout` (no reply from the desktop within 120s; the bridge
-  disconnects after a 150s backstop), `locked` (the desktop is locked; rejected outright without a popup), `unsupported` (malformed JSON /
+  disconnects after a 150s backstop), `locked` (the desktop is locked;
+rejected outright without a popup), `unsupported` (malformed JSON /
   unknown version / unknown op)
 
 **Switch** `PERSONA_BRIDGE_DESKTOP_APPROVAL` (default `auto`):
@@ -1311,7 +1331,8 @@ The confirmation mechanisms actually in effect today are the user gesture gate p
 
 ## Audit Log
 
-Sensitive operations in a bridge session are recorded as structured log events (Tracing, written to the bridge process log).
+Sensitive operations in a bridge session are recorded as structured log events (Tracing,
+written to the bridge process log).
 The event names are:
 
 - `bridge_fill_success` - A credential fill succeeded
@@ -1497,8 +1518,7 @@ Example manifest file contents:
 
 ### Safari Transport Mapping (Same Protocol, Host Side Pending Real-Device Verification)
 
-Safari Web Extensions have no NMH stdio channel: `browser.runtime.sendNativeMessage(<app
-bundle id>, …)` hands the same JSON payload to the host app's `SafariWebExtensionHandler`,
+Safari Web Extensions have no NMH stdio channel: `browser.runtime.sendNativeMessage(<appbundle id>, …)` hands the same JSON payload to the host app's `SafariWebExtensionHandler`,
 and the host process spawns `persona bridge` on the extension's behalf (one request / one
 process semantics unchanged, zero changes to the bridge protocol layer). The extension side
 already has a transport shim that prefers `browser` and falls back to `chrome`, and

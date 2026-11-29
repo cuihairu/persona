@@ -23,9 +23,10 @@ repo's old configuration it was effectively unusable/invisible, for four reasons
 
 ## 2. The standard upgrade flow today
 
-Four changes (relative to the `tauri-cli-v2.12.1` baseline template in the
-`@tauri-apps/cli` 2.12.1 locked chain; every divergence is marked with a
-`Persona 定制` comment):
+Three Persona customizations (relative to the `tauri-cli-v2.12.1` baseline
+template in the `@tauri-apps/cli` 2.12.6 locked chain; the template header
+comment marks three divergences, and the `/PURGE` uninstaller support is an
+additional divergence whose note is not numbered in that comment):
 
 1. **`installMode: "both"`**: first install shows a "all users on this machine /
    current user only" choice page (defaults to current user, no administrator
@@ -44,8 +45,8 @@ Four changes (relative to the `tauri-cli-v2.12.1` baseline template in the
    them with `msiexec /x {ProductCode} /quiet /norestart` (gap 3). If uninstalling
    fails the installer aborts (fail-closed — it refuses to install on top of
    leftovers from the old version).
-4. **`!include "Win\RestartManager.nsh"`** (added 2026-10-04 with the 2.12.1
-   baseline): CLI 2.12.x's `utils.nsh` mandates the Restart Manager macros for
+4. **`!include "Win\RestartManager.nsh"`** (baseline-mandated, not a Persona
+   divergence): CLI 2.12.x's `utils.nsh` mandates the Restart Manager macros for
    closing running processes, so the template must carry this include or
    makensis fails with `macro named RestartManager_StartSession not found`.
 
@@ -70,7 +71,7 @@ own the risk of mixed installs.
 ## 3. Guarantees around data and configuration retention
 
 - The Persona desktop database defaults to **`%APPDATA%\persona\persona.db`**
-  (`default_db_path` in `commands.rs`: `dirs::data_dir()/persona`).
+  (`default_db_path` in `commands/lifecycle.rs`: `dirs::data_dir()/persona`).
 - The NSIS uninstaller's built-in "delete application data" checkbox removes
   `%APPDATA%\com.persona.desktop` and `%LOCALAPPDATA%\com.persona.desktop`
   (Tauri/WebView cache-type data) and **never touches the database directory**;
@@ -129,9 +130,11 @@ configuration layer):
 
 `nsis/installer.nsi` is based on the
 [`tauri-cli-v2.12.1`](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.1/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi)
-baseline (`@tauri-apps/cli ^2.12.1` in `desktop/package.json`, the lock pinning
-`tauri` to 2.12.1). When upgrading the CLI: download the new baseline template →
-replay the four `Persona 定制` changes (see the header comment, including the
+baseline (still the `tauri-cli-v2.12.1` template tag, embedded in the current
+`@tauri-apps/cli` 2.12.6 lock — `^2.12.6` in `desktop/package.json`). When
+upgrading the CLI: download the new baseline template →
+replay the three numbered `Persona 定制` divergences (see the header comment,
+the `/PURGE` addition, and including the
 `!include "Win\RestartManager.nsh"` that became mandatory in 2.12.x — without it
 makensis fails immediately with `RestartManager_StartSession not found`) →
 update the baseline tag in the header comment → run

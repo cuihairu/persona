@@ -16,9 +16,19 @@
 3. **Command-stream binlog sync**: every create/delete/update of an item is a command (idempotent dedup by op_id + ordering + offset resumption), so multiple devices replay identically with zero conflicts; snapshots plus command compression keep the log from bloating.
 4. **Three relay shapes, user's choice**: officially hosted (Worker free tier) / self-hosted relay (single binary, open source in this repo) / LAN self-hosted relay — one protocol across all three, with identical sync behavior.
 5. **Devices see each other, equal rights**: the in-group device list is visible to everyone (you may only edit your own note), and joining/leaving is free.
-   5.5 **Version numbers and sync status display (added 2026-10-04)**: the sync group keeps a monotonically increasing version number (= the command-stream offset); the sync UI shows the group's latest version, this device's synced high-water mark, a status verdict ("up to date" / "N commands behind"), plus the time of the last sync — the user can tell at a glance whether they are fully caught up.
+   5.5 **Version numbers and sync status display (added 2026-10-04)**: the sync group keeps a monotonically increasing version number (= the command-stream offset);
+the sync UI shows the group's latest version, this device's synced high-water mark,
+a status verdict ("up to date" / "N commands behind"),
+plus the time of the last sync — the user can tell at a glance whether they are fully caught up.
 6. **The price and the safety valve**: losing every device means losing the vault (there is no account recovery), and the encrypted backup export is the only way out; this is the cost of "not trusting the server".
-   6.5 **Loud data-loss warnings (added 2026-10-04, hard requirement)**: losing password data is unacceptable, so the UI must keep the user sober — ① a **strong warning** on first enabling cross-device sync: "Single device = high risk! Passwords cannot be recovered once lost — connect a second device, or export an encrypted backup right now"; ② a **persistent warning until multiple devices or a backup exist** (standing banner/red dot on the settings page, not a one-shot dialog brushed past); ③ the warning clears automatically once a second device is present or a backup has been exported; ④ the wording names both remedies explicitly: add a device (pair one more via one-time code) and export an encrypted backup. Account mode carries the same backup-habit nudge, but since account mode has a recovery path, its warning is one notch lower.
+   6.5 **Loud data-loss warnings (added 2026-10-04, hard requirement)**: losing password data is unacceptable, so the UI must keep the user sober — ① a **strong warning** on first enabling cross-device sync: "Single device = high risk!
+Passwords cannot be recovered once lost — connect a second device, or export an encrypted backup right now";
+② a **persistent warning until multiple devices or a backup exist** (standing banner/red dot on the settings page,
+not a one-shot dialog brushed past);
+③ the warning clears automatically once a second device is present or a backup has been exported;
+④ the wording names both remedies explicitly: add a device (pair one more via one-time code) and export an encrypted backup.
+Account mode carries the same backup-habit nudge, but since account mode has a recovery path,
+its warning is one notch lower.
 
 ## 3. persona-Specific Requirements
 

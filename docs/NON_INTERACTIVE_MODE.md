@@ -2,7 +2,8 @@
 
 > [English](NON_INTERACTIVE_MODE.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/NON_INTERACTIVE_MODE.zh.md)
 
-Persona CLI supports a non-interactive (headless) mode for use in CI/CD pipelines, automation scripts, and other scenarios where user interaction is not possible.
+Persona CLI supports a non-interactive (headless) mode for use in CI/CD pipelines, automation scripts,
+and other scenarios where user interaction is not possible.
 
 ## Environment Variables
 
@@ -351,7 +352,7 @@ kinds should match on the message text.
 
 ### Master Password Handling
 
-⚠️ **Security Warning:** Setting `PERSONA_MASTER_PASSWORD` in environment variables can expose your password in:
+**Security Warning:** Setting `PERSONA_MASTER_PASSWORD` in environment variables can expose your password in:
 
 - Process listings (`ps aux`)
 - Shell history

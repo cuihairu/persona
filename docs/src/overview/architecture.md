@@ -217,14 +217,13 @@ and must satisfy:
 
 **Key rules** (design intent and current state):
 
-- Being able to read a password does not mean being able to export a private key — ✅
-  holds (Connect `export`/`sign` can never be granted to a token; local export goes through
+- Being able to read a password does not mean being able to export a private key —   holds (Connect `export`/`sign` can never be granted to a token; local export goes through
   CLI confirmation, with `authorize` returning `InteractionRequired`)
 - Being able to sign with a private key does not mean being able to obtain the key material
-  — ✅ holds (the SSH Agent only outputs signatures and has no export endpoint; `authorize`
+  — holds (the SSH Agent only outputs signatures and has no export endpoint; `authorize`
   denies Export of an `SshKey` in non-interactive contexts)
 - Interactive scenarios (explicit user confirmation) and non-interactive scenarios
-  (unattended scripts) use different authorization conditions — ✅ holds:
+  (unattended scripts) use different authorization conditions — holds:
   `InteractionRequired` collapses to `Denied` in non-interactive contexts (fail-closed,
   never waiting for a confirmation that will not come); the CLI has the
   `--yes`/`PERSONA_NON_INTERACTIVE` bypass (must be enabled explicitly)

@@ -2,7 +2,8 @@
 
 > [English](BIOMETRIC_HOOKS.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/BIOMETRIC_HOOKS.zh.md)
 
-Persona core defines a `BiometricProvider` trait so platform-specific layers (desktop/mobile/CLI) can plug in Touch ID, Face ID, Windows Hello, or Linux Secret Service prompts without forcing those dependencies into the core crate.
+Persona core defines a `BiometricProvider` trait so platform-specific layers (desktop/mobile/CLI) can plug in Touch ID,
+Face ID, Windows Hello, or Linux Secret Service prompts without forcing those dependencies into the core crate.
 
 ## Provider contract
 
@@ -17,7 +18,8 @@ pub trait BiometricProvider {
 - `BiometricPrompt` includes the `user_id`, a human-readable `reason`, and optional platform hint.
 - `BiometricAuthResult` carries the verification flag and resolved platform.
 
-The default `MockBiometricProvider` is used by the CLI/core for offline development; desktop/mobile targets should supply real implementations through `PersonaService::set_biometric_provider`.
+The default `MockBiometricProvider` is used by the CLI/core for offline development;
+desktop/mobile targets should supply real implementations through `PersonaService::set_biometric_provider`.
 
 ## Usage in PersonaService
 

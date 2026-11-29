@@ -84,8 +84,7 @@ with the device registration.
 - **Algorithms and dependencies**: `x25519-dalek` (the dalek family, extensively
   publicly reviewed) + `hkdf` (RustCrypto, pairs with the existing `sha2`) + the
   existing `aes-gcm`. Envelope format (`persona-dev-env-1`):
-  `ephemeral_pub(32) ‖ AES-256-GCM(key = HKDF-SHA256(x25519(eph, device_pub),
-info="persona-dev-env-1"), plaintext = group key)`. The composition layer is ~30
+  `ephemeral_pub(32) ‖ AES-256-GCM(key = HKDF-SHA256(x25519(eph, device_pub),info="persona-dev-env-1"), plaintext = group key)`. The composition layer is ~30
   lines of our own code with round-trip + tampering + cross-device failure-path test
   coverage; no heavyweight HPKE dependency is pulled in for this (optional long-term).
 
@@ -134,8 +133,7 @@ pure mock):
 - **Sync group key (group key)**: random 256 bits, one per workspace, **never leaves
   a device in plaintext** — on the server it exists only in "device envelope" form
   (one per device, wrapped with that device's X25519 public key, DR-1 format).
-- **Sync entry**: `{ciphertext payload (encrypted by item key), item key envelope
-(wrapped by group key)}`. The only difference from a local row is the wrapping
+- **Sync entry**: `{ciphertext payload (encrypted by item key), item key envelope(wrapped by group key)}`. The only difference from a local row is the wrapping
   key: local `wrapped_item_key` is wrapped by the master key (`key_hierarchy.rs`),
   the transport version is wrapped by the group key — **the sync format is therefore
   fully decoupled from the master password** (changing the master password only
@@ -243,18 +241,18 @@ so first-sync duration grows linearly with history. A snapshot = a whole-vault
 state package at some seq, letting laggards start "snapshot + post-snapshot
 increment".
 
-**Implementation progress** (2026-10-07): ✅ 00010 migration + server PUT/GET
-endpoints (transactionally deletes `seq ≤ S`, a30a2ca); ✅ core format layer
+**Implementation progress** (2026-10-07): 00010 migration + server PUT/GET
+endpoints (transactionally deletes `seq ≤ S`, a30a2ca); core format layer
 `LibrarySnapshotPayload` (seal/open fail-closed + zero-knowledge tests; entries =
-the oplog view-sufficient set of original ops, see below); ✅ `SyncRemote` wire
-(HttpSyncRemote PUT/GET, 404→None); ✅ engine primitives
+the oplog view-sufficient set of original ops, see below); `SyncRemote` wire
+(HttpSyncRemote PUT/GET, 404→None); engine primitives
 `upload_library_snapshot` / `install_library_snapshot` (sentinel cursor
-continuation, travel dual gate); ✅ trigger baseline and threshold determination
+continuation, travel dual gate); trigger baseline and threshold determination
 (migration 018 `sync_state.last_snapshot_seq` MAX semantics +
-`UPLOAD_THRESHOLD_OPS` + `engine::library_snapshot_needed`). ✅ service assembly
+`UPLOAD_THRESHOLD_OPS` + `engine::library_snapshot_needed`). service assembly
 layer (2026-10-07: `SyncSession::snapshot_payload` / `install_snapshot_ops` +
 run_cycle tail threshold trigger and bootstrap install when the cursor is empty;
-failures only log, never block); ✅ two-device convergence-equivalence integration
+failures only log, never block); two-device convergence-equivalence integration
 tests (core in-memory remote `snapshot_bootstrap_converges_like_full_replay` +
 real TCP `sync_two_device_e2e::snapshot_bootstrap_plus_increment_converges_over_real_tcp`
 — A pushes past the threshold triggering the real production upload path, B starts
@@ -375,28 +373,28 @@ acceptable at personal-vault scale (a few MB).
 **Test anchors** (acceptance criteria for the implementation batches):
 
 - Zero-knowledge checks apply equally to the snapshot BLOB (the `capture.rs`
-  test standard carried over) — ✅ landed
+  test standard carried over) — landed
   (`snapshot.rs::library_snapshot_bytes_never_leak_entry_plaintext` plus
   wrong-key/tampered/truncated fail-closed regressions).
 - Snapshot bootstrap + post-point increments == final-convergence equivalence
   with full replay (two real-TCP devices, one taking the snapshot path) —
-  ✅ landed (2026-10-10, `sync_two_device_e2e` case 5: A pushes past 1001
+  landed (2026-10-10, `sync_two_device_e2e` case 5: A pushes past 1001
   ops crossing the threshold triggering the real upload path, B's first round
   pulled==0 and materializes 1001 entries, the watermark lands at the
   coverage point, post-point increments continue to pull as usual;
   complemented by the core in-memory remote equivalence test).
 - 404 → full-replay fallback (the draft's "410 realignment" was dropped with
-  the retention-confluence revision) — ✅ landed at engine level
+  the retention-confluence revision) — landed at engine level
   (`install_without_snapshot_keeps_full_replay_path`).
 - Concurrent PUT snapshots (later one supersedes earlier, head monotone) —
-  ✅ landed (2026-10-10: `PUT /sync/snapshot` upsert carries an
+  landed (2026-10-10: `PUT /sync/snapshot` upsert carries an
   `excluded.seq >= existing seq` condition, stale watermarks rejected with
   409 and no compaction attached — otherwise "snapshot regressing to an old
   seq + covered-range ops already deleted" = a bootstrap data hole; same-seq
   repacking allowed idempotently; two tests:
   `snapshot_stale_put_rejected_and_head_monotonic` and
   `snapshot_concurrent_puts_head_monotonic`).
-- Post-compaction incremental pulls by old devices unaffected — ✅ server
+- Post-compaction incremental pulls by old devices unaffected — server
   endpoint tests (re-push compaction and post-compaction continued pulls) +
   engine post-snapshot-point incremental pulls landed; cross-end real-TCP
   regression added along with the convergence equivalence (2026-10-10,

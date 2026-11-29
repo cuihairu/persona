@@ -2,7 +2,8 @@
 
 > [English](ONEPASSWORD_FEATURES.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/ONEPASSWORD_FEATURES.zh.md)
 
-This list captures the major features of 1Password grouped by domain, to guide Persona's roadmap and parity/gap analysis.
+This list captures the major features of 1Password grouped by domain,
+to guide Persona's roadmap and parity/gap analysis.
 
 - Security Model
   - End‑to‑end encryption keyed by user secrets (Secret Key + Master Password)
@@ -45,4 +46,4 @@ This list captures the major features of 1Password grouped by domain, to guide P
 
 Notes
 
-- 1Password does not act as a crypto wallet, but can store seed phrases/private keys as secrets. Persona has shipped that extension here: first-class wallet support (BIP32/44/SLIP-10 derivations and signing) landed 2026-09 (`core/src/models/wallet.rs`, `core/src/crypto/wallet_crypto.rs` with official test vectors).
+- 1Password does not act as a crypto wallet, but can store seed phrases/private keys as secrets. Persona has shipped that extension here: first-class wallet support (BIP32/44/SLIP-10 derivations and signing) landed 2026-09 (`core/src/models/wallet/` (`mod.rs`, `address.rs`, `network.rs`, `security.rs`, `transaction.rs`), `core/src/crypto/wallet_crypto.rs` with official test vectors).

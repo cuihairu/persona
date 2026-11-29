@@ -2,7 +2,8 @@
 
 > [English](REMOTE_AUTH.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/REMOTE_AUTH.zh.md)
 
-Persona prepares for a future client-server sync model by exposing a protocol-agnostic abstraction that mirrors the Secure Remote Password (SRP) workflow. The goal is to avoid sending master passwords to the server while still deriving a mutually authenticated session key.
+Persona prepares for a future client-server sync model by exposing a protocol-agnostic abstraction that mirrors the Secure Remote Password (SRP) workflow.
+The goal is to avoid sending master passwords to the server while still deriving a mutually authenticated session key.
 
 ## Components
 
@@ -22,7 +23,8 @@ Persona prepares for a future client-server sync model by exposing a protocol-ag
 3. Provider verifies the client proof and returns `RemoteAuthResult` (server proof + session key fingerprint).
 4. Higher layers can now bind this fingerprint to the unlock key/sessions.
 
-The mock provider serves tests/UI wiring only; server implementations will supply real SRP math and persist salts/verifiers.
+The mock provider serves tests/UI wiring only;
+server implementations will supply real SRP math and persist salts/verifiers.
 
 ## Real implementation (2026-09, E2EE sync track phase 1)
 

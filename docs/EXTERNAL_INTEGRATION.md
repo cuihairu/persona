@@ -73,7 +73,7 @@ pconn_C-LUE7XcPUhlPMdbh6v7Rx_Z6GzrbDqRDqx_DN_1Yrg
   ```
 
   Verified: a successful revoke prints
-  `✓ Token 67474c13-3496-4f71-a08c-1dc01644b2b7 revoked`, and requests with
+  `Token 67474c13-3496-4f71-a08c-1dc01644b2b7 revoked`, and requests with
   that token get a 401 immediately afterwards.
 
 - `persona connect token list` status column: `active` (green) / `revoked` (red)

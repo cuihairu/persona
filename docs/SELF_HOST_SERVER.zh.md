@@ -4,7 +4,9 @@
 
 `persona-server` 是可选的同步/备份中继。默认不用：桌面与 CLI 在不配置服务器时全功能本地可用（隐私红线：账号/同步默认关闭、显式开启）。
 
-定位：**纯中继 + 密文保管**。服务器只见密文与最小元数据（备份是 PERSENC1 整库密文，同步 oplog 是密文载荷 + item UUID/kind/lamport/时间戳/设备公钥/信封——完整可见面清单见 `E2EE_SYNC_DESIGN.md` §10）。主密码不出设备。
+定位：**纯中继 + 密文保管**。
+服务器只见密文与最小元数据（备份是 PERSENC1 整库密文，同步 oplog 是密文载荷 + item UUID/kind/lamport/时间戳/设备公钥/信封——完整可见面清单见 `E2EE_SYNC_DESIGN.md` §10）。
+主密码不出设备。
 
 ## 三种形态（S3）
 
@@ -91,9 +93,11 @@ UCI 只存非密路径与开关（`/etc/config/persona`）；令牌规格放在 
 
 ## 客户端接线
 
-备份链（CLI）：`PERSONA_SERVER_URL` + `PERSONA_SERVER_TOKEN` 都非空才启用（fail-closed）；`persona backup push/list/pull/restore/delete`。push 不要求解锁；restore 先确认后输口令、staged 复验成功才换库、旧库留 `.bak`。
+备份链（CLI）：`PERSONA_SERVER_URL` + `PERSONA_SERVER_TOKEN` 都非空才启用（fail-closed）；
+`persona backup push/list/pull/restore/delete`。 push 不要求解锁； restore 先确认后输口令、staged 复验成功才换库、旧库留 `.bak`。
 
-同步（桌面）：设置页同步 pane 填 URL + token（token 真值进 OS keyring，库里只留占位）→ 设备管理区 join/authorize/revoke → `sync_now` 推拉。第一台设备 join 时空组自动建组（`bootstrap_group_if_empty`）；被吊销设备的短期令牌即刻失效（等 TTL 之外），历史密文前向安全靠手动「轮换组密钥」。
+同步（桌面）：设置页同步 pane 填 URL + token（token 真值进 OS keyring，库里只留占位）→ 设备管理区 join/authorize/revoke → `sync_now` 推拉。
+第一台设备 join 时空组自动建组（`bootstrap_group_if_empty`）； 被吊销设备的短期令牌即刻失效（等 TTL 之外），历史密文前向安全靠手动「轮换组密钥」。
 
 登录感知（新设备/异地，PERSONA-DEVALERT-001）：每次 SRP 登录尝试（设备域与账户域）
 都进内存台账并分级 INFO / NOTICE / ALERT——已知设备换新址或新设备落在已见址发
@@ -109,7 +113,8 @@ fire-and-forget 外发到 Herald；通知只带设备/IP/位置/时间/结果，
 ——请在威胁模型里登记该部署形态）。空库的首次 sighting 是 INFO 引导：零历史
 时不存在「惯常地」可偏离。
 
-设备认证（SRP，DR-2）：`POST /api/v1/auth/register` 需既有 Bearer 作引导链（客户端本地生成 salt/verifier 上传，密码永不出机）→ `challenge` → `verify` 换 15 分钟短期 token；连续 5 次失败锁 15 分钟。静态令牌路径保留共存（备份链与事件上报不打断）。
+设备认证（SRP，DR-2）：`POST /api/v1/auth/register` 需既有 Bearer 作引导链（客户端本地生成 salt/verifier 上传，密码永不出机）→ `challenge` → `verify` 换 15 分钟短期 token；
+连续 5 次失败锁 15 分钟。 静态令牌路径保留共存（备份链与事件上报不打断）。
 
 ## 端点速查（认证 = Bearer，静态或 SRP 短期）
 

@@ -61,8 +61,7 @@ keyring（service 名 `persona-device`，与既有 `persona-biometric`/`persona-
 - **密钥丢失** = 该设备身份作废：重新走加入流程即可，不牵连其他设备。
 - **算法与依赖**：`x25519-dalek`（dalek 家族，公开审视充分）+ `hkdf`（RustCrypto，
   与已有 `sha2` 配套）+ 既有 `aes-gcm`。信封格式（`persona-dev-env-1`）：
-  `ephemeral_pub(32) ‖ AES-256-GCM(key = HKDF-SHA256(x25519(eph, device_pub),
-info="persona-dev-env-1"), plaintext = group key)`。组合层自写约 30 行，
+  `ephemeral_pub(32) ‖ AES-256-GCM(key = HKDF-SHA256(x25519(eph, device_pub),info="persona-dev-env-1"), plaintext = group key)`。组合层自写约 30 行，
   round-trip + 篡改 + 跨设备失败路径测试覆盖；不为此引入 HPKE 重依赖（远期可选）。
 
 ### DR-2 设备认证：SRP-6a + RFC 5054 4096-bit group 起步（OPAQUE 列远期升级）
@@ -184,16 +183,15 @@ oplog——元数据明文只留在本地 change_history，oplog 只持有 §5 �
 每次都产生新 put），首同步时长随历史线性涨。快照 = 某一 seq 处的整库
 状态包，让落后者「快照起步 + 点后增量」。
 
-**实现进度**（2026-10-07）：✅ 00010 迁移 + server PUT/GET 端点（事务删
-`seq ≤ S`，a30a2ca）；✅ core 格式层 `LibrarySnapshotPayload`（seal/open
-fail-closed + 零知识测试；条目 = oplog 视图充分集原 op，见下）；✅
-`SyncRemote` wire（HttpSyncRemote PUT/GET，404→None）；✅ engine 原语
+**实现进度**（2026-10-07）：00010 迁移 + server PUT/GET 端点（事务删
+`seq ≤ S`，a30a2ca）；core 格式层 `LibrarySnapshotPayload`（seal/open
+fail-closed + 零知识测试；条目 = oplog 视图充分集原 op，见下）；`SyncRemote` wire（HttpSyncRemote PUT/GET，404→None）；engine 原语
 `upload_library_snapshot` / `install_library_snapshot`（哨兵游标续拉、
-travel 双闸）；✅ 触发基线与阈值判定（迁移 018 `sync_state.last_snapshot_seq`
+travel 双闸）；触发基线与阈值判定（迁移 018 `sync_state.last_snapshot_seq`
 MAX 语义 + `UPLOAD_THRESHOLD_OPS` + `engine::library_snapshot_needed`）。
-✅ service 装配层（2026-10-07：`SyncSession::snapshot_payload` /
+service 装配层（2026-10-07：`SyncSession::snapshot_payload` /
 `install_snapshot_ops` + run_cycle 尾部阈值触发与 bootstrap 游标空时
-装包；失败仅记日志不阻断）；✅ 双设备收敛等价性集成测试（core 内存
+装包；失败仅记日志不阻断）；双设备收敛等价性集成测试（core 内存
 remote `snapshot_bootstrap_converges_like_full_replay` + 真 TCP
 `sync_two_device_e2e::snapshot_bootstrap_plus_increment_converges_over_real_tcp`
 ——A 推满阈值触发真实生产上传路径，B 快照起步 pulled==0 且物化全量、
@@ -283,23 +281,23 @@ travel 激活期间上传直接报错拒绝、装包整体跳过（与 pull 同�
 
 **测试锚点**（实现批次的验收口径）：
 
-- 零知识核查同样适用于快照 BLOB（`capture.rs` 测试口径平移）——✅ 已落
+- 零知识核查同样适用于快照 BLOB（`capture.rs` 测试口径平移）——已落
   （`snapshot.rs::library_snapshot_bytes_never_leak_entry_plaintext` 与
   错 key/篡改/截断 fail-closed 回归）。
 - 快照起步 + 点后增量 == 全量重放的最终收敛等价性（双真 TCP 设备，一方
-  走快照路径）——✅ 已落（2026-10-10，`sync_two_device_e2e` 第 5 例：
+  走快照路径）——已落（2026-10-10，`sync_two_device_e2e` 第 5 例：
   A 推满 1001 ops 越过阈值触发真实上传路径，B 首轮 pulled==0 且物化
   1001 条、水位落在覆盖位点、点后增量照常续拉；core 内存 remote 等价
   性测试互补）。
 - 404 → 全量重放回退（初稿「410 重对齐」随 retention 合流修订取消）——
-  ✅ 引擎级已落（`install_without_snapshot_keeps_full_replay_path`）。
-- 并发 PUT 快照（后到覆盖前者，head 单调）——✅ 已落（2026-10-10：
+  引擎级已落（`install_without_snapshot_keeps_full_replay_path`）。
+- 并发 PUT 快照（后到覆盖前者，head 单调）——已落（2026-10-10：
   `PUT /sync/snapshot` 的 upsert 带 `excluded.seq >= 现存 seq` 条件，
   落后水位 409 拒绝且不附带压缩——否则「快照回退旧 seq + 覆盖区间
   ops 已删」= bootstrap 数据洞；同 seq 重打包幂等放行；两测：
   `snapshot_stale_put_rejected_and_head_monotonic` 与
   `snapshot_concurrent_puts_head_monotonic`）。
-- 压缩后老设备增量拉取不受影响——✅ server 端点测试（重传压缩与压缩后
+- 压缩后老设备增量拉取不受影响——server 端点测试（重传压缩与压缩后
   续拉）+ engine 快照点后续拉增量已落；跨端真 TCP 回归已随收敛等价性
   一并补（2026-10-10，`sync_two_device_e2e` 第 5 例覆盖点后增量）。
 

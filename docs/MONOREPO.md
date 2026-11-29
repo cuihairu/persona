@@ -2,7 +2,8 @@
 
 > [English](MONOREPO.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/MONOREPO.zh.md)
 
-Persona is organized as a polyglot monorepo: Rust workspace for core/CLI/server/agents, JS workspace for desktop (Tauri+React), and shared docs.
+Persona is organized as a polyglot monorepo: Rust workspace for core/CLI/server/agents,
+JS workspace for desktop (Tauri+React), and shared docs.
 
 Structure
 
@@ -17,7 +18,7 @@ Structure
 
 Tooling
 
-- Rust: Cargo workspace (root Cargo.toml; members: `core`, `cli`, `server`, `agents/ssh-agent`, `connect-server`, `mobile/rust`)
+- Rust: Cargo workspace (root Cargo.toml; members: `core`, `cli`, `server`, `relay`, `agents/ssh-agent`, `connect-server`, `mobile/rust`)
 - JS: pnpm workspace (root package.json; `desktop`, `browser/chromium-extension`, `website`)
 - Makefile: convenience targets for common dev flows
 
@@ -34,8 +35,7 @@ Testing
   SSH agent tests spawn the sibling binary found next to
   `target/debug/persona`. A stale agent (built before a newer migration
   landed) fails against fresh databases with a confusing
-  `migration N was previously applied but is missing in the resolved
-migrations` error.
+  `migration N was previously applied but is missing in the resolvedmigrations` error.
 
 Contrib
 

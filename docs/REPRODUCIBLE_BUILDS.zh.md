@@ -171,7 +171,7 @@ PERSONA_REPRO_RUNTIME=podman scripts/build-repro.sh --docker   # podman 亦可
 ## 依赖输入固定现状
 
 - `Cargo.lock` ×2（根 workspace + desktop/src-tauri）已入库；
-- `pnpm-lock.yaml` 已入库；tauri-cli 2.12.1 / vite ^8.3.4 由锁文件固定；
+- `pnpm-lock.yaml` 已入库；tauri-cli 2.12.6 / vite ^8.3.8 由锁文件固定；
 - 图标、polkit policy 等静态资源入库（无生成物）；
 - **容器钉死（2026-09-24）**：`docker/Dockerfile.server` 两个 FROM 按
   digest 钉死（CI 发布面浮动收口）——

@@ -55,12 +55,12 @@ flowchart TB
 
 | Concept   | State                                                   | Where it lives                                                                       |
 | --------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Identity  | ✅ Implemented                                          | `identities` table + active pointer (see User Guide: Identity)                       |
-| Material  | ✅ Implemented                                          | credentials / crypto_wallets / passkeys tables (see [Identity Material](./material)) |
-| Policy    | 🟡 Hard security gates implemented, partly configurable | origin binding, user gesture, SSH policy, approval gates (see [Policy](./policy))    |
-| Action    | 🟡 Separated at the protocol layer                      | bridge request types + authorization gates (see [Action](./action))                  |
-| Context   | 🟡 Some mechanisms landed                               | origin binding, per-identity filtering, site defaults (see [Context](./context))     |
-| Principal | ⬜ Reserved, not implemented                            | direction outlined in [Principal](./principal)                                       |
+| Identity  | Implemented                                          | `identities` table + active pointer (see User Guide: Identity)                       |
+| Material  | Implemented                                          | credentials / crypto_wallets / passkeys tables (see [Identity Material](./material)) |
+| Policy    | Hard security gates implemented, partly configurable | origin binding, user gesture, SSH policy, approval gates (see [Policy](./policy))    |
+| Action    | Separated at the protocol layer                      | bridge request types + authorization gates (see [Action](./action))                  |
+| Context   | Some mechanisms landed                               | origin binding, per-identity filtering, site defaults (see [Context](./context))     |
+| Principal | Reserved, not implemented                            | direction outlined in [Principal](./principal)                                       |
 
 > "Implemented" means it exists in code and is testable; "partially landed" means the
 > mechanism exists but has not been abstracted into a first-class model, or only some

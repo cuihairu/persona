@@ -21,8 +21,9 @@ Tauri 官方 NSIS 模板其实自带"重装页"（`PageReinstall`）：检测到
 
 ## 2. 现在的标准升级流程
 
-四处改动（相对 `@tauri-apps/cli` 2.12.1 锁定链里的 `tauri-cli-v2.12.1`
-基线模板，差异全部标注 `Persona 定制` 注释）：
+三处编号定制（相对当前 `@tauri-apps/cli` 2.12.6 锁定链内嵌的
+`tauri-cli-v2.12.1` 基线模板；模板头注释标注了这三处差异，`/PURGE`
+卸载支持是头注释未编号的额外差异）：
 
 1. **`installMode: "both"`**：首次安装出现"为本机所有用户 / 仅当前用户"
    选择页（默认当前用户，无需管理员）；选择会被记忆，升级时自动沿用旧
@@ -35,7 +36,7 @@ Tauri 官方 NSIS 模板其实自带"重装页"（`PageReinstall`）：检测到
    `DisplayName`+`Publisher` 的 WiX/MSI 条目并以
    `msiexec /x {ProductCode} /quiet /norestart` 卸载（缺口 3）。卸载失败
    则安装器中止（fail-closed，拒绝在旧版残留之上继续安装）。
-4. **`!include "Win\RestartManager.nsh"`**（2026-10-04 随 2.12.1 基线新增）：
+4. **`!include "Win\RestartManager.nsh"`**（基线强制项，非 Persona 定制）：
    CLI 2.12.x 的 `utils.nsh` 强制改用 Restart Manager 宏关闭运行中进程，
    模板必须带上这个 include，否则 makensis 报
    `macro named RestartManager_StartSession not found`。
@@ -59,7 +60,7 @@ Tauri 官方 NSIS 模板其实自带"重装页"（`PageReinstall`）：检测到
 ## 3. 数据与配置保留的保证
 
 - Persona 桌面端库默认在 **`%APPDATA%\persona\persona.db`**
-  （`commands.rs` 的 `default_db_path`：`dirs::data_dir()/persona`）。
+  （`commands/lifecycle.rs` 的 `default_db_path`：`dirs::data_dir()/persona`）。
 - NSIS 卸载器自带的"删除应用数据"勾选框删的是
   `%APPDATA%\com.persona.desktop` 与 `%LOCALAPPDATA%\com.persona.desktop`
   （Tauri/WebView 缓存类数据），**不碰库目录**；且只有用户在手动卸载时
@@ -104,9 +105,9 @@ Tauri 官方 NSIS 模板其实自带"重装页"（`PageReinstall`）：检测到
 
 `nsis/installer.nsi` 基于
 [`tauri-cli-v2.12.1`](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.1/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi)
-基线（`desktop/package.json` 的 `@tauri-apps/cli ^2.12.1`，lock 锁
-`tauri` 2.12.1）。升级 CLI 时：下载新基线模板 → 重放四处
-`Persona 定制`（见文件头注释，含 2.12.x 起强制的
+基线（仍是当前 `@tauri-apps/cli` 2.12.6 锁链内嵌模板，
+`desktop/package.json` 为 `^2.12.6`）。升级 CLI 时：下载新基线模板 → 重放三处编号
+`Persona 定制`（见文件头注释，另有头注释未编号的 `/PURGE` 差异；含 2.12.x 起强制的
 `!include "Win\RestartManager.nsh"`——缺它 makensis 直接报
 `RestartManager_StartSession not found`）→ 更新头注释里的基线标签 →
 `cargo test -p persona-desktop packaging`（或全量测试）确认断言仍过。

@@ -74,18 +74,18 @@
 
 | 平台 / 表面                                           | 编译成功                                                                  | 模拟测试                                                       | 真实交互                                                                                       | 长期运行  |
 | ----------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------- |
-| Rust 核心（core/cli/server/ssh-agent/connect-server） | ✅ ubuntu + windows-gnu/msvc check                                        | ✅ 行内 1,930 + 集成 65                                        | ⚠️ 仅手动脚本                                                                                  | ❌ 零覆盖 |
-| 桌面（src-tauri，ubuntu）                             | ✅                                                                        | ✅ 261 + 8                                                     | ⚠️ Linux 走查管线在本机，不在 CI                                                               | ❌        |
-| 桌面 Windows                                          | ✅ 实机编译（2026-11-03 远程 Windows 会话，workspace build EXIT 0）       | ✅ 实机测试（`persona-core` 1196 例全绿 + cli/ssh-agent 套件） | ⚠️ SSH agent 命名管道 E2E 已实机；命名管道审批弹窗 / 生物识别 / TPM / NSIS 未实机              | ⚠️        |
-| 桌面 macOS                                            | ⚠️ 仅 `desktop-build.yml::build` 能构建                                   | ⚠️ 无 macOS 测试 job                                           | ❌ Secure Enclave / Safari 桥未实机                                                            | ❌        |
-| 桌面 Linux                                            | ✅                                                                        | ✅                                                             | ⚠️ 手动脚本 + 本机截图管线（不在 CI）                                                          | ❌        |
-| 浏览器扩展 Chromium                                   | ✅ `web` build                                                            | ✅ 164（jsdom）                                                | ❌ 无真实浏览器↔host 往返                                                                     | ❌        |
-| Safari 扩展                                           | ❌ 无构建                                                                 | ❌ 0 测试                                                      | ❌                                                                                             | ❌        |
-| Android                                               | ✅ arm64 APK（`desktop-build.yml::android`，**受 nightly 48h 门禁影响**） | ❌ 0 测试                                                      | ❌ 从未真机运行                                                                                | ❌        |
-| iOS                                                   | ❌ **从未编译**（`Persona.h` 只暴露 10 个生命周期符号，业务 FFI 未暴露）  | ❌ 2 个 XCTest 从未执行                                        | ❌                                                                                             | ❌        |
-| HarmonyOS                                             | ❌ 从未编译（无 hvigor wrapper，只能在 DevEco Studio 内构建）             | ❌ 0 测试                                                      | ❌                                                                                             | ❌        |
-| 自建 server（GHCR）                                   | ✅ docker buildx                                                          | ✅ 6 个双设备测试                                              | ⚠️ `verify-account-redline.sh` 手动起真 server                                                 | ❌        |
-| OpenWrt / iStoreOS 路由器（ipk）                      | ✅ musl 静态编译 `x86_64` + `aarch64`（`desktop-build.yml::openwrt`）     | ❌ 0 测试（脚本门禁：shellcheck / `sh -n` / `luac5.1 -p`）     | ⚠️ iStoreOS 24.10.8 x86_64 真机：opkg 安装 + 端口往返 + 模板解析；`aarch64` 无真机，仅结构检查 | ❌        |
+| Rust 核心（core/cli/server/ssh-agent/connect-server） | ubuntu + windows-gnu/msvc check                                        | 行内 1,930 + 集成 65                                        | 仅手动脚本                                                                                  | 零覆盖 |
+| 桌面（src-tauri，ubuntu）                             | 已实现                                                                        | 261 + 8                                                     | Linux 走查管线在本机，不在 CI                                                               | 无        |
+| 桌面 Windows                                          | 实机编译（2026-11-03 远程 Windows 会话，workspace build EXIT 0）       | 实机测试（`persona-core` 1196 例全绿 + cli/ssh-agent 套件） | SSH agent 命名管道 E2E 已实机；命名管道审批弹窗 / 生物识别 / TPM / NSIS 未实机              | 部分        |
+| 桌面 macOS                                            | 仅 `desktop-build.yml::build` 能构建                                   | 无 macOS 测试 job                                           | Secure Enclave / Safari 桥未实机                                                            | 无        |
+| 桌面 Linux                                            | 已实现                                                                        | 已实现                                                             | 手动脚本 + 本机截图管线（不在 CI）                                                          | 无        |
+| 浏览器扩展 Chromium                                   | `web` build                                                            | 164（jsdom）                                                | 无真实浏览器↔host 往返                                                                     | 无        |
+| Safari 扩展                                           | 无构建                                                                 | 0 测试                                                      | 无                                                                                             | 无        |
+| Android                                               | arm64 APK（`desktop-build.yml::android`，**受 nightly 48h 门禁影响**） | 0 测试                                                      | 从未真机运行                                                                                | 无        |
+| iOS                                                   | **从未编译**（`Persona.h` 只暴露 10 个生命周期符号，业务 FFI 未暴露）  | 2 个 XCTest 从未执行                                        | 无                                                                                             | 无        |
+| HarmonyOS                                             | 从未编译（无 hvigor wrapper，只能在 DevEco Studio 内构建）             | 0 测试                                                      | 无                                                                                             | 无        |
+| 自建 server（GHCR）                                   | docker buildx                                                          | 6 个双设备测试                                              | `verify-account-redline.sh` 手动起真 server                                                 | 无        |
+| OpenWrt / iStoreOS 路由器（ipk）                      | musl 静态编译 `x86_64` + `aarch64`（`desktop-build.yml::openwrt`）     | 0 测试（脚本门禁：shellcheck / `sh -n` / `luac5.1 -p`）     | iStoreOS 24.10.8 x86_64 真机：opkg 安装 + 端口往返 + 模板解析；`aarch64` 无真机，仅结构检查 | 无        |
 
 ### 跨客户端一致性：最大的洞
 
@@ -101,65 +101,65 @@
 
 | ID  | 场景                                                      | 层       | 状态            | 验收条款                                                                         | 证据 / 缺口                                                                |
 | --- | --------------------------------------------------------- | -------- | --------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| S01 | 桌面切换身份后，CLI / 浏览器扩展 / 移动端看到同一活动身份 | 模拟测试 | ❌ 无实现       | 两个客户端共享一个 vault，桌面切到 B 后另一端返回 B                              | **缺两客户端一 vault 的 harness**；`connect-server` 连活动身份都不读       |
-| S02 | 切换后端失败时 UI 保留原身份并报错                        | 模拟测试 | ✅ 已实现且测试 | `success:false` / 抛异常 / `silent` 三臂均断言原身份不变、不拉目标凭据、不弹成功 | `desktop/src/hooks/usePersonaService.test.tsx`（R-P1）                     |
-| S03 | 切换身份走审计与同步捕获                                  | 模拟测试 | 🔶 设计中       | 切换产生审计行与同步操作                                                         | 现路径旁路 service，见 [跨进程会话中心](/zh/design/session-center) Phase 1 |
-| S04 | 锁定时切换身份被拒                                        | 模拟测试 | ✅ 已实现且测试 | 锁态返回 `Service is locked`                                                     | `desktop` set/clear handler 门禁                                           |
-| S05 | 锁定在跨进程可见                                          | 模拟测试 | ❌ 无实现       | 桌面锁后 CLI/agent/bridge 下一请求返回 `vault_locked`                            | 会话中心 A2                                                                |
+| S01 | 桌面切换身份后，CLI / 浏览器扩展 / 移动端看到同一活动身份 | 模拟测试 | 无实现       | 两个客户端共享一个 vault，桌面切到 B 后另一端返回 B                              | **缺两客户端一 vault 的 harness**；`connect-server` 连活动身份都不读       |
+| S02 | 切换后端失败时 UI 保留原身份并报错                        | 模拟测试 | 已实现且测试 | `success:false` / 抛异常 / `silent` 三臂均断言原身份不变、不拉目标凭据、不弹成功 | `desktop/src/hooks/usePersonaService.test.tsx`（R-P1）                     |
+| S03 | 切换身份走审计与同步捕获                                  | 模拟测试 | 设计中       | 切换产生审计行与同步操作                                                         | 现路径旁路 service，见 [跨进程会话中心](/zh/design/session-center) Phase 1 |
+| S04 | 锁定时切换身份被拒                                        | 模拟测试 | 已实现且测试 | 锁态返回 `Service is locked`                                                     | `desktop` set/clear handler 门禁                                           |
+| S05 | 锁定在跨进程可见                                          | 模拟测试 | 无实现       | 桌面锁后 CLI/agent/bridge 下一请求返回 `vault_locked`                            | 会话中心 A2                                                                |
 
 ### 上下文选择
 
 | ID  | 场景                                             | 层       | 状态                  | 验收条款                                          | 证据 / 缺口                            |
 | --- | ------------------------------------------------ | -------- | --------------------- | ------------------------------------------------- | -------------------------------------- |
-| S06 | 上下文只建议、永不授权                           | 模拟测试 | ✅ 已实现但仅单客户端 | 上下文命中不放宽任何授权判定                      | `CONTEXT_AWARE_DESIGN.md` 有阶段验收表 |
-| S07 | 上下文 → 凭据 → fill / sign 的完整链跨客户端一致 | 真实交互 | ❌ 无实现             | 同一上下文在桌面 fill 与 agent 签名下取到同一凭据 | 无任何跨客户端 harness                 |
+| S06 | 上下文只建议、永不授权                           | 模拟测试 | 已实现但仅单客户端 | 上下文命中不放宽任何授权判定                      | `CONTEXT_AWARE_DESIGN.md` 有阶段验收表 |
+| S07 | 上下文 → 凭据 → fill / sign 的完整链跨客户端一致 | 真实交互 | 无实现             | 同一上下文在桌面 fill 与 agent 签名下取到同一凭据 | 无任何跨客户端 harness                 |
 
 ### 统一授权
 
 | ID  | 场景                                             | 层       | 状态            | 验收条款                                             | 证据 / 缺口                                                |
 | --- | ------------------------------------------------ | -------- | --------------- | ---------------------------------------------------- | ---------------------------------------------------------- |
-| S08 | principal × action × resource 裁决矩阵           | 模拟测试 | ✅ 已实现且测试 | 四种裁决（含非交互折叠为拒绝）全覆盖                 | `core/src/authz.rs` 单测                                   |
-| S09 | 裁决可归因（审计带主体与理由）                   | 模拟测试 | 🔶 设计中       | 放行类动作也带 `principal_kind` / `decision_reason`  | 现仅 Connect scope 拒绝有审计（P0）                        |
-| S10 | Connect token 越权即时拒绝且即时收敛             | 模拟测试 | ✅ 已实现且测试 | 每请求查表，撤销跨进程即时生效                       | `connect_authenticate`；S13 回归                           |
-| S11 | Agent 受限 grant：签名放行、导出与非绑定密钥拒绝 | 模拟测试 | 🔶 设计中       | 非交互上下文越权直接失败而非挂起                     | [Principal 与 Action 设计](/zh/design/principal-action) P3 |
-| S12 | 写路径走统一裁决（写动词拍板后）                 | 模拟测试 | 🔶 设计中       | 32 处 `ensure_unlocked()` 收敛到 `ensure_authorized` | 同上 P1/P2                                                 |
+| S08 | principal × action × resource 裁决矩阵           | 模拟测试 | 已实现且测试 | 四种裁决（含非交互折叠为拒绝）全覆盖                 | `core/src/authz.rs` 单测                                   |
+| S09 | 裁决可归因（审计带主体与理由）                   | 模拟测试 | 设计中       | 放行类动作也带 `principal_kind` / `decision_reason`  | 现仅 Connect scope 拒绝有审计（P0）                        |
+| S10 | Connect token 越权即时拒绝且即时收敛             | 模拟测试 | 已实现且测试 | 每请求查表，撤销跨进程即时生效                       | `connect_authenticate`；S13 回归                           |
+| S11 | Agent 受限 grant：签名放行、导出与非绑定密钥拒绝 | 模拟测试 | 设计中       | 非交互上下文越权直接失败而非挂起                     | [Principal 与 Action 设计](/zh/design/principal-action) P3 |
+| S12 | 写路径走统一裁决（写动词拍板后）                 | 模拟测试 | 设计中       | 32 处 `ensure_unlocked()` 收敛到 `ensure_authorized` | 同上 P1/P2                                                 |
 
 ### 跨客户端一致性
 
 | ID  | 场景                                          | 层       | 状态            | 验收条款                                 | 证据 / 缺口                |
 | --- | --------------------------------------------- | -------- | --------------- | ---------------------------------------- | -------------------------- |
-| S13 | 撤销 Connect token 跨进程即时生效             | 模拟测试 | ✅ 已实现且测试 | 保留为回归项                             | `core/src/service.rs:2374` |
-| S14 | 桌面解锁后 CLI 立即感知                       | 模拟测试 | ❌ 无实现       | 解锁推进版本列后 CLI 下一请求成功        | 会话中心 A1                |
-| S15 | Connect 是否跟随活动身份（需显式决定）        | 模拟测试 | ⚠️ 未定义       | 跟随，或文档化"不跟随"——不允许无声不一致 | 会话中心 A3                |
-| S16 | CLI 启动的 SSH agent 能把签名请求弹到桌面确认 | 真实交互 | ❌ 无实现       | 桌面弹窗可 Allow/Deny，120s 超时拒绝     | 会话中心 A5                |
+| S13 | 撤销 Connect token 跨进程即时生效             | 模拟测试 | 已实现且测试 | 保留为回归项                             | `core/src/service.rs:2374` |
+| S14 | 桌面解锁后 CLI 立即感知                       | 模拟测试 | 无实现       | 解锁推进版本列后 CLI 下一请求成功        | 会话中心 A1                |
+| S15 | Connect 是否跟随活动身份（需显式决定）        | 模拟测试 | 未定义       | 跟随，或文档化"不跟随"——不允许无声不一致 | 会话中心 A3                |
+| S16 | CLI 启动的 SSH agent 能把签名请求弹到桌面确认 | 真实交互 | 无实现       | 桌面弹窗可 Allow/Deny，120s 超时拒绝     | 会话中心 A5                |
 
 ### 安全回归（沿用 AUDIT-060 覆盖面）
 
 | ID  | 场景                                                                | 层       | 状态                          | 验收条款                                                                                                                                  | 证据 / 缺口                                                           |
 | --- | ------------------------------------------------------------------- | -------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| S17 | 自动锁 / 重认证三端一致                                             | 真实交互 | ⚠️ 部分                       | Linux 有手册脚本，macOS / Windows 无实机记录                                                                                              | `verify-biometric-linux.md`；`BUGS.md` 15/15                          |
-| S18 | SSH agent Windows 命名管道审批 + 生物识别                           | 真实交互 | ⚠️ 部分                       | agent 命名管道 E2E 已实机闭环（2026-11-03 远程 Windows 会话，非交互路径 `PERSONA_NON_INTERACTIVE=1`）；桌面审批弹窗与生物识别门控仍未验收 | AUDIT-032 审批弹窗部分仍开；实机记录见 `todo.md` Windows 验收行       |
-| S19 | NSIS 安装器 7 步（全新×2 / 升级 / 静默 / MSI 迁移 / 卸载×2 / 降级） | 真实交互 | ⚠️ 有清单无自动化             | 每步人工执行留记录                                                                                                                        | `WINDOWS_INSTALLER.md` §5                                             |
-| S20 | 同步双设备真 TCP 收敛 + 真冲突双版本保留                            | 模拟测试 | ✅ 已实现且测试               | 同 lamport 异设备时败者降级进 conflict 区不丢弃                                                                                           | `server/tests/sync_two_device_e2e.rs`；`E2EE_SYNC_DESIGN.md` 验收锚点 |
-| S21 | 生物识别（Secure Enclave / Touch ID / TPM）                         | 真实交互 | 🚫 明确不支持（CI VM 无硬件） | spike 探针输出作为交付物，非门禁                                                                                                          | `desktop-build.yml::build` biometric spike                            |
-| S22 | 跨实现密码学 oracle                                                 | 模拟测试 | ✅ 已实现且测试               | 独立 Python 实现向量被 core 测试钉死                                                                                                      | `scripts/steam_guard_verify.py`                                       |
+| S17 | 自动锁 / 重认证三端一致                                             | 真实交互 | 部分                       | Linux 有手册脚本，macOS / Windows 无实机记录                                                                                              | `verify-biometric-linux.md`；`BUGS.md` 15/15                          |
+| S18 | SSH agent Windows 命名管道审批 + 生物识别                           | 真实交互 | 部分                       | agent 命名管道 E2E 已实机闭环（2026-11-03 远程 Windows 会话，非交互路径 `PERSONA_NON_INTERACTIVE=1`）；桌面审批弹窗与生物识别门控仍未验收 | AUDIT-032 审批弹窗部分仍开；实机记录见 `todo.md` Windows 验收行       |
+| S19 | NSIS 安装器 7 步（全新×2 / 升级 / 静默 / MSI 迁移 / 卸载×2 / 降级） | 真实交互 | 有清单无自动化             | 每步人工执行留记录                                                                                                                        | `WINDOWS_INSTALLER.md` §5                                             |
+| S20 | 同步双设备真 TCP 收敛 + 真冲突双版本保留                            | 模拟测试 | 已实现且测试               | 同 lamport 异设备时败者降级进 conflict 区不丢弃                                                                                           | `server/tests/sync_two_device_e2e.rs`；`E2EE_SYNC_DESIGN.md` 验收锚点 |
+| S21 | 生物识别（Secure Enclave / Touch ID / TPM）                         | 真实交互 | 明确不支持（CI VM 无硬件） | spike 探针输出作为交付物，非门禁                                                                                                          | `desktop-build.yml::build` biometric spike                            |
+| S22 | 跨实现密码学 oracle                                                 | 模拟测试 | 已实现且测试               | 独立 Python 实现向量被 core 测试钉死                                                                                                      | `scripts/steam_guard_verify.py`                                       |
 
 ### 长期运行与耐久
 
 | ID  | 场景                                       | 层       | 状态            | 验收条款                                       | 证据 / 缺口                                   |
 | --- | ------------------------------------------ | -------- | --------------- | ---------------------------------------------- | --------------------------------------------- |
-| S23 | 重启恢复：解锁态不持久、锁后重启保持锁     | 长期运行 | ⚠️ 未测         | 重启后必须重新认证                             | 无恢复测试                                    |
-| S24 | 崩溃后未落盘批次丢失                       | 长期运行 | ❌ 已知限制未测 | 明确量化丢失窗口，或补持久化 outbox            | `docs/review/FINAL_SUMMARY.md` 记录为已知限制 |
-| S25 | 多小时后台常驻（agent / connect / bridge） | 长期运行 | ❌ 零覆盖       | 无泄漏、无锁泄漏、无句柄增长                   | 无 soak 作业；`Makefile::benchmark` 无 bench  |
-| S26 | 并发客户端写同一 vault                     | 长期运行 | ⚠️ 仅事务级     | SQLite 事务正确 ≠ 会话一致（见会话中心 C1/C3） | 无并发压测                                    |
+| S23 | 重启恢复：解锁态不持久、锁后重启保持锁     | 长期运行 | 未测         | 重启后必须重新认证                             | 无恢复测试                                    |
+| S24 | 崩溃后未落盘批次丢失                       | 长期运行 | 已知限制未测 | 明确量化丢失窗口，或补持久化 outbox            | `docs/review/FINAL_SUMMARY.md` 记录为已知限制 |
+| S25 | 多小时后台常驻（agent / connect / bridge） | 长期运行 | 零覆盖       | 无泄漏、无锁泄漏、无句柄增长                   | 无 soak 作业；`Makefile::benchmark` 无 bench  |
+| S26 | 并发客户端写同一 vault                     | 长期运行 | 仅事务级     | SQLite 事务正确 ≠ 会话一致（见会话中心 C1/C3） | 无并发压测                                    |
 
 ### 移动端
 
 | ID  | 场景                                   | 层       | 状态      | 验收条款                                       | 证据 / 缺口                                  |
 | --- | -------------------------------------- | -------- | --------- | ---------------------------------------------- | -------------------------------------------- |
-| S27 | Android arm64 APK 真机运行完整解锁流程 | 真实交互 | ⚠️ 未验证 | 解锁 → 身份 → 凭据 → 复制/TOTP                 | APK 已构建，从未真机运行                     |
-| S28 | iOS 至少能编译                         | 编译成功 | ❌ 无实现 | 补 `aarch64-apple-ios` target 并产出可编译产物 | `Persona.h` 只暴露 10 个生命周期符号         |
-| S29 | HarmonyOS 桥可编译且返回真实结果       | 编译成功 | 🔶 有骨架 | `PersonaBridge.ets` 不再返回 `NOT_WIRED`       | 无 napi-rs 后端；只能在 DevEco Studio 内构建 |
+| S27 | Android arm64 APK 真机运行完整解锁流程 | 真实交互 | 未验证 | 解锁 → 身份 → 凭据 → 复制/TOTP                 | APK 已构建，从未真机运行                     |
+| S28 | iOS 至少能编译                         | 编译成功 | 无实现 | 补 `aarch64-apple-ios` target 并产出可编译产物 | `Persona.h` 只暴露 10 个生命周期符号         |
+| S29 | HarmonyOS 桥可编译且返回真实结果       | 编译成功 | 有骨架 | `PersonaBridge.ets` 不再返回 `NOT_WIRED`       | 无 napi-rs 后端；只能在 DevEco Studio 内构建 |
 
 ## 待建清单（按优先级）
 

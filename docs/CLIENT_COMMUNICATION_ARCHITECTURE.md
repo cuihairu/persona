@@ -859,7 +859,9 @@ Persona's client communication architecture uses modern design patterns:
 5. **Developer-friendly** - type safety, error handling, debugging tools
 6. **Extensible architecture** - plugin system, third-party integrations, monitoring metrics
 
-This architecture gives Persona a solid communication foundation, supporting everything from simple CLI operations to complex desktop applications, while ensuring security, performance, and maintainability.
+This architecture gives Persona a solid communication foundation,
+supporting everything from simple CLI operations to complex desktop applications, while ensuring security,
+performance, and maintainability.
 
 ## References
 

@@ -2,9 +2,19 @@
 
 > [English](ROADMAP.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/ROADMAP.zh.md)
 
-Priority policy (2026-09): the password-manager track targets 1Password parity first. The wallet track stays experimental and deferred until that foundation is proven — wallet security requirements (irreversible outcomes, signing confirmations, a transaction-level threat model) deserve a dedicated design pass of their own. Daily task tracking lives in the root [TODO](https://github.com/cuihairu/persona/blob/main/todo.md); this file is the milestone view.
+Priority policy (2026-09): the password-manager track targets 1Password parity first.
+The wallet track stays experimental and deferred until that foundation is proven — wallet security requirements (irreversible outcomes,
+signing confirmations, a transaction-level threat model) deserve a dedicated design pass of their own.
+Daily task tracking lives in the root [TODO](https://github.com/cuihairu/persona/blob/main/todo.md);
+this file is the milestone view.
 
-Product position (2026-10): Persona positions as a **local-first digital identity runtime**, not another password manager. Password / SSH key / TOTP / Wallet / Passkey are identity _materials_; reveal / copy / fill / sign / save are _actions_ governed by a policy engine; scenes are organized as _identities_ under a (future) _principal_. The 1Password-parity track below stays the capability benchmark, not the product narrative. Concept docs: `docs/src/concepts/`.
+Product position (2026-10): Persona positions as a **local-first digital identity runtime**,
+not another password manager.
+Password / SSH key / TOTP / Wallet / Passkey are identity _materials_;
+reveal / copy / fill / sign / save are _actions_ governed by a policy engine;
+scenes are organized as _identities_ under a (future) _principal_.
+The 1Password-parity track below stays the capability benchmark, not the product narrative.
+Concept docs: `docs/src/concepts/`.
 
 ## Milestones 0–3 – Foundation (done)
 
@@ -28,12 +38,13 @@ Product position (2026-10): Persona positions as a **local-first digital identit
 - [x] Desktop: auto-lock end-to-end (backend event → countdown banner → enforced lock clears in-memory master key even if the frontend is gone)
 - [x] Browser: polished TOTP autofill UX (chained fill after login, stale-code refetch, remaining-seconds notices, multi-candidate picker — 2026-09)
 - [x] SSH agent: real-host E2E test — `ssh -T git@github.com` passed 2026-09-25 (real GitHub round-trip via `scripts/e2e-ssh-github.sh`, "successfully authenticated"; negative cases — confirm-deny, rate limiting, audit rows — closed same day; audit chain verified)
-- [ ] SSH agent: Windows-specific testing and optimization — compile level closed 2026-09-28 (`cargo check --target x86_64-pc-windows-gnu` green across workspaces); runtime acceptance (named-pipe approval flow, biometric gating, NSIS installer, SSH agent named-pipe end-to-end) needs a real Windows machine — blocked on hardware, same blocker family as OS autofill (gap #13). Patrol re-check 2026-10-16: blocker still holds (local machine is Linux, no Windows host available)
+- [ ] SSH agent: Windows-specific testing and optimization — compile level closed 2026-09-28 (`cargo check --target x86_64-pc-windows-gnu` green across workspaces); runtime acceptance (named-pipe approval flow, biometric gating, NSIS installer, SSH agent named-pipe end-to-end) needs a real Windows machine — blocked on hardware, same blocker family as OS autofill (gap #13). The named-pipe SSH agent E2E closed 2026-11-03 in a remote Windows session; NSIS installer, biometric gating and the desktop approval popup remain unverified
 - [x] Reproducible builds (2026-09-24: deb reproducible bit-for-bit on the same machine; toolchain pinned at 1.97.0 via `rust-toolchain.toml` + CI; `$HOME` remapped via `scripts/build-repro.sh`; remaining gaps in `docs/REPRODUCIBLE_BUILDS.md`)
 
 ## Milestone 5 – Wallet Graduation (deferred until Milestone 4; experimental today)
 
-Existing experimental base: BTC (BIP-143 P2WPKH) / ETH (EIP-155/1559) / Solana derivation and signing on audited crates (rust-bitcoin, alloy, bech32), CLI wallet flows, official test vectors as regression harness.
+Existing experimental base: BTC (BIP-143 P2WPKH) / ETH (EIP-155/1559) / Solana derivation and signing on audited crates (rust-bitcoin,
+alloy, bech32), CLI wallet flows, official test vectors as regression harness.
 
 - [x] `docs/WALLET_DESIGN.md` (2026-10-13: key hierarchy inventory — BIP39 mnemonic + BIP32 xprv double-wrap under an independent wallet password, master-password rotation deliberately leaves `crypto_wallets` untouched; identity binding via `CryptoWallet.identity_id`; signing-confirmation UX policy; threat-model wallet section landed in THREAT_MODEL.md. Follow-ups landed same day: `persona wallet passwd` (atomic re-wrap of private key + mnemonic via `change_wallet_password`/`change_mnemonic_password`, new password interactive-only), backend anti-poisoning enforcement, desktop keystore arms; v2 lazy re-wrap migration still pending)
 - [x] keystore JSON import/export (2026-10-13: full Web3 Secret Storage v3 — scrypt/pbkdf2 KDF (untagged params), keccak MAC verified before AES-128-CTR, geth default export factors (n=2^18,r=8,p=1) with 256MiB import memory cap, constant-time MAC compare; canonical geth spec vector + OpenSSL cross-language KDF pins as tests; CLI `wallet import/export --format keystore`)

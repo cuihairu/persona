@@ -2,7 +2,8 @@
 
 > [English](SUPPLY_CHAIN_SECURITY.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/SUPPLY_CHAIN_SECURITY.zh.md)
 
-This project runs supply chain security checks to ensure the security, license compliance, and source trustworthiness of all dependencies.
+This project runs supply chain security checks to ensure the security, license compliance,
+and source trustworthiness of all dependencies.
 
 ## Toolchains
 
@@ -66,13 +67,13 @@ Node.js's built-in security audit tool (the desktop side of this repo uses the p
 **Run checks:**
 
 ```bash
-pnpm --filter persona-desktop audit
+pnpm audit
 
 # 仅显示中等及以上级别的漏洞
-pnpm --filter persona-desktop audit --audit-level=moderate
+pnpm audit --audit-level=moderate
 
 # 自动修复（谨慎使用）
-pnpm --filter persona-desktop audit fix
+pnpm audit fix
 ```
 
 ## License Policy
@@ -160,14 +161,25 @@ ignore = [
 
 ### Known Unfixed Dependency Registry (2026-09 Review)
 
-For the Dependabot alerts below, upstream has **no patched version** or the fix is locked by the host framework; the risk surface and the path to resolution are recorded here. At each monthly review, check whether upstream has shipped a fix.
+For the Dependabot alerts below, upstream has **no patched version** or the fix is locked by the host framework;
+the risk surface and the path to resolution are recorded here.
+At each monthly review, check whether upstream has shipped a fix.
 
 | Alert                        | Dependency         | Introduction chain                                                  | Risk surface assessment                                                                                                                                                                                                                                                                                                                                                           | Resolution path                                                                                                      |
 | ---------------------------- | ------------------ | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | GHSA-wrw7-89jp-8q8g (medium) | glib 0.18.5        | Tauri (Linux GTK backend) → gtk-rs (Linux desktop only)             | `VariantStrIter` iterator soundness flaw; the Persona desktop side does not use that iterator directly to traverse untrusted Variant data                                                                                                                                                                                                                                         | Waiting on an upstream gtk-rs transitive dependency upgrade (glib 0.18.5 is still in `desktop/src-tauri/Cargo.lock`) |
 | GHSA-848j-6mx2-7j84 (low)    | ~~elliptic 6.6.1~~ | ~~website (umi) → webpack → node-libs-browser → crypto-browserify~~ | **Broken (2026-10 review)**: the root `package.json` overrides point `crypto-browserify` at an in-house no-op stub (`vendor/crypto-browserify-stub`, pnpm `link:`), so the whole elliptic chain left the dependency tree; umi's node-libs-browser polyfill map still require.resolve's the package but never loads it, and the website build never calls the node crypto polyfill | Resolved (stub breaks the chain)                                                                                     |
 
-Fixed (reviewed in the same batch): workspace `lru` 0.12.5→0.18.4 (ratatui 0.26→0.30 + rqrr 0.7→0.11); `desktop/src-tauri` `rand` 0.8.5→0.8.8; docs `vite` 5.4.21→6.4.3 + `esbuild` 0.21.5→0.25.12 (initially flattened with npm overrides, later resolved naturally to 0.25.12 via vite ^6.4.3 and the override removed; vitepress 1.6.4 build verified); `image-size` (GHSA-5p2g-fcmc-qvqq / GHSA-w3rx-r6r6-pgpr, high) — after the pnpm override `less@<4.9.1`→4.9.1 the whole chain disappeared, because less 4.9.1 dropped its image-size dependency; a defensive pin `image-size@<2.0.4`→2.0.4 remains (OSV confirms 2.0.4 has no known vulnerabilities; Dependabot's alert metadata lags and still marks it "no patch").
+Fixed (reviewed in the same batch): workspace `lru` 0.12.5→0.18.5 (ratatui 0.26→0.30 + rqrr 0.7→0.11);
+`desktop/src-tauri` `rand` 0.8.5→0.8.8;
+docs `vite` 5.4.21→6.4.3 + `esbuild` 0.21.5→0.25.12 (initially flattened with npm overrides,
+later resolved naturally to 0.25.12 via vite ^6.4.3 and the override removed;
+vitepress 1.6.4 build verified);
+`image-size` (GHSA-5p2g-fcmc-qvqq / GHSA-w3rx-r6r6-pgpr,
+high) — after the pnpm override `less@<4.9.1`→4.9.1 the whole chain disappeared,
+because less 4.9.1 dropped its image-size dependency;
+a defensive pin `image-size@<2.0.4`→2.0.4 remains (OSV confirms 2.0.4 has no known vulnerabilities;
+Dependabot's alert metadata lags and still marks it "no patch").
 
 ## Makefile Commands
 
@@ -203,6 +215,8 @@ The security checks are integrated into the CI pipeline:
 
 - Every `push` to the `main` branch
 - Every `pull_request`
+- Both skip docs-only changes (`paths-ignore: '**.md'`, `docs/**`, LICENSE,
+  `.gitignore`, `*.svg`, `.editorconfig` in `.github/workflows/ci.yml:6-21`)
 
 **Checks:**
 
