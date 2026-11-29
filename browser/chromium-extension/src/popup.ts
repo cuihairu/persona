@@ -10,6 +10,7 @@ import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
+import { commandRows, type RegisteredCommand } from './popupCommands.js';
 import { getAutofillDefaultsForOrigin, setAutofillDefaultsForOrigin, type OriginAutofillDefaults } from './autofillDefaults.js';
 import { contextHintLine, suggestionMetaLine } from './autofillUx.js';
 import {
@@ -1617,17 +1618,39 @@ if (autolockSelectEl) {
     });
 }
 
-// Keyboard shortcuts hint
+// Keyboard shortcuts panel: live chrome.commands.getAll (user-rebound
+// keys render truthfully; the stale static hint used to list bindings
+// the manifest does not even register). Unset bindings stay visible as
+// the prompt to fix them under chrome://extensions/shortcuts.
 const shortcutsEl = document.getElementById('shortcuts');
 if (shortcutsEl) {
-    shortcutsEl.innerHTML = `
-        <div class="tiny" style="line-height:1.9;">
-            <div><kbd>Ctrl+Shift+P</kbd> Toggle overlay</div>
-            <div><kbd>Ctrl+Shift+Y</kbd> Mini search (global)</div>
-            <div><kbd>Ctrl+Shift+X</kbd> Open popup (global)</div>
-            <div><kbd>/</kbd> Focus search (popup)</div>
-        </div>
-    `;
+    void new Promise<RegisteredCommand[]>((resolve) => {
+        chrome.commands.getAll((cmds) =>
+            resolve(
+                (cmds ?? []).map((c) => ({
+                    name: c.name ?? '',
+                    description: c.description,
+                    shortcut: c.shortcut
+                }))
+            )
+        );
+    })
+        .then((commands) => {
+            const wrap = document.createElement('div');
+            wrap.className = 'tiny';
+            wrap.style.lineHeight = '1.9';
+            for (const row of commandRows(commands ?? [])) {
+                const line = document.createElement('div');
+                const kbd = document.createElement('kbd');
+                kbd.textContent = row.shortcut || chrome.i18n.getMessage('popupShortcutNotSet') || '—';
+                const label = (row.labelKey && chrome.i18n.getMessage(row.labelKey)) || row.label;
+                line.appendChild(kbd);
+                line.appendChild(document.createTextNode(` ${label}`));
+                wrap.appendChild(line);
+            }
+            shortcutsEl.replaceChildren(wrap);
+        })
+        .catch(() => null);
 }
 
 // ============ Popup shell: theme, console pane, search filter ============

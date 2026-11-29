@@ -238,5 +238,17 @@
   },
   "popupAutolockSaved": {
     "message": "Saved"
+  },
+  "popupShortcutOpenPopup": {
+    "message": "Open Persona popup"
+  },
+  "popupShortcutOpenSearch": {
+    "message": "Open mini search"
+  },
+  "popupShortcutFillSuggested": {
+    "message": "Fill suggested login"
+  },
+  "popupShortcutNotSet": {
+    "message": "not set"
   }
 }

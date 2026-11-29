@@ -238,5 +238,17 @@
   },
   "popupAutolockSaved": {
     "message": "已保存"
+  },
+  "popupShortcutOpenPopup": {
+    "message": "打开 Persona 弹窗"
+  },
+  "popupShortcutOpenSearch": {
+    "message": "打开迷你搜索"
+  },
+  "popupShortcutFillSuggested": {
+    "message": "填充建议登录"
+  },
+  "popupShortcutNotSet": {
+    "message": "未设置"
   }
 }
