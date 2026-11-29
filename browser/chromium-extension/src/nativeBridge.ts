@@ -962,6 +962,26 @@ export async function deleteAttachment(
     );
 }
 
+export interface ListAttachmentItemsResponsePayload {
+    /** Item ids carrying at least one active attachment on this device
+     * (the Documents sidebar bucket; device-local — blobs do not sync). */
+    item_ids: string[];
+}
+
+/**
+ * List the item ids that carry attachments on this device (the popup
+ * Documents sidebar bucket). Read-only, session-gated.
+ */
+export async function listAttachmentItems(
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<ListAttachmentItemsResponsePayload>> {
+    return sendAuthedNativeMessage<ListAttachmentItemsResponsePayload>(
+        'list_attachment_items',
+        {},
+        host
+    );
+}
+
 export interface SetFavoriteResponsePayload {
     item_id: string;
     favorite: boolean;

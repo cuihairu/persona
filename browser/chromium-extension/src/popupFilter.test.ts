@@ -1,5 +1,6 @@
 import {
     KIND_FILTERS,
+    KIND_LABELS,
     collectTags,
     countByFacts,
     isWeakMatch,
@@ -97,6 +98,7 @@ describe('countByFacts', () => {
             identity: 1,
             ssh_key: 1,
             api_key: 1,
+            documents: 0,
             other: 1
         });
     });
@@ -112,8 +114,58 @@ describe('countByFacts', () => {
             identity: 0,
             ssh_key: 0,
             api_key: 0,
+            documents: 0,
             other: 0
         });
+    });
+
+    it('counts the device-local documents bucket alongside kinds (EXT-1P-048)', () => {
+        expect(countByFacts([
+            { kind: 'secure_note', hasAttachments: true },
+            { kind: 'password', hasAttachments: true },
+            { kind: 'identity' }
+        ])).toEqual({
+            all: 3,
+            favorite: 0,
+            password: 1,
+            totp: 0,
+            bank_card: 0,
+            secure_note: 1,
+            identity: 1,
+            ssh_key: 0,
+            api_key: 0,
+            documents: 2,
+            other: 0
+        });
+    });
+});
+
+describe('documents filter (EXT-1P-048)', () => {
+    const rows: RowFacts[] = [
+        { kind: 'secure_note', hasAttachments: true },
+        { kind: 'password' },
+        { kind: 'api_key', hasAttachments: true },
+        { hasAttachments: false }
+    ];
+
+    it('selects only rows carrying an attachment, regardless of kind', () => {
+        expect(rows.filter((r) => matchesFilter(r, 'documents'))).toEqual([
+            { kind: 'secure_note', hasAttachments: true },
+            { kind: 'api_key', hasAttachments: true }
+        ]);
+    });
+
+    it('is orthogonal to the kind buckets — a carrier keeps its own kind', () => {
+        expect(matchesFilter(rows[0], 'secure_note')).toBe(true);
+        expect(matchesFilter(rows[0], 'documents')).toBe(true);
+        expect(matchesFilter({ kind: 'password' }, 'documents')).toBe(false);
+        expect(matchesFilter({}, 'documents')).toBe(false);
+    });
+
+    it('ANDs with text search in rowVisible', () => {
+        expect(rowVisible({ kind: 'note', hasAttachments: true }, 'contract draft', 'documents', 'contract')).toBe(true);
+        expect(rowVisible({ kind: 'note', hasAttachments: true }, 'contract draft', 'documents', 'other')).toBe(false);
+        expect(rowVisible({ kind: 'note' }, 'contract draft', 'documents', 'contract')).toBe(false);
     });
 });
 
@@ -191,8 +243,16 @@ describe('KIND_FILTERS', () => {
             'identity',
             'ssh_key',
             'api_key',
+            'documents',
             'other'
         ]);
+    });
+
+    it('labels every filter on the rail, Documents included', () => {
+        for (const filter of KIND_FILTERS) {
+            expect(KIND_LABELS[filter]).toBeTruthy();
+        }
+        expect(KIND_LABELS.documents).toBe('Documents');
     });
 });
 

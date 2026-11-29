@@ -160,7 +160,7 @@ async fn handle_request(
             let payload = serde_json::json!({
                 "server_version": "0.1.0",
                 "protocol_version": 9,
-                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now", "check_breaches", "list_attachments", "download_attachment", "delete_attachment"],
+                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now", "check_breaches", "list_attachments", "download_attachment", "delete_attachment", "list_attachment_items"],
                 "pairing_required": require_pairing && session.is_none(),
                 "paired": session.is_some(),
                 "session_id": session.as_ref().map(|s| s.session_id.clone()),
@@ -927,6 +927,13 @@ async fn handle_request(
                 ));
             }
             attachments::run_delete_attachment(db_path, req.request_id, parsed.attachment_id).await
+        }
+        // Documents sidebar bucket (EXT-1P-048 step 2): which items carry
+        // active attachments on this device. Read-only, session-gated —
+        // the set is device-local (blobs do not sync in v1).
+        "list_attachment_items" => {
+            require_authenticated_session(state_dir, &req)?;
+            attachments::run_list_attachment_items(db_path, req.request_id).await
         }
         "passkey_list" => {
             require_authenticated_session(state_dir, &req)?;

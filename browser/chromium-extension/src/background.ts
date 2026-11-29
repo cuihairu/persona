@@ -15,6 +15,7 @@ import {
     listAttachments,
     downloadAttachment,
     deleteAttachment,
+    listAttachmentItems,
     getAutolock,
     setAutolock,
     lockNow,
@@ -301,6 +302,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // Delete: write path, gesture-gated on the daemon side.
     if (message?.type === 'persona_delete_attachment') {
         deleteAttachment(String(message.attachmentId)).then(sendResponse);
+        return true;
+    }
+    // Documents bucket: which items carry attachments on this device.
+    if (message?.type === 'persona_list_attachment_items') {
+        listAttachmentItems().then(sendResponse);
         return true;
     }
 

@@ -19,10 +19,11 @@ export type KindFilter =
     | 'identity'
     | 'ssh_key'
     | 'api_key'
+    | 'documents'
     | 'other';
 
 /** Sidebar buckets in display order (1P category rail minus the faces
- * persona doesn't serve yet: Trash, Documents, Passkeys — see parity 3.x). */
+ * persona doesn't serve yet: Trash, Passkeys — see parity 3.x). */
 export const KIND_FILTERS: readonly KindFilter[] = [
     'all',
     'favorite',
@@ -33,16 +34,38 @@ export const KIND_FILTERS: readonly KindFilter[] = [
     'identity',
     'ssh_key',
     'api_key',
+    'documents',
     'other'
 ];
 
-export type KindBucket = Exclude<KindFilter, 'all' | 'favorite'>;
+export type KindBucket = Exclude<KindFilter, 'all' | 'favorite' | 'documents'>;
+
+/** Rail chip labels, keyed like KIND_FILTERS. Lives here (not popup.ts) so
+ * the rail's full shape — order and wording — has one testable home. */
+export const KIND_LABELS: Record<KindFilter, string> = {
+    all: 'All items',
+    favorite: 'Favorites',
+    password: 'Logins',
+    totp: '2FA',
+    bank_card: 'Credit cards',
+    secure_note: 'Secure notes',
+    identity: 'Identities',
+    ssh_key: 'SSH keys',
+    api_key: 'API keys',
+    documents: 'Documents',
+    other: 'Other'
+};
 
 export interface RowFacts {
     kind?: string | null;
     favorite?: boolean;
     /** SnapshotMeta.tags — the 1P Tags nav face filters on this (EXT-1P-027) */
     tags?: string[];
+    /** Device-local Documents bucket (EXT-1P-048): the item carries at
+     * least one attachment on this device. Deliberately NOT a sync fact —
+     * attachment blobs do not ride the oplog in v1, so the snapshot must
+     * not claim them; the set comes from list_attachment_items. */
+    hasAttachments?: boolean;
 }
 
 /** Sidebar bucket for a credential_type string. Tolerates the sync wire's
@@ -63,6 +86,7 @@ export function normalizeKind(raw: string | null | undefined): KindBucket {
 export function matchesFilter(facts: RowFacts, filter: KindFilter): boolean {
     if (filter === 'all') return true;
     if (filter === 'favorite') return facts.favorite === true;
+    if (filter === 'documents') return facts.hasAttachments === true;
     return normalizeKind(facts.kind) === filter;
 }
 
@@ -96,10 +120,12 @@ export function countByFacts(rows: RowFacts[]): Record<KindFilter, number> {
         identity: 0,
         ssh_key: 0,
         api_key: 0,
+        documents: 0,
         other: 0
     };
     for (const facts of rows) {
         if (facts.favorite === true) counts.favorite += 1;
+        if (facts.hasAttachments === true) counts.documents += 1;
         counts[normalizeKind(facts.kind)] += 1;
     }
     return counts;

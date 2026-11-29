@@ -145,6 +145,12 @@ impl AttachmentManager {
         self.repository.find_by_credential(credential_id).await
     }
 
+    /// Distinct credential ids carrying at least one active attachment
+    /// (device-local Documents bucket; see the repository doc).
+    pub async fn list_credential_ids_with_attachments(&self) -> Result<Vec<Uuid>> {
+        self.repository.list_credential_ids_with_attachments().await
+    }
+
     /// Get attachment statistics
     pub async fn get_stats(&self) -> Result<crate::models::AttachmentStats> {
         self.repository.get_stats().await

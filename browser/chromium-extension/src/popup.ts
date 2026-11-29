@@ -5,7 +5,7 @@ import { renderDetail, type DetailTarget, type DetailAttachment, type CopyOutcom
 import { openAndFill, waitForTabComplete, type TabUpdateApi } from './popupOpenFill.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
-import { KIND_FILTERS, collectTags, countByFacts, normalizeKind, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
+import { KIND_FILTERS, KIND_LABELS, collectTags, countByFacts, normalizeKind, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
 import { estimatePasswordStrength } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
@@ -522,19 +522,6 @@ let kindFilter: KindFilter = 'all';
 // 1P Tags nav: null = every row; a tag name = only rows carrying it.
 let activeTag: string | null = null;
 
-const KIND_LABELS: Record<KindFilter, string> = {
-    all: 'All items',
-    favorite: 'Favorites',
-    password: 'Logins',
-    totp: '2FA',
-    bank_card: 'Credit cards',
-    secure_note: 'Secure notes',
-    identity: 'Identities',
-    ssh_key: 'SSH keys',
-    api_key: 'API keys',
-    other: 'Other'
-};
-
 const KIND_GLYPHS: Record<string, string> = {
     password: 'L',
     totp: 'T',
@@ -615,7 +602,7 @@ function applyVaultFilters(): number {
             } catch {
                 // a corrupted payload filters as tag-less, never throws
             }
-            const facts: RowFacts = { kind: el.dataset.kind, favorite: el.dataset.favorite === 'true', tags: rowTags };
+            const facts: RowFacts = { kind: el.dataset.kind, favorite: el.dataset.favorite === 'true', tags: rowTags, hasAttachments: el.dataset.hasAttachments === 'true' };
             parentVisible = rowVisible(facts, el.textContent ?? '', kindFilter, query, activeTag);
             el.style.display = parentVisible ? '' : 'none';
             if (parentVisible) visible += 1;
@@ -655,10 +642,23 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
     if (!cloudItemsEl) return;
     cloudItemsEl.textContent = '';
     const live = items.filter((item) => !item.deleted);
+    // Documents bucket (EXT-1P-048): which items carry attachments on this
+    // device. Best-effort like the per-item detail fetch — no bridge answer
+    // filters every row as attachment-less.
+    const attachedIds = new Set<string>();
+    try {
+        const listed = await chrome.runtime.sendMessage({ type: 'persona_list_attachment_items' });
+        if (listed?.ok && Array.isArray(listed.payload?.item_ids)) {
+            for (const id of listed.payload.item_ids as string[]) attachedIds.add(id);
+        }
+    } catch {
+        // bridge absent: every row filters as attachment-less
+    }
     const liveFacts = live.map((item) => ({
         kind: item.meta?.credential_type ?? item.kind,
         favorite: item.meta?.is_favorite === true,
-        tags: item.meta?.tags ?? []
+        tags: item.meta?.tags ?? [],
+        hasAttachments: attachedIds.has(item.item_id)
     }));
     refreshKindBar(liveFacts);
     refreshTagBar(liveFacts);
@@ -688,6 +688,7 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
         row.dataset.kind = item.meta?.credential_type ?? item.kind;
         row.dataset.favorite = String(item.meta?.is_favorite === true);
         row.dataset.tags = JSON.stringify(item.meta?.tags ?? []);
+        row.dataset.hasAttachments = String(attachedIds.has(item.item_id));
 
         const glyph = document.createElement('div');
         glyph.className = 'glyph';

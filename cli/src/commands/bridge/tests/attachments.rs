@@ -277,3 +277,84 @@ async fn bridge_delete_attachment_gated_and_effective() {
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_GESTURE");
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
 }
+
+/// list_attachment_items (EXT-1P-048 step 2): the Documents bucket set —
+/// empty until an attachment lands, holds the carrier id, shrinks back
+/// after the attachment is deleted (is_active filter).
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn bridge_list_attachment_items_tracks_active_attachments() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_PAIRING", "0");
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_GESTURE", "1");
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+
+    let (_dir, db_path, state_dir, identity_id) = seeded_bridge().await;
+    // empty vault: no item carries an attachment
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request("list_attachment_items", serde_json::json!({})),
+    )
+    .await
+    .expect("list_attachment_items must succeed");
+    assert!(resp.ok, "empty list: {:?}", resp.error);
+    assert_eq!(resp.kind, "list_attachment_items_response");
+    let ids = resp.payload.expect("payload present")["item_ids"]
+        .as_array()
+        .expect("item_ids array")
+        .clone();
+    assert!(ids.is_empty(), "fresh vault must list nothing: {ids:?}");
+
+    // an attachment lands: exactly the carrier is listed
+    let (item_id, attachment_id) =
+        seed_item_with_attachment(&db_path, identity_id, "bucket.txt", b"doc").await;
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request("list_attachment_items", serde_json::json!({})),
+    )
+    .await
+    .unwrap();
+    let ids = resp.payload.unwrap()["item_ids"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        ids,
+        vec![serde_json::json!(item_id.to_string())],
+        "carrier item must be listed: {ids:?}"
+    );
+
+    // the attachment is deleted: the carrier drops out again
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "delete_attachment",
+            serde_json::json!({
+                "attachment_id": attachment_id.to_string(),
+                "user_gesture": true
+            }),
+        ),
+    )
+    .await
+    .expect("delete must succeed");
+    assert!(resp.ok, "delete: {:?}", resp.error);
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request("list_attachment_items", serde_json::json!({})),
+    )
+    .await
+    .unwrap();
+    let ids = resp.payload.unwrap()["item_ids"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(ids.is_empty(), "deleted attachment must drop out: {ids:?}");
+
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_GESTURE");
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}

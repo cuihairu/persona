@@ -96,6 +96,31 @@ impl AttachmentRepository {
             .collect()
     }
 
+    /// Distinct credential ids carrying at least one active attachment —
+    /// the popup's Documents sidebar bucket counts these. Deliberately a
+    /// device-local fact: attachment blobs do not ride the sync oplog (v1),
+    /// so a remote device must not claim another's files.
+    pub async fn list_credential_ids_with_attachments(&self) -> Result<Vec<Uuid>> {
+        let query = "SELECT DISTINCT credential_id FROM attachments WHERE is_active = 1";
+
+        let rows = sqlx::query(query)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(|e| {
+                PersonaError::Database(format!("Failed to list attachment credentials: {}", e))
+            })?;
+
+        rows.into_iter()
+            .map(|row| {
+                let id: String = row.try_get("credential_id").map_err(|e| {
+                    PersonaError::Database(format!("Failed to read credential_id: {}", e))
+                })?;
+                Ok(Uuid::parse_str(&id)
+                    .map_err(|e| PersonaError::Database(format!("bad credential_id: {}", e)))?)
+            })
+            .collect()
+    }
+
     /// Update attachment
     pub async fn update(&self, attachment: &Attachment) -> Result<()> {
         let query = r#"

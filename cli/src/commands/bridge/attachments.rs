@@ -151,3 +151,28 @@ pub(super) async fn run_delete_attachment(
         serde_json::json!({ "deleted": true, "attachment_id": attachment_id.to_string() }),
     ))
 }
+
+/// Body of `list_attachment_items` (EXT-1P-048 step 2): the item ids that
+/// carry at least one active attachment on THIS device — the popup
+/// Documents sidebar bucket counts these. Deliberately device-local:
+/// attachment blobs do not ride the sync oplog (v1), so the snapshot
+/// contract must not claim them; the chip is the local vault's view.
+pub(super) async fn run_list_attachment_items(
+    db_path: &Path,
+    request_id: Option<String>,
+) -> Result<BridgeResponse<serde_json::Value>> {
+    let (service, _active_identity_id) = open_unlocked_service(db_path).await?;
+
+    let item_ids = service
+        .list_attachment_item_ids()
+        .await?
+        .into_iter()
+        .map(|id| id.to_string())
+        .collect();
+
+    Ok(ok(
+        request_id,
+        "list_attachment_items_response",
+        serde_json::to_value(ListAttachmentItemsResponse { item_ids })?,
+    ))
+}

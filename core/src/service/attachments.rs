@@ -194,6 +194,18 @@ impl PersonaService {
         Ok(())
     }
 
+    /// Credential ids with at least one active attachment (device-local
+    /// Documents sidebar bucket — attachment blobs do not sync in v1, so
+    /// this intentionally stays a per-device view).
+    pub async fn list_attachment_item_ids(&self) -> Result<Vec<Uuid>> {
+        let manager = self
+            .attachment_manager
+            .as_ref()
+            .ok_or_else(|| PersonaError::Io("Attachment storage not initialized".to_string()))?;
+
+        manager.list_credential_ids_with_attachments().await
+    }
+
     /// Get attachment storage statistics
     pub async fn get_attachment_stats(&self) -> Result<AttachmentStats> {
         let manager = self

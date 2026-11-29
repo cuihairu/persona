@@ -724,3 +724,12 @@ pub(super) struct DeleteAttachmentPayload {
     #[serde(default)]
     pub(super) user_gesture: bool,
 }
+
+/// Reply for `list_attachment_items` (EXT-1P-048 step 2): item ids with at
+/// least one active attachment on this device — the popup Documents
+/// sidebar bucket. Device-local by design (blobs do not sync in v1).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListAttachmentItemsResponse {
+    pub(super) item_ids: Vec<String>,
+}
