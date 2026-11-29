@@ -1,6 +1,6 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
-import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock } from './nativeBridge.js';
+import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow } from './nativeBridge.js';
 import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
@@ -1627,6 +1627,36 @@ if (autolockSelectEl) {
         }
     });
 }
+
+// Lock now (1Password topbar lock parity): locks the daemon's vault; the
+// follow-up status + vault refreshes re-derive the locked state through
+// the normal paths (status chip from the background poll, vault pane via
+// the usual pull — which now reports the locked failure honestly).
+const lockButtonEl = document.getElementById('lockBtn') as HTMLButtonElement | null;
+lockButtonEl?.addEventListener('click', async () => {
+    lockButtonEl.toggleAttribute('disabled', true);
+    try {
+        const response = await lockNow();
+        if (response.ok) {
+            if (statusEl) {
+                statusEl.textContent =
+                    chrome.i18n.getMessage('popupLockedNow') || 'Vault locked';
+            }
+            // Force a fresh status through the native bridge (the cached
+            // one predates the lock), then re-pull the vault pane through
+            // its normal path — which reports the locked failure honestly.
+            await chrome.runtime.sendMessage({ type: 'persona_ping' }).catch(() => null);
+            await refreshStoredStatus();
+            await initCloudVault();
+        } else if (statusEl) {
+            statusEl.textContent = response.error || 'Lock failed';
+        }
+    } catch {
+        if (statusEl) statusEl.textContent = 'Lock failed';
+    } finally {
+        lockButtonEl.toggleAttribute('disabled', false);
+    }
+});
 
 // Keyboard shortcuts panel: live chrome.commands.getAll (user-rebound
 // keys render truthfully; the stale static hint used to list bindings

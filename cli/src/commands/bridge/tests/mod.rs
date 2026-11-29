@@ -717,6 +717,7 @@ mod health;
 mod helpers;
 mod infra;
 mod item_detail;
+mod lock;
 mod pairing;
 mod passkey;
 mod state;

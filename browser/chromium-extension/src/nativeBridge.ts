@@ -999,3 +999,20 @@ export async function setAutolock(
         host
     );
 }
+
+/** Reply payload for `lock_now`. */
+export interface LockNowResponsePayload {
+    locked: boolean;
+}
+
+/**
+ * Lock the vault now (1Password topbar lock parity): the daemon clears
+ * its master-password state, so status flips to locked and every
+ * unlocked path refuses until a re-unlock. Requires an authenticated
+ * session — flipping the daemon's security posture must be paired.
+ */
+export async function lockNow(
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<LockNowResponsePayload>> {
+    return sendAuthedNativeMessage<LockNowResponsePayload>('lock_now', {}, host);
+}

@@ -574,3 +574,10 @@ pub(super) struct SetAutolockPayload {
 pub(super) struct AutolockResponse {
     pub(super) inactivity_timeout_secs: u64,
 }
+
+/// Reply for `lock_now`: the vault is locked (the bridge's master
+/// password env is cleared; every unlocked path re-derives from it).
+#[derive(Debug, Serialize)]
+pub(super) struct LockNowResponse {
+    pub(super) locked: bool,
+}

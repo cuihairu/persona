@@ -13,6 +13,7 @@ import {
     healthScan,
     getAutolock,
     setAutolock,
+    lockNow,
     type BridgeStatus,
     type SuggestionItem,
     type SuggestionsPayload,
@@ -283,6 +284,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // seconds value only — no secret material rides this path.
     if (message?.type === 'persona_set_autolock') {
         setAutolock(Number(message.inactivityTimeoutSecs)).then(sendResponse);
+        return true;
+    }
+
+    // Lock now (1Password topbar lock parity): session-authenticated on
+    // the daemon side; the vault locks and every unlocked path refuses
+    // until a re-unlock.
+    if (message?.type === 'persona_lock_now') {
+        lockNow().then(sendResponse);
         return true;
     }
 

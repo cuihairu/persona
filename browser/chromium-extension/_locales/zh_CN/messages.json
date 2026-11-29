@@ -239,6 +239,9 @@
   "popupAutolockSaved": {
     "message": "已保存"
   },
+  "popupLockedNow": {
+    "message": "保险库已锁定"
+  },
   "popupShortcutOpenPopup": {
     "message": "打开 Persona 弹窗"
   },

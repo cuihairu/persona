@@ -239,6 +239,9 @@
   "popupAutolockSaved": {
     "message": "Saved"
   },
+  "popupLockedNow": {
+    "message": "Vault locked"
+  },
   "popupShortcutOpenPopup": {
     "message": "Open Persona popup"
   },
