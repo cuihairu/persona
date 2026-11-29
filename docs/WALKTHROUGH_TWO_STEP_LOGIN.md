@@ -13,14 +13,14 @@ real DOM, real navigation between steps, real suggestion state.
 
 `planLoginStep` decides per frame, per trigger:
 
-| Trigger | Password field present | Identity field announced | Suggestion resolvable | Action |
-| --- | --- | --- | --- | --- |
-| load  | yes | —  | yes | `credentials` (one-shot username+password fill) |
-| load  | no  | `autocomplete="username"/"email"` or scanner `username` bucket | yes | `username` (step-1 fill) |
-| load  | no  | bare `type=email` (not announced) | yes | `wait` (newsletter-signup ambiguity) |
-| focus | no  | any scanner-recognized identity field, focused | yes | `username` |
-| any   | —   | field already has a value | — | `wait` (never overwrite) |
-| any   | —   | — | no (0 or ≥2 candidates) | `wait` (never guess) |
+| Trigger | Password field present | Identity field announced                                       | Suggestion resolvable   | Action                                          |
+| ------- | ---------------------- | -------------------------------------------------------------- | ----------------------- | ----------------------------------------------- |
+| load    | yes                    | —                                                              | yes                     | `credentials` (one-shot username+password fill) |
+| load    | no                     | `autocomplete="username"/"email"` or scanner `username` bucket | yes                     | `username` (step-1 fill)                        |
+| load    | no                     | bare `type=email` (not announced)                              | yes                     | `wait` (newsletter-signup ambiguity)            |
+| focus   | no                     | any scanner-recognized identity field, focused                 | yes                     | `username`                                      |
+| any     | —                      | field already has a value                                      | —                       | `wait` (never overwrite)                        |
+| any     | —                      | —                                                              | no (0 or ≥2 candidates) | `wait` (never guess)                            |
 
 Safety invariants that must hold at every site:
 
@@ -110,6 +110,6 @@ Each site runs three flows. Record one row per site × flow in §5.
 
 ## 5. Round log
 
-| Date | Commit | GitHub fill/save/update | Google fill/save/update | Bank-class fill/save/update | Notes |
-| --- | --- | --- | --- | --- | --- |
-| — | — | — | — | — | no round completed yet |
+| Date | Commit | GitHub fill/save/update | Google fill/save/update | Bank-class fill/save/update | Notes                  |
+| ---- | ------ | ----------------------- | ----------------------- | --------------------------- | ---------------------- |
+| —    | —      | —                       | —                       | —                           | no round completed yet |
