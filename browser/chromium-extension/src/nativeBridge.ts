@@ -184,6 +184,8 @@ export interface HealthScanIssue {
     site?: string;
     /** StaleUnchanged only: days since the last update. */
     days?: number;
+    /** BreachedPassword only: how many corpus breaches contain the secret. */
+    breach_count?: number;
 }
 
 export interface HealthScanResponsePayload {
@@ -193,8 +195,14 @@ export interface HealthScanResponsePayload {
     reused: HealthScanIssue[];
     no_totp: HealthScanIssue[];
     stale: HealthScanIssue[];
+    /** stored site URLs riding plain HTTP ("unsecure website" rule) */
+    insecure?: HealthScanIssue[];
+    /** check_breaches only: entries whose secret appears in the breach corpus. */
+    breached?: HealthScanIssue[];
     counts: Record<string, number>;
-    /** `skipped`: the bridge runs offline rules only (no breach corpus). */
+    /** `skipped`: offline scan (no breach corpus consulted). `checked`:
+     * the k-anonymity corpus was queried. `unavailable`: the checker could
+     * not be constructed; the reply is the offline scan. */
     breach_status: string;
 }
 
@@ -966,6 +974,18 @@ export async function healthScan(
     host = defaultNativeHost()
 ): Promise<NativeBridgeResponse<HealthScanResponsePayload>> {
     return sendAuthedNativeMessage<HealthScanResponsePayload>('health_scan', {}, host);
+}
+
+/**
+ * Breach check (bridge protocol v9, explicit opt-in like the CLI's
+ * `--check-breaches`): rerun the Watchtower scan with the breach rule
+ * enabled. Only 5-char SHA-1 prefixes ever leave the machine — never
+ * secret material — and the reply stays metadata-only.
+ */
+export async function checkBreaches(
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<HealthScanResponsePayload>> {
+    return sendAuthedNativeMessage<HealthScanResponsePayload>('check_breaches', {}, host);
 }
 
 // ============ Auto-lock settings (bridge protocol v9) ============

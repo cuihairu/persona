@@ -12,6 +12,8 @@ const EN_STRINGS: Record<string, string> = {
     popupWatchtowerNoTotp: 'No 2FA',
     popupWatchtowerStale: 'Stale',
     popupWatchtowerInsecure: 'Unsecure sites',
+    popupWatchtowerBreached: 'Breached',
+    popupWatchtowerCheckUnavailable: 'Breach check unavailable right now — showing the offline scan.',
     popupWatchtowerUnavailable: 'Scan unavailable',
     popupWatchtowerAllClear: 'No issues found.',
     popupWatchtowerShow: 'Show issues',
@@ -51,6 +53,35 @@ describe('watchtowerRows', () => {
         expect(severities.indexOf('high')).toBeLessThan(severities.lastIndexOf('low'));
         const names = rows.filter((r) => r.issue.severity === 'high').map((r) => r.issue.name);
         expect(names).toEqual([...names].sort());
+    });
+
+    it('keeps the breached bucket out of an offline report', () => {
+        const offline: WatchtowerReport = {
+            ...REPORT,
+            weak: [],
+            reused: [],
+            no_totp: [],
+            stale: [],
+            insecure: [],
+            breached: [issue({ name: 'Should not appear', severity: 'high' })],
+            breach_status: 'skipped'
+        };
+        expect(watchtowerRows(offline)).toHaveLength(0);
+        // absent breach_status (old daemon) behaves the same
+        const { breach_status: _dropped, ...oldDaemon } = offline;
+        expect(watchtowerRows(oldDaemon as WatchtowerReport)).toHaveLength(0);
+    });
+
+    it('merges breached hits once a check has run', () => {
+        const checked: WatchtowerReport = {
+            ...REPORT,
+            breach_status: 'checked',
+            breached: [issue({ name: 'Repo admin', severity: 'high', detail: 'seen in 3730471 breaches', breach_count: 3730471 })]
+        };
+        const rows = watchtowerRows(checked);
+        const breached = rows.filter((r) => r.bucket.key === 'breached');
+        expect(breached).toHaveLength(1);
+        expect(breached[0].issue.breach_count).toBe(3730471);
     });
 });
 
@@ -93,6 +124,27 @@ describe('renderWatchtower', () => {
             'Unsecure sites 1'
         ]);
         expect(chips[3].classList.contains('dim')).toBe(true);
+    });
+
+    it('shows the breached chip only when a check has run', () => {
+        const offline = render(REPORT);
+        const offlineLabels = Array.from(offline.querySelectorAll('.wt-chips .chip')).map((c) => c.textContent);
+        expect(offlineLabels.some((t) => t?.startsWith('Breached'))).toBe(false);
+
+        const checked: WatchtowerReport = {
+            ...REPORT,
+            breach_status: 'checked',
+            breached: [issue({ name: 'Repo admin', severity: 'high', detail: 'seen in breaches', breach_count: 42 })]
+        };
+        const el = render(checked);
+        const labels = Array.from(el.querySelectorAll('.wt-chips .chip')).map((c) => c.textContent);
+        expect(labels).toEqual(['Weak 1', 'Reused 2', 'No 2FA 1', 'Stale 0', 'Unsecure sites 1', 'Breached 1']);
+    });
+
+    it('notes an unavailable check instead of reading as all-clear', () => {
+        const el = render({ ...REPORT, weak: [], reused: [], no_totp: [], stale: [], insecure: [], breach_status: 'unavailable', breached: [] });
+        const notes = Array.from(el.querySelectorAll('.empty')).map((n) => n.textContent);
+        expect(notes).toContain('Breach check unavailable right now — showing the offline scan.');
     });
 
     it('keeps the hit list collapsed until the toggle opens it', () => {

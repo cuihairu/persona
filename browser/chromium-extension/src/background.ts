@@ -11,6 +11,7 @@ import {
     saveCredential,
     generatePassword,
     healthScan,
+    checkBreaches,
     getAutolock,
     setAutolock,
     lockNow,
@@ -270,6 +271,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message?.type === 'persona_health_scan') {
         handleHealthScan().then(sendResponse);
+        return true;
+    }
+
+    // Breach check (bridge protocol v9): explicit opt-in rerun of the
+    // Watchtower scan with the breach rule on — same trust level as the
+    // offline scan, no origin scoping; the daemon side is session-gated.
+    if (message?.type === 'persona_check_breaches') {
+        handleCheckBreaches().then(sendResponse);
         return true;
     }
 
@@ -949,6 +958,23 @@ async function handleHealthScan(): Promise<AutofillResult<HealthScanResponsePayl
         const response = await healthScan();
         if (!response.ok) {
             return { success: false, error: response.error ?? 'Health scan failed' };
+        }
+        return { success: true, data: response.payload };
+    } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    }
+}
+
+/**
+ * Breach check (Watchtower parity, protocol v9): same trust level and
+ * reply shape as the offline scan; failure keeps the popup's existing
+ * report rather than faking a clean vault.
+ */
+async function handleCheckBreaches(): Promise<AutofillResult<HealthScanResponsePayload>> {
+    try {
+        const response = await checkBreaches();
+        if (!response.ok) {
+            return { success: false, error: response.error ?? 'Breach check failed' };
         }
         return { success: true, data: response.payload };
     } catch (error) {

@@ -535,6 +535,11 @@ pub(super) struct HealthScanIssue {
     /// StaleUnchanged only: days since the last update.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) days: Option<i64>,
+    /// BreachedPassword only: how many times the secret appears in the
+    /// breach corpus (k-anonymity check; the plaintext never left the
+    /// scan frame).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) breach_count: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -552,6 +557,9 @@ pub(super) struct HealthScanResponse {
     pub(super) stale: Vec<HealthScanIssue>,
     /// Stored site URL served over plain HTTP.
     pub(super) insecure: Vec<HealthScanIssue>,
+    /// Secrets the breach corpus knows (check_breaches only; empty on
+    /// health_scan — the offline scan never runs the breach rule).
+    pub(super) breached: Vec<HealthScanIssue>,
     /// Issue counts keyed by severity ("high"/"medium"/"low").
     pub(super) counts: std::collections::HashMap<String, usize>,
     /// `skipped`: the bridge runs offline rules only (no breach corpus

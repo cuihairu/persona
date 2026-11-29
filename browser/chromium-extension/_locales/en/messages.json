@@ -215,6 +215,15 @@
   "popupWatchtowerInsecure": {
     "message": "Unsecure sites"
   },
+  "popupWatchtowerBreached": {
+    "message": "Breached"
+  },
+  "popupWatchtowerCheckBreaches": {
+    "message": "Check for breaches"
+  },
+  "popupWatchtowerCheckUnavailable": {
+    "message": "Breach check unavailable right now — showing the offline scan."
+  },
   "popupAutolockLabel": {
     "message": "Lock vault after inactivity"
   },

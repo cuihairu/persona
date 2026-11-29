@@ -190,6 +190,7 @@ async fn bridge_hello_bad_payload_and_pairing_disabled() {
         "get_autolock",
         "set_autolock",
         "lock_now",
+        "check_breaches",
     ] {
         assert!(
             caps.iter().any(|c| c == capability),

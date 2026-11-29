@@ -18,6 +18,8 @@ export interface WatchtowerIssue {
     group_size?: number;
     site?: string;
     days?: number;
+    /** BreachedPassword only: how many corpus breaches contain the secret. */
+    breach_count?: number;
 }
 
 export interface WatchtowerReport {
@@ -29,6 +31,10 @@ export interface WatchtowerReport {
     stale: WatchtowerIssue[];
     /** stored site URLs riding plain HTTP ("unsecure website" rule) */
     insecure: WatchtowerIssue[];
+    /** check_breaches only: entries whose secret appears in the breach corpus */
+    breached?: WatchtowerIssue[];
+    /** `skipped` (offline scan) | `checked` | `unavailable`; absent on old daemons */
+    breach_status?: string;
 }
 
 export interface WatchtowerActions {
@@ -36,7 +42,7 @@ export interface WatchtowerActions {
     onOpen(issue: WatchtowerIssue): void;
 }
 
-type Bucket = 'weak' | 'reused' | 'no_totp' | 'stale' | 'insecure';
+type Bucket = 'weak' | 'reused' | 'no_totp' | 'stale' | 'insecure' | 'breached';
 
 interface BucketSpec {
     key: Bucket;
@@ -49,8 +55,19 @@ const BUCKETS: BucketSpec[] = [
     { key: 'reused', labelKey: 'popupWatchtowerReused', glyph: 'R' },
     { key: 'no_totp', labelKey: 'popupWatchtowerNoTotp', glyph: '2' },
     { key: 'stale', labelKey: 'popupWatchtowerStale', glyph: 'S' },
-    { key: 'insecure', labelKey: 'popupWatchtowerInsecure', glyph: '!' }
+    { key: 'insecure', labelKey: 'popupWatchtowerInsecure', glyph: '!' },
+    { key: 'breached', labelKey: 'popupWatchtowerBreached', glyph: 'B' }
 ];
+
+/**
+ * The buckets a given report advertises. The breached chip only appears
+ * once a breach check actually ran (`breach_status: "checked"`) — the
+ * offline scan must not look like it certified anything about breaches.
+ */
+function bucketsFor(report: WatchtowerReport): BucketSpec[] {
+    if (report.breach_status === 'checked') return BUCKETS;
+    return BUCKETS.filter((b) => b.key !== 'breached');
+}
 
 function msg(key: string): string {
     try {
@@ -63,7 +80,7 @@ function msg(key: string): string {
 /** Merge the buckets into display rows, weakest severity first. */
 export function watchtowerRows(report: WatchtowerReport): Array<{ issue: WatchtowerIssue; bucket: BucketSpec }> {
     const rows: Array<{ issue: WatchtowerIssue; bucket: BucketSpec }> = [];
-    for (const bucket of BUCKETS) {
+    for (const bucket of bucketsFor(report)) {
         // `?? []`: older bridge daemons predate newer buckets — a missing
         // bucket degrades to empty, never a render crash
         for (const issue of report[bucket.key] ?? []) {
@@ -165,7 +182,7 @@ export function renderWatchtower(
         }
     };
 
-    for (const bucket of BUCKETS) {
+    for (const bucket of bucketsFor(report)) {
         const count = (report[bucket.key] ?? []).length;
         const chip = document.createElement('button');
         chip.className = 'chip';
@@ -184,6 +201,16 @@ export function renderWatchtower(
         chips.appendChild(chip);
     }
     container.appendChild(chips);
+
+    // An opted-in breach check the daemon could not run (checker
+    // construction failed): say so instead of letting an offline report
+    // read as "no breaches found".
+    if (report.breach_status === 'unavailable') {
+        const note = document.createElement('div');
+        note.className = 'empty';
+        note.textContent = msg('popupWatchtowerCheckUnavailable');
+        container.appendChild(note);
+    }
 
     const rows = watchtowerRows(report);
     if (rows.length === 0) {

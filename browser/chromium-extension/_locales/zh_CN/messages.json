@@ -215,6 +215,15 @@
   "popupWatchtowerInsecure": {
     "message": "不安全站点"
   },
+  "popupWatchtowerBreached": {
+    "message": "已泄露"
+  },
+  "popupWatchtowerCheckBreaches": {
+    "message": "检查泄露"
+  },
+  "popupWatchtowerCheckUnavailable": {
+    "message": "泄露检查暂不可用——当前显示离线扫描结果。"
+  },
   "popupAutolockLabel": {
     "message": "无操作后锁定保险库"
   },

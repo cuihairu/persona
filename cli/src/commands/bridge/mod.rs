@@ -32,6 +32,7 @@ use persona_core::{Database, PersonaError, PersonaService, Repository};
 mod account;
 mod approval;
 mod autolock;
+mod breach;
 mod clipboard;
 mod health;
 mod lock;
@@ -158,7 +159,7 @@ async fn handle_request(
             let payload = serde_json::json!({
                 "server_version": "0.1.0",
                 "protocol_version": 9,
-                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now"],
+                "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now", "check_breaches"],
                 "pairing_required": require_pairing && session.is_none(),
                 "paired": session.is_some(),
                 "session_id": session.as_ref().map(|s| s.session_id.clone()),
@@ -774,6 +775,14 @@ async fn handle_request(
         "lock_now" => {
             require_authenticated_session(state_dir, &req)?;
             lock::run_lock_now(req.request_id).await
+        }
+        // Breach check (Watchtower parity, explicit opt-in like the CLI
+        // `--check-breaches` flag): session-authenticated because it reruns
+        // the health scan over the vault; the k-anonymity checker only ever
+        // sends 5-char SHA-1 prefixes off-machine, never secret material.
+        "check_breaches" => {
+            require_authenticated_session(state_dir, &req)?;
+            breach::run_check_breaches(db_path, req.request_id).await
         }
         "passkey_list" => {
             require_authenticated_session(state_dir, &req)?;
