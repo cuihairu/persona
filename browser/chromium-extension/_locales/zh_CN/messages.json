@@ -185,6 +185,9 @@
   "popupNewItemTitleNote": {
     "message": "新建安全笔记"
   },
+  "popupNewItemTitleCard": {
+    "message": "新建银行卡"
+  },
   "popupNewItemName": {
     "message": "名称"
   },
@@ -199,6 +202,24 @@
   },
   "popupNoteLabel": {
     "message": "笔记"
+  },
+  "popupCardNumber": {
+    "message": "银行卡号"
+  },
+  "popupCardholder": {
+    "message": "持卡人"
+  },
+  "popupCardExpiry": {
+    "message": "有效期"
+  },
+  "popupCardCvv": {
+    "message": "CVV"
+  },
+  "popupCardBank": {
+    "message": "银行"
+  },
+  "popupCardType": {
+    "message": "卡种"
   },
   "popupNewItemGenerateTitle": {
     "message": "生成并填入密码"
@@ -284,6 +305,9 @@
   "popupEditNewPasswordHint": {
     "message": "留空则保留当前密码"
   },
+  "popupEditCvvHint": {
+    "message": "留空保留当前 CVV"
+  },
   "popupEditUrl": {
     "message": "网站"
   },
@@ -301,5 +325,8 @@
   },
   "popupNewKindNote": {
     "message": "安全笔记"
+  },
+  "popupNewKindCard": {
+    "message": "银行卡"
   }
 }

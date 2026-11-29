@@ -19,7 +19,9 @@ use super::*;
 /// request must not spend a desktop approval click. When `password` and
 /// `data` are both present, `password` merges first and `data` then
 /// replaces the whole payload (data wins); the shipped popup never sends
-/// both.
+/// both. A BankCard data block with a blank cvv keeps the stored cvv
+/// (the popup never holds it — the same zero-knowledge line as the
+/// detail/copy paths).
 pub(super) async fn run_update_item(
     db_path: &Path,
     request_id: Option<String>,
@@ -153,8 +155,25 @@ pub(super) async fn run_update_item(
         updated.push("password".to_string());
     }
 
-    // ---- payload: the variant must match the item's kind (checked above) ----
+    // ---- payload: the variant must match the item's kind (checked above).
+    // For BankCard items a blank cvv means "keep the stored one": the
+    // detail/copy doctrine keeps the CVV out of the popup entirely (copy
+    // path only), so the edit pane cannot prefill it — the same
+    // leave-blank-to-keep line the password block takes. There is no way
+    // to clear the cvv through this face; clearing is a vault-resident
+    // operation on purpose.
     if let Some(data) = parsed.data {
+        let data = match data {
+            CredentialData::BankCard(mut incoming) if incoming.cvv.trim().is_empty() => {
+                if let Some(CredentialData::BankCard(existing)) =
+                    service.get_credential_data(&item_id).await?
+                {
+                    incoming.cvv = existing.cvv;
+                }
+                CredentialData::BankCard(incoming)
+            }
+            other => other,
+        };
         service.update_credential_data(&item_id, &data).await?;
         updated.push("data".to_string());
     }

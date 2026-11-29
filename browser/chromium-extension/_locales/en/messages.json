@@ -185,6 +185,9 @@
   "popupNewItemTitleNote": {
     "message": "New secure note"
   },
+  "popupNewItemTitleCard": {
+    "message": "New card"
+  },
   "popupNewItemName": {
     "message": "Name"
   },
@@ -199,6 +202,24 @@
   },
   "popupNoteLabel": {
     "message": "Note"
+  },
+  "popupCardNumber": {
+    "message": "Card number"
+  },
+  "popupCardholder": {
+    "message": "Cardholder"
+  },
+  "popupCardExpiry": {
+    "message": "Expiry"
+  },
+  "popupCardCvv": {
+    "message": "CVV"
+  },
+  "popupCardBank": {
+    "message": "Bank"
+  },
+  "popupCardType": {
+    "message": "Type"
   },
   "popupNewItemGenerateTitle": {
     "message": "Fill with a generated password"
@@ -284,6 +305,9 @@
   "popupEditNewPasswordHint": {
     "message": "Leave blank to keep the current password"
   },
+  "popupEditCvvHint": {
+    "message": "Leave blank to keep the current CVV"
+  },
   "popupEditUrl": {
     "message": "Website"
   },
@@ -301,5 +325,8 @@
   },
   "popupNewKindNote": {
     "message": "Secure note"
+  },
+  "popupNewKindCard": {
+    "message": "Card"
   }
 }

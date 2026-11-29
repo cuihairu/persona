@@ -11,6 +11,7 @@ import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
 import { shapeEdit, type EditPrefill } from './editForm.js';
 import { buildNoteCreateRequest, buildNoteEditRequest, noteData, type NoteEditPrefill } from './noteForm.js';
+import { buildCardCreateRequest, buildCardEditRequest, type CardEditPrefill, type CardFields } from './cardForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
 import { commandRows, type RegisteredCommand } from './popupCommands.js';
@@ -920,7 +921,29 @@ async function openVaultDetail(item: CloudListItem) {
     const bucket = normalizeKind(kind);
     if (bucket === 'bank_card') {
         const fill = active ? () => void fillFromDetail(item.item_id, 'card') : undefined;
-        showDetail(target, { fill, fillLabel: fill ? 'Fill card on page' : undefined, ...attachmentActions });
+        // Edit (EXT-1P-052): the six-field card record; prefill from the
+        // detail face's card block (cvv absent there by doctrine — the
+        // pane's cvv starts blank = keep the stored one).
+        const card = target.card;
+        const edit = card
+            ? () =>
+                  openEditPane(item, target, {
+                      card: {
+                          cardNumber: card.cardNumber ?? '',
+                          cardholderName: card.cardholderName ?? '',
+                          expiryDate: card.expiryDate ?? '',
+                          cvv: '',
+                          bankName: card.bankName ?? '',
+                          cardType: card.cardType ?? ''
+                      }
+                  })
+            : undefined;
+        showDetail(target, {
+            fill,
+            fillLabel: fill ? 'Fill card on page' : undefined,
+            edit,
+            ...attachmentActions
+        });
         return;
     }
     // identity: display face only — form filling stays out (EXT-1P-047)
@@ -932,7 +955,8 @@ async function openVaultDetail(item: CloudListItem) {
     // face when the payload is loaded (no payload → no baseline to diff)
     if (bucket === 'secure_note') {
         const noteBody = target.secureNote?.note;
-        const edit = noteBody !== undefined ? () => openEditPane(item, target, noteBody) : undefined;
+        const edit =
+            noteBody !== undefined ? () => openEditPane(item, target, { noteBody }) : undefined;
         showDetail(target, { edit, ...attachmentActions });
         return;
     }
@@ -1242,33 +1266,56 @@ const niStatusEl = document.getElementById('niStatus');
 let newItemOrigin: string | null = null;
 
 // Item kind picker (EXT-1P-052, bridge protocol v10): the "+" pane creates
-// logins via save_credential and secure notes via create_item — one pane,
-// two field groups, the kind picked once at create time.
+// logins via save_credential and secure notes/cards via create_item — one
+// pane, per-kind field groups, the kind picked once at create time.
 const niKindLoginButton = document.getElementById('niKindLogin') as HTMLButtonElement | null;
 const niKindNoteButton = document.getElementById('niKindNote') as HTMLButtonElement | null;
+const niKindCardButton = document.getElementById('niKindCard') as HTMLButtonElement | null;
 const niLoginFields = document.getElementById('niLoginFields');
 const niNoteFields = document.getElementById('niNoteFields');
 const niNoteInput = document.getElementById('niNote') as HTMLTextAreaElement | null;
+const niCardFields = document.getElementById('niCardFields');
+const niCardNumberInput = document.getElementById('niCardNumber') as HTMLInputElement | null;
+const niCardholderInput = document.getElementById('niCardholder') as HTMLInputElement | null;
+const niExpiryInput = document.getElementById('niExpiry') as HTMLInputElement | null;
+const niCvvInput = document.getElementById('niCvv') as HTMLInputElement | null;
+const niBankInput = document.getElementById('niBank') as HTMLInputElement | null;
+const niCardTypeInput = document.getElementById('niCardType') as HTMLInputElement | null;
 const titleNewItemEl = document.getElementById('titleNewItem');
 
-let newItemKind: 'login' | 'secure_note' = 'login';
+type NewItemKind = 'login' | 'secure_note' | 'bank_card';
 
-function newItemTitle(kind: 'login' | 'secure_note'): string {
-    const key = kind === 'secure_note' ? 'popupNewItemTitleNote' : 'popupNewItemTitle';
-    return chrome.i18n?.getMessage?.(key) || (kind === 'secure_note' ? 'New secure note' : 'New login item');
-}
+let newItemKind: NewItemKind = 'login';
 
-function setNewItemKind(kind: 'login' | 'secure_note') {
+const NEW_ITEM_KINDS: { kind: NewItemKind; button: HTMLButtonElement | null }[] = [
+    { kind: 'login', button: niKindLoginButton },
+    { kind: 'secure_note', button: niKindNoteButton },
+    { kind: 'bank_card', button: niKindCardButton }
+];
+
+const NEW_ITEM_TITLES: Record<NewItemKind, { key: string; fallback: string }> = {
+    login: { key: 'popupNewItemTitle', fallback: 'New login item' },
+    secure_note: { key: 'popupNewItemTitleNote', fallback: 'New secure note' },
+    bank_card: { key: 'popupNewItemTitleCard', fallback: 'New card' }
+};
+
+function setNewItemKind(kind: NewItemKind) {
     newItemKind = kind;
     if (niLoginFields) niLoginFields.hidden = kind !== 'login';
     if (niNoteFields) niNoteFields.hidden = kind !== 'secure_note';
-    niKindLoginButton?.setAttribute('aria-pressed', kind === 'login' ? 'true' : 'false');
-    niKindNoteButton?.setAttribute('aria-pressed', kind === 'secure_note' ? 'true' : 'false');
-    if (titleNewItemEl) titleNewItemEl.textContent = newItemTitle(kind);
+    if (niCardFields) niCardFields.hidden = kind !== 'bank_card';
+    for (const { kind: k, button } of NEW_ITEM_KINDS) {
+        button?.setAttribute('aria-pressed', k === kind ? 'true' : 'false');
+    }
+    const title = NEW_ITEM_TITLES[kind];
+    if (titleNewItemEl) {
+        titleNewItemEl.textContent = chrome.i18n?.getMessage?.(title.key) || title.fallback;
+    }
 }
 
-niKindLoginButton?.addEventListener('click', () => setNewItemKind('login'));
-niKindNoteButton?.addEventListener('click', () => setNewItemKind('secure_note'));
+for (const { kind, button } of NEW_ITEM_KINDS) {
+    button?.addEventListener('click', () => setNewItemKind(kind));
+}
 
 function setNewItemStatus(text: string) {
     if (niStatusEl) niStatusEl.textContent = text;
@@ -1285,6 +1332,12 @@ function setNewItemOpen(open: boolean) {
         if (niUsernameInput) niUsernameInput.value = '';
         if (niPasswordInput) niPasswordInput.value = '';
         if (niNoteInput) niNoteInput.value = '';
+        if (niCardNumberInput) niCardNumberInput.value = '';
+        if (niCardholderInput) niCardholderInput.value = '';
+        if (niExpiryInput) niExpiryInput.value = '';
+        if (niCvvInput) niCvvInput.value = '';
+        if (niBankInput) niBankInput.value = '';
+        if (niCardTypeInput) niCardTypeInput.value = '';
         setNewItemStatus('');
     }
 }
@@ -1299,13 +1352,21 @@ function hideEditPane() {
     editItem = null;
     editMode = 'login';
     editNotePrefill = { title: '', note: '' };
+    editCardPrefill = { title: '', cardNumber: '', cardholderName: '', expiryDate: '', cvv: '', bankName: '', cardType: '' };
     if (eiNameInput) eiNameInput.value = '';
     if (eiUsernameInput) eiUsernameInput.value = '';
     if (eiPasswordInput) eiPasswordInput.value = '';
     if (eiUrlInput) eiUrlInput.value = '';
     if (eiNoteInput) eiNoteInput.value = '';
+    if (eiCardNumberInput) eiCardNumberInput.value = '';
+    if (eiCardholderInput) eiCardholderInput.value = '';
+    if (eiExpiryInput) eiExpiryInput.value = '';
+    if (eiCvvInput) eiCvvInput.value = '';
+    if (eiBankInput) eiBankInput.value = '';
+    if (eiCardTypeInput) eiCardTypeInput.value = '';
     if (eiLoginFields) eiLoginFields.hidden = false;
     if (eiNoteFields) eiNoteFields.hidden = true;
+    if (eiCardFields) eiCardFields.hidden = true;
     setEditStatus('');
 }
 
@@ -1346,10 +1407,21 @@ niGenerateButton?.addEventListener('click', async () => {
 });
 
 niSubmitButton?.addEventListener('click', async () => {
-    // Secure notes go through create_item (EXT-1P-052): no site binding,
-    // the kind rides the payload variant. Logins keep save_credential.
-    if (newItemKind === 'secure_note') {
-        const shaped = buildNoteCreateRequest(niNameInput?.value ?? '', niNoteInput?.value ?? '');
+    // Structured kinds go through create_item (EXT-1P-052): no site
+    // binding, the kind rides the payload variant. Logins keep
+    // save_credential.
+    if (newItemKind === 'secure_note' || newItemKind === 'bank_card') {
+        const shaped =
+            newItemKind === 'secure_note'
+                ? buildNoteCreateRequest(niNameInput?.value ?? '', niNoteInput?.value ?? '')
+                : buildCardCreateRequest(niNameInput?.value ?? '', {
+                      cardNumber: niCardNumberInput?.value ?? '',
+                      cardholderName: niCardholderInput?.value ?? '',
+                      expiryDate: niExpiryInput?.value ?? '',
+                      cvv: niCvvInput?.value ?? '',
+                      bankName: niBankInput?.value ?? '',
+                      cardType: niCardTypeInput?.value ?? ''
+                  });
         if (!shaped.ok) {
             setNewItemStatus(shaped.error);
             return;
@@ -1411,6 +1483,13 @@ const eiStatusEl = document.getElementById('eiStatus');
 const eiLoginFields = document.getElementById('eiLoginFields');
 const eiNoteFields = document.getElementById('eiNoteFields');
 const eiNoteInput = document.getElementById('eiNote') as HTMLTextAreaElement | null;
+const eiCardFields = document.getElementById('eiCardFields');
+const eiCardNumberInput = document.getElementById('eiCardNumber') as HTMLInputElement | null;
+const eiCardholderInput = document.getElementById('eiCardholder') as HTMLInputElement | null;
+const eiExpiryInput = document.getElementById('eiExpiry') as HTMLInputElement | null;
+const eiCvvInput = document.getElementById('eiCvv') as HTMLInputElement | null;
+const eiBankInput = document.getElementById('eiBank') as HTMLInputElement | null;
+const eiCardTypeInput = document.getElementById('eiCardType') as HTMLInputElement | null;
 
 let editTargetId: string | null = null;
 /** Kept so a successful save can re-render the detail face from the state
@@ -1419,12 +1498,23 @@ let editItem: CloudListItem | null = null;
 /** The stored values the pane was prefilled with — the diff baseline, so
  * untouched fields stay out of the request (present ⇒ replace). */
 let editPrefill: EditPrefill = { title: '', username: '', url: '' };
-/** Which face the edit pane shows: login fields or the secure-note body
- * (the pane is one set of inputs reused across kinds, mode picked when the
- * detail face's Edit button opens it). */
-let editMode: 'login' | 'secure_note' = 'login';
+/** Which face the edit pane shows: login fields, the secure-note body, or
+ * the card record (the pane is one set of inputs reused across kinds, mode
+ * picked when the detail face's Edit button opens it). */
+let editMode: 'login' | 'secure_note' | 'bank_card' = 'login';
 /** Note-mode diff baseline (title + note body as stored). */
 let editNotePrefill: NoteEditPrefill = { title: '', note: '' };
+/** Card-mode diff baseline (the five visible fields as stored; the popup
+ * never holds the CVV, so its baseline stays blank = keep). */
+let editCardPrefill: CardEditPrefill = {
+    title: '',
+    cardNumber: '',
+    cardholderName: '',
+    expiryDate: '',
+    cvv: '',
+    bankName: '',
+    cardType: ''
+};
 
 function setEditStatus(text: string) {
     if (eiStatusEl) eiStatusEl.textContent = text;
@@ -1443,29 +1533,48 @@ function setEditOpen(open: boolean) {
 }
 
 /** Open the edit pane prefilled from the detail face. Login kinds show the
- * username/password/url fields; secure notes (noteBody given) swap them for
- * the note textarea. The url uses the stored value verbatim — target.url is
- * origin-truncated for copy/totp scoping, and prefilling that truncated form
- * would silently rewrite every untouched url on save. */
-function openEditPane(item: CloudListItem, target: DetailTarget, noteBody?: string) {
+ * username/password/url fields; secure notes (opts.noteBody) swap them for
+ * the note textarea; cards (opts.card) swap them for the six-field record
+ * (cvv blank — the popup can't read it). The url uses the stored value
+ * verbatim — target.url is origin-truncated for copy/totp scoping, and
+ * prefilling that truncated form would silently rewrite every untouched
+ * url on save. */
+function openEditPane(item: CloudListItem, target: DetailTarget, opts?: { noteBody?: string; card?: CardFields }) {
     if (!editPaneEl) return;
-    const noteMode = noteBody !== undefined;
+    const noteMode = opts?.noteBody !== undefined;
+    const cardMode = !noteMode && opts?.card !== undefined;
     editTargetId = item.item_id;
     editItem = item;
-    editMode = noteMode ? 'secure_note' : 'login';
+    editMode = noteMode ? 'secure_note' : cardMode ? 'bank_card' : 'login';
     if (eiNameInput) eiNameInput.value = target.title ?? '';
     if (eiUsernameInput) eiUsernameInput.value = target.subtitle ?? '';
     if (eiUrlInput) eiUrlInput.value = item.meta?.url ?? '';
     if (eiPasswordInput) eiPasswordInput.value = '';
-    if (eiNoteInput) eiNoteInput.value = noteBody ?? '';
-    if (eiLoginFields) eiLoginFields.hidden = noteMode;
+    if (eiNoteInput) eiNoteInput.value = opts?.noteBody ?? '';
+    if (eiCardNumberInput) eiCardNumberInput.value = opts?.card?.cardNumber ?? '';
+    if (eiCardholderInput) eiCardholderInput.value = opts?.card?.cardholderName ?? '';
+    if (eiExpiryInput) eiExpiryInput.value = opts?.card?.expiryDate ?? '';
+    if (eiCvvInput) eiCvvInput.value = '';
+    if (eiBankInput) eiBankInput.value = opts?.card?.bankName ?? '';
+    if (eiCardTypeInput) eiCardTypeInput.value = opts?.card?.cardType ?? '';
+    if (eiLoginFields) eiLoginFields.hidden = noteMode || cardMode;
     if (eiNoteFields) eiNoteFields.hidden = !noteMode;
+    if (eiCardFields) eiCardFields.hidden = !cardMode;
     editPrefill = {
         title: eiNameInput?.value ?? '',
         username: eiUsernameInput?.value ?? '',
         url: eiUrlInput?.value ?? ''
     };
-    editNotePrefill = { title: eiNameInput?.value ?? '', note: noteBody ?? '' };
+    editNotePrefill = { title: eiNameInput?.value ?? '', note: opts?.noteBody ?? '' };
+    editCardPrefill = {
+        title: eiNameInput?.value ?? '',
+        cardNumber: opts?.card?.cardNumber ?? '',
+        cardholderName: opts?.card?.cardholderName ?? '',
+        expiryDate: opts?.card?.expiryDate ?? '',
+        cvv: '',
+        bankName: opts?.card?.bankName ?? '',
+        cardType: opts?.card?.cardType ?? ''
+    };
     setEditStatus('');
     if (newItemPaneEl) newItemPaneEl.hidden = true;
     editPaneEl.hidden = false;
@@ -1476,6 +1585,50 @@ eiCancelButton?.addEventListener('click', () => setEditOpen(false));
 
 eiSubmitButton?.addEventListener('click', async () => {
     if (!editTargetId) return;
+    // Card mode (EXT-1P-052): the six-field record rides the data block
+    // full-replace; a blank cvv means "keep the stored one" natively (the
+    // popup can't read it — copy path only).
+    if (editMode === 'bank_card') {
+        const shaped = buildCardEditRequest(editCardPrefill, eiNameInput?.value ?? '', {
+            cardNumber: eiCardNumberInput?.value ?? '',
+            cardholderName: eiCardholderInput?.value ?? '',
+            expiryDate: eiExpiryInput?.value ?? '',
+            cvv: eiCvvInput?.value ?? '',
+            bankName: eiBankInput?.value ?? '',
+            cardType: eiCardTypeInput?.value ?? ''
+        });
+        if (!shaped.ok) {
+            setEditStatus(`Error: ${shaped.error}`);
+            return;
+        }
+        if (!shaped.changed) {
+            setEditStatus('No changes to save');
+            return;
+        }
+        const extras: UpdateItemRequest = {
+            item_id: editTargetId,
+            user_gesture: true,
+            ...(shaped.title !== undefined ? { title: shaped.title } : {}),
+            ...(shaped.data !== undefined ? { data: shaped.data } : {})
+        };
+        eiSubmitButton?.toggleAttribute('disabled', true);
+        setEditStatus('Saving…');
+        const resp = await updateItem(extras)
+            .catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+        eiSubmitButton?.toggleAttribute('disabled', false);
+        if (resp?.ok && resp.payload?.item_id) {
+            const saved = editItem;
+            if (saved?.meta && shaped.title !== undefined) saved.meta.name = shaped.title;
+            setEditOpen(false);
+            setCloudStatus('Saved — pull to refresh');
+            void initCloudVault();
+            void refreshAutofill();
+            if (saved) void openVaultDetail(saved);
+        } else {
+            setEditStatus(`Error: ${resp?.error ?? 'edit failed'}`);
+        }
+        return;
+    }
     // Note mode (EXT-1P-052): diffed title + data blocks through
     // update_item — the kind itself can never change.
     if (editMode === 'secure_note') {

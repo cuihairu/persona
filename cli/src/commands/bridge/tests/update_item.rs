@@ -466,3 +466,99 @@ async fn bridge_update_item_rejects_before_any_write() {
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
 }
+
+/// Card edit (EXT-1P-052, parity 5.4 card slice): the popup never holds the
+/// CVV (detail/copy doctrine), so a data block with a blank cvv keeps the
+/// stored one while every other field replaces; a typed cvv replaces it.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn bridge_update_item_card_blank_cvv_keeps_stored() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_PAIRING", "0");
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+
+    let (_dir, db_path, state_dir, identity_id) = seeded_bridge().await;
+    let item_id = seed_bank_card_credential(&db_path, identity_id, "Travel card", "321").await;
+
+    let db = open_db(&db_path).await.unwrap();
+    let mut service = crate::commands::service::new_service(db).await.unwrap();
+    assert_eq!(
+        service.authenticate_user(PASSWORD).await.unwrap(),
+        persona_core::auth::authentication::AuthResult::Success
+    );
+
+    // ---- blank cvv: keep the stored one, replace the rest ----
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "update_item",
+            serde_json::json!({
+                "item_id": item_id.to_string(),
+                "user_gesture": true,
+                "data": {
+                    "BankCard": {
+                        "card_number": "4242 4242 4242 4242",
+                        "cardholder_name": "CUI HAIRU",
+                        "expiry_date": "11/30",
+                        "cvv": "",
+                        "bank_name": "Other Bank",
+                        "card_type": "mastercard"
+                    }
+                }
+            }),
+        ),
+    )
+    .await
+    .expect("card data update must succeed");
+    assert!(resp.ok, "blank-cvv update: {:?}", resp.error);
+    let applied = resp.payload.expect("payload")["updated"]
+        .as_array()
+        .expect("updated array")
+        .clone();
+    assert_eq!(applied, vec![serde_json::json!("data")]);
+
+    match service.get_credential_data(&item_id).await.unwrap() {
+        Some(persona_core::models::credential::CredentialData::BankCard(c)) => {
+            assert_eq!(c.cvv, "321", "blank cvv must keep the stored value");
+            assert_eq!(c.card_number, "4242 4242 4242 4242");
+            assert_eq!(c.bank_name, "Other Bank");
+        }
+        other => panic!("expected BankCard payload, got: {other:?}"),
+    }
+
+    // ---- typed cvv replaces ----
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "update_item",
+            serde_json::json!({
+                "item_id": item_id.to_string(),
+                "user_gesture": true,
+                "data": {
+                    "BankCard": {
+                        "card_number": "4242 4242 4242 4242",
+                        "cardholder_name": "CUI HAIRU",
+                        "expiry_date": "11/30",
+                        "cvv": "999",
+                        "bank_name": "Other Bank",
+                        "card_type": "mastercard"
+                    }
+                }
+            }),
+        ),
+    )
+    .await
+    .expect("typed-cvv update must succeed");
+    assert!(resp.ok, "typed-cvv update: {:?}", resp.error);
+    match service.get_credential_data(&item_id).await.unwrap() {
+        Some(persona_core::models::credential::CredentialData::BankCard(c)) => {
+            assert_eq!(c.cvv, "999");
+        }
+        other => panic!("expected BankCard payload, got: {other:?}"),
+    }
+
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}

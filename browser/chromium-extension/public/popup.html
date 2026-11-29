@@ -101,6 +101,7 @@
           <div class="seg" id="niKindSeg" role="group" aria-label="Item kind">
             <button id="niKindLogin" class="seg-btn" aria-pressed="true" title="Login with username and password">Login</button>
             <button id="niKindNote" class="seg-btn" aria-pressed="false" title="Encrypted secure note">Secure note</button>
+            <button id="niKindCard" class="seg-btn" aria-pressed="false" title="Bank card with number and CVV">Card</button>
           </div>
           <div class="sec">
             <label for="niName"><span id="labelNiName">Name</span></label>
@@ -119,6 +120,20 @@
             <div id="niNoteFields" hidden>
               <label for="niNote"><span id="labelNiNote">Note</span></label>
               <textarea id="niNote" rows="6" spellcheck="false"></textarea>
+            </div>
+            <div id="niCardFields" hidden>
+              <label for="niCardNumber"><span id="labelNiCardNumber">Card number</span></label>
+              <input id="niCardNumber" type="text" placeholder="4111 1111 1111 1111" autocomplete="off" spellcheck="false" />
+              <label for="niCardholder"><span id="labelNiCardholder">Cardholder</span></label>
+              <input id="niCardholder" type="text" autocomplete="off" spellcheck="false" />
+              <label for="niExpiry"><span id="labelNiExpiry">Expiry</span></label>
+              <input id="niExpiry" type="text" placeholder="12/29" autocomplete="off" spellcheck="false" />
+              <label for="niCvv"><span id="labelNiCvv">CVV</span></label>
+              <input id="niCvv" type="password" autocomplete="off" />
+              <label for="niBank"><span id="labelNiBank">Bank</span></label>
+              <input id="niBank" type="text" autocomplete="off" spellcheck="false" />
+              <label for="niCardType"><span id="labelNiCardType">Type</span></label>
+              <input id="niCardType" type="text" placeholder="visa" autocomplete="off" spellcheck="false" />
             </div>
             <div class="row" style="margin-top:8px;">
               <button id="niSubmit" class="action">Save item</button>
@@ -144,6 +159,20 @@
             <div id="eiNoteFields" hidden>
               <label for="eiNote"><span id="labelEiNote">Note</span></label>
               <textarea id="eiNote" rows="6" spellcheck="false"></textarea>
+            </div>
+            <div id="eiCardFields" hidden>
+              <label for="eiCardNumber"><span id="labelEiCardNumber">Card number</span></label>
+              <input id="eiCardNumber" type="text" autocomplete="off" spellcheck="false" />
+              <label for="eiCardholder"><span id="labelEiCardholder">Cardholder</span></label>
+              <input id="eiCardholder" type="text" autocomplete="off" spellcheck="false" />
+              <label for="eiExpiry"><span id="labelEiExpiry">Expiry</span></label>
+              <input id="eiExpiry" type="text" autocomplete="off" spellcheck="false" />
+              <label for="eiCvv"><span id="labelEiCvv">CVV</span></label>
+              <input id="eiCvv" type="password" placeholder="Leave blank to keep the current CVV" autocomplete="off" />
+              <label for="eiBank"><span id="labelEiBank">Bank</span></label>
+              <input id="eiBank" type="text" autocomplete="off" spellcheck="false" />
+              <label for="eiCardType"><span id="labelEiCardType">Type</span></label>
+              <input id="eiCardType" type="text" autocomplete="off" spellcheck="false" />
             </div>
             <div class="row" style="margin-top:8px;">
               <button id="eiSubmit" class="action">Save changes</button>

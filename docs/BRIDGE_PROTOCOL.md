@@ -1099,7 +1099,12 @@ first write: a rejected block never leaves an earlier block applied, and the
   variant refuses with `unsupported_credential_type`, as do Certificate/
   Custom/Raw items which have no structured payload). When both `password`
   and `data` arrive, `password` merges first and `data` then replaces the
-  whole payload (data wins); the shipped popup never sends both.
+  whole payload (data wins); the shipped popup never sends both. For
+  BankCard items a data block with a blank `cvv` keeps the stored CVV:
+  the popup never holds it (the detail face omits it and the copy path is
+  the only egress), so the edit pane cannot prefill it — the same
+  leave-blank-to-keep line the `password` block takes. There is no way to
+  clear the CVV through this face.
 
 **Response:** `update_item_response` → `{ "item_id": "uuid", "updated": ["title", "username", "url", "tags", "password", "data"] }`
 (the array lists only the blocks actually applied)
