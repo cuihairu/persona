@@ -1,7 +1,6 @@
 use super::*;
 
 use persona_core::models::change_history::EntityType;
-use persona_core::models::credential::{PasswordCredentialData, SecurityLevel};
 
 /// update_item (EXT-1P-051): metadata blocks ride update_credential, the
 /// data block rides update_credential_data. The response lists what was
@@ -366,6 +365,102 @@ async fn bridge_update_item_password_merge_preserves_siblings() {
     assert!(
         err.to_string().contains("unsupported_credential_type"),
         "got: {err}"
+    );
+
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}
+
+/// A rejected block must never leave an earlier block applied: validation
+/// of every block happens before the first write, so a mixed request with
+/// one invalid block leaves no history and no changed field behind.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn bridge_update_item_rejects_before_any_write() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_PAIRING", "0");
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_GESTURE", "1");
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+
+    let (_dir, db_path, state_dir, identity_id) = seeded_bridge().await;
+    let item_id = seed_password_credential(
+        &db_path,
+        identity_id,
+        "Old title",
+        Some("https://github.com/login"),
+        Some("octo@example.com"),
+        "pw",
+    )
+    .await;
+
+    let db = open_db(&db_path).await.unwrap();
+    let mut service = crate::commands::service::new_service(db).await.unwrap();
+    assert_eq!(
+        service.authenticate_user(PASSWORD).await.unwrap(),
+        persona_core::auth::authentication::AuthResult::Success
+    );
+    let before = service
+        .get_entity_history(EntityType::Credential, &item_id)
+        .await
+        .unwrap()
+        .len();
+
+    // ---- valid metadata + kind-mismatched data: rejected whole ----
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "update_item",
+            serde_json::json!({
+                "item_id": item_id.to_string(),
+                "user_gesture": true,
+                "title": "Half-written title",
+                "data": { "SshKey": { "private_key": "priv", "public_key": "pub", "key_type": "ed25519", "passphrase": null } }
+            }),
+        ),
+    )
+    .await
+    .expect_err("mixed valid+invalid blocks must fail");
+    assert!(
+        err.to_string().contains("unsupported_credential_type"),
+        "got: {err}"
+    );
+    let cred = service.get_credential(&item_id).await.unwrap().unwrap();
+    assert_eq!(
+        cred.name, "Old title",
+        "metadata must not be applied when a later block is rejected"
+    );
+    let after = service
+        .get_entity_history(EntityType::Credential, &item_id)
+        .await
+        .unwrap()
+        .len();
+    assert_eq!(after, before, "rejected edit must not record history");
+
+    // ---- non-http(s) url refused at the payload gate ----
+    let err = handle_request(
+        &db_path,
+        &state_dir,
+        request(
+            "update_item",
+            serde_json::json!({
+                "item_id": item_id.to_string(),
+                "user_gesture": true,
+                "url": "javascript:alert(1)"
+            }),
+        ),
+    )
+    .await
+    .expect_err("non-web url must fail");
+    assert!(
+        err.to_string().contains("url must be an http(s)"),
+        "got: {err}"
+    );
+    let cred = service.get_credential(&item_id).await.unwrap().unwrap();
+    assert_eq!(
+        cred.url.as_deref(),
+        Some("https://github.com/login"),
+        "stored url must survive a rejected url block"
     );
 
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");

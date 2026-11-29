@@ -505,6 +505,11 @@ pub(super) struct UpdateItemPayload {
     /// this field carries that change. Refused on non-Password items.
     #[serde(default)]
     pub(super) password: Option<String>,
+    /// Full payload replace — the externally-tagged variant must match the
+    /// item's kind (edits never change category). When both `password` and
+    /// `data` arrive in one request, `password` merges first and `data`
+    /// then replaces the whole payload: data wins. The shipped popup never
+    /// sends both.
     #[serde(default)]
     pub(super) data: Option<CredentialData>,
 }
