@@ -202,14 +202,20 @@ fn stop_agent_handles_missing_empty_and_live_pid_files() {
     // Avoid a renamed symlink: local coreutils ship as a single binary
     // dispatched by argv[0], and changing argv[0] makes it refuse to run
     // outright (Security violation).
-    // Note the command must be compound (`sleep 5; :`): for a single simple
+    // Note the command must be compound (`sleep 120; :`): for a single simple
     // command, dash/bash -c execs away the shell (sh -c 'sleep 5' turns the
     // process into sleep), the cmdline loses the agent name, and stop_agent
     // reports Refused without clearing files — a timing flake on loaded
     // machines (this machine's /bin/sh is dash).
+    // The sleep must comfortably outlast any runner pause between spawn and
+    // stop_agent: if it elapses first, the unreaped child lingers as a
+    // zombie whose /proc/<pid>/cmdline is empty — stop_agent then sees a
+    // "non-agent" process, refuses to kill, and leaves the pid file behind
+    // (CI flake on a 1244s-loaded runner: `sleep 5` elapsed first). The
+    // window is now 2 minutes; stop_agent terminates the child long before.
     let mut child = std::process::Command::new("sh")
         .arg("-c")
-        .arg("sleep 5; :")
+        .arg("sleep 120; :")
         .arg("persona-ssh-agent")
         .spawn()
         .expect("agent-named sh spawns");
