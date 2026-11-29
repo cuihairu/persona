@@ -30,6 +30,8 @@ const titleFor = (request: PasskeyApprovalRequest): string => {
       return 'passkeyApproval.saveTitle';
     case 'credential_edit':
       return 'passkeyApproval.editTitle';
+    case 'credential_create':
+      return 'passkeyApproval.vaultCreateTitle';
     default:
       return 'passkeyApproval.assertTitle';
   }
@@ -44,6 +46,8 @@ const descriptionFor = (request: PasskeyApprovalRequest): string => {
       return 'passkeyApproval.saveDescription';
     case 'credential_edit':
       return 'passkeyApproval.editDescription';
+    case 'credential_create':
+      return 'passkeyApproval.vaultCreateDescription';
     default:
       return 'passkeyApproval.assertDescription';
   }
@@ -52,7 +56,9 @@ const descriptionFor = (request: PasskeyApprovalRequest): string => {
 /** Vault writes through the extension — the item being written is the
  * object of the action, so its id is shown. */
 const isVaultOp = (request: PasskeyApprovalRequest): boolean =>
-  request.operation === 'credential_save' || request.operation === 'credential_edit';
+  request.operation === 'credential_save' ||
+  request.operation === 'credential_edit' ||
+  request.operation === 'credential_create';
 
 /**
  * Passkey approval modal: shown when the bridge (browser extension over a Unix

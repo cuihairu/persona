@@ -124,6 +124,8 @@ export default {
     saveDescription: 'The browser extension is asking to save a login to your vault.',
     editTitle: 'Edit a vault item?',
     editDescription: 'The browser extension is asking to edit one item in your vault.',
+    vaultCreateTitle: 'Save a new item to your vault?',
+    vaultCreateDescription: 'The browser extension is asking to create one new item in your vault.',
     item: 'Item',
     site: 'Site',
     passkeyFor: 'Passkey for',

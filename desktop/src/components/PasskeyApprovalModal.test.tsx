@@ -131,4 +131,19 @@ describe('components/PasskeyApprovalModal', () => {
     expect(screen.queryByTestId('approval-item-id')).toBeNull();
     expect(screen.queryByTestId('approval-rp-id')).toBeNull();
   });
+
+  it('titles a vault create as a create', () => {
+    const createRequest: PasskeyApprovalRequest = {
+      request_id: 'create-1',
+      operation: 'credential_create',
+      rp_id: null,
+      origin: 'persona://popup/create',
+      user_name: null,
+      item_id: null,
+    };
+    render(<PasskeyApprovalModal request={createRequest} onRespond={jest.fn()} />);
+
+    expect(screen.getByText('保存新条目到密码库？')).toBeInTheDocument();
+    expect(screen.queryByText('通行密钥登录请求')).toBeNull();
+  });
 });

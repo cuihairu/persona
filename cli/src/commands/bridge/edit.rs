@@ -180,7 +180,7 @@ pub(super) async fn run_update_item(
 /// like save_credential's, so it carries its own scheme gate: only http(s)
 /// web addresses are accepted (the same shape the popup's save path
 /// enforces), and anything else is refused instead of stored raw.
-fn validate_url_block(u: &str) -> Result<()> {
+pub(super) fn validate_url_block(u: &str) -> Result<()> {
     if let Some(t) = trim_or_none(u) {
         let lower = t.to_ascii_lowercase();
         if !(lower.starts_with("http://") || lower.starts_with("https://")) {
@@ -194,7 +194,7 @@ fn validate_url_block(u: &str) -> Result<()> {
 
 /// Edit semantics: present-and-blank clears the field, present-with-content
 /// replaces it.
-fn trim_or_none(s: &str) -> Option<String> {
+pub(super) fn trim_or_none(s: &str) -> Option<String> {
     let t = s.trim();
     if t.is_empty() {
         None

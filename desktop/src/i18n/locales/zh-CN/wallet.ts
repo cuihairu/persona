@@ -124,6 +124,8 @@ export default {
     saveDescription: '浏览器扩展正在请求保存一个登录项到你的密码库。',
     editTitle: '编辑密码库条目？',
     editDescription: '浏览器扩展正在请求编辑你密码库中的一个条目。',
+    vaultCreateTitle: '保存新条目到密码库？',
+    vaultCreateDescription: '浏览器扩展正在请求在你的密码库中创建一个新条目。',
     item: '条目',
     site: '站点',
     passkeyFor: '通行密钥归属',

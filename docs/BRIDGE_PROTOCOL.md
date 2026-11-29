@@ -101,7 +101,7 @@ Initializes the session and retrieves the server's capabilities.
   "payload": {
     "extension_id": "abcdefghijklmnopabcdefghijklmnop",
     "extension_version": "1.0.0",
-    "protocol_version": 9,
+    "protocol_version": 10,
     "client_instance_id": "uuid-v4"
   }
 }
@@ -115,7 +115,7 @@ Initializes the session and retrieves the server's capabilities.
   "ok": true,
   "payload": {
     "server_version": "0.1.0",
-    "protocol_version": 9,
+    "protocol_version": 10,
     "capabilities": [
       "status",
       "pairing_request",
@@ -134,6 +134,7 @@ Initializes the session and retrieves the server's capabilities.
       "find_for_save",
       "save_credential",
       "update_item",
+      "create_item",
       "generate_password",
       "sync_connect",
       "account_login",
@@ -162,7 +163,7 @@ Initializes the session and retrieves the server's capabilities.
 ```
 
 > Note: when pairing is already complete, `pairing_required=false` and a `session_id` is returned (short-lived session, 24h by default).
-> The server returns its own supported `protocol_version` (currently 9; see the hello payload in `cli/src/commands/bridge/mod.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
+> The server returns its own supported `protocol_version` (currently 10; see the hello payload in `cli/src/commands/bridge/mod.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
 > `connect_available` / `connect_port`: the probe result for the local desktop/CLI Connect server (reads `~/.persona/connect.port` and pings `/health`, overridable via `PERSONA_CONNECT_PORT`), used for unlock integration; `false` / `null` when no server is running.
 
 ### 2. pairing_request - Request a pairing code
@@ -1111,7 +1112,43 @@ capture a sync op, so every edit shows in the item's history and propagates
 to sync-group devices. No origin binding: edits come from the popup's detail
 pane for a user-picked item, not from page context.
 
-### 25. get_autolock / set_autolock / lock_now - Autolock control (protocol v8)
+### 25. create_item - Create one item of any kind (protocol v10)
+
+The popup's "+" pane creates a new item of any kind that has a structured
+payload (secure note, card, identity, API key, SSH key, …). Page-context
+saves keep using save_credential; this is the vault-pane path, so there is
+no origin binding. The externally-tagged `data` variant IS the new item's
+kind — a create picks the kind once, and update_item can never change it.
+
+**Request:** `create_item` →
+
+```json
+{
+  "user_gesture": true,
+  "title": "Trip notes",
+  "username": null,
+  "url": "https://example.com/notes",
+  "tags": ["travel"],
+  "data": { "SecureNote": { "note": "…" } }
+}
+```
+
+- `title` required (trimmed, non-empty); `url` http(s)-only, same gate as
+  update_item; `username`/`url` blank ⇒ cleared, `tags` replaces the list.
+- Certificate/Custom/Raw have no create face and refuse with
+  `unsupported_credential_type`.
+- The item lands on the active identity with `SecurityLevel::High` (the
+  save_credential default); username/url/tags are patched on exactly like
+  the save_credential create branch.
+
+**Response:** `create_item_response` → `{ "item_id": "uuid", "name": "Trip notes" }`
+
+Gates: authenticated session, user gesture, desktop approval
+(`credential_create` op), unlocked vault, active identity (absent ⇒
+`no_active_identity`). The create records item history and captures a sync
+op automatically (core create path).
+
+### 26. get_autolock / set_autolock / lock_now - Autolock control (protocol v8)
 
 - `get_autolock` → `{}` ⇒ `autolock_response` → `{ "inactivity_timeout_secs": 900 }`
 - `set_autolock` → `{ "inactivity_timeout_secs": 900 }` ⇒ `autolock_response` (same shape)
@@ -1121,7 +1158,7 @@ pane for a user-picked item, not from page context.
 preference, not vault data); `set_autolock` and `lock_now` are writes and
 gated accordingly.
 
-### 26. check_breaches - HIBP k-anonymity sweep (protocol v8)
+### 27. check_breaches - HIBP k-anonymity sweep (protocol v8)
 
 Runs the health scan with the breach checker enabled: every stored password
 is k-anonymity-probed against Have I Been Pwned (SHA-1 prefix only — no
@@ -1135,7 +1172,7 @@ checker construction failed).
 
 Gates: authenticated session.
 
-### 27. Attachments quartet - Device-local file attachments (protocol v9)
+### 28. Attachments quartet - Device-local file attachments (protocol v9)
 
 Attachment blobs live on THIS device and do not ride the sync oplog (v1) —
 the whole quartet is a device-local view, and every command is scoped to the
@@ -1172,7 +1209,7 @@ Every request that touches sensitive data must include the `origin` field:
 
 ### User gesture requirement
 
-`request_fill` / `get_totp` / `copy` / `passkey_*` / `save_credential` / `update_item` / `set_favorite` / `download_attachment` / `delete_attachment` / `sync_connect` / `account_login` / `account_logout` / `sync_push_now` / `sync_resolve_conflict` operations require:
+`request_fill` / `get_totp` / `copy` / `passkey_*` / `save_credential` / `update_item` / `create_item` / `set_favorite` / `download_attachment` / `delete_attachment` / `sync_connect` / `account_login` / `account_logout` / `sync_push_now` / `sync_resolve_conflict` operations require:
 
 1. Triggering by an explicit user action (a click or a keyboard shortcut)
 2. `user_gesture: true` in the request to indicate a deliberate user action (for passkeys, the extension reads `navigator.userActivation.isActive` synchronously at the MAIN-world interception point)

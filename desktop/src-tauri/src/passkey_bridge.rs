@@ -133,13 +133,16 @@ fn parse_query(line: &str) -> Result<BridgeApprovalQuery, ApprovalDecision> {
     // credential_save (bridge protocol v4): the second consent line for a
     // plugin saving/updating a login, under the same gate semantics as
     // passkey writes. credential_edit (bridge protocol v9, EXT-1P-051):
-    // the same consent line for the popup's full-field item edit — a
-    // separate op so the prompt can name the actual action.
+    // the same consent line for the popup's full-field item edit.
+    // credential_create (bridge protocol v10, EXT-1P-052): the same
+    // consent line for the popup's any-kind item create — separate ops so
+    // the prompt can name the actual action.
     if query.op != "passkey_create"
         && query.op != "passkey_assert"
         && query.op != "passkey_credential_provider_assert"
         && query.op != "credential_save"
         && query.op != "credential_edit"
+        && query.op != "credential_create"
     {
         return Err(ApprovalDecision::deny("unsupported"));
     }

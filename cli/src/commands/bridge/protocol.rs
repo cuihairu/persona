@@ -524,6 +524,40 @@ pub(super) struct UpdateItemResponse {
     pub(super) updated: Vec<String>,
 }
 
+/// Body of `create_item` (EXT-1P-052, parity 5.4): create one new vault
+/// item of any kind that has a structured payload, from the popup's own
+/// "+" pane (page-context saves keep using save_credential).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct CreateItemPayload {
+    /// Absent ⇒ false ⇒ the gesture gate refuses (fail-closed, same as
+    /// update_item).
+    #[serde(default)]
+    pub(super) user_gesture: bool,
+    /// Display name; required and trimmed like update_item's.
+    pub(super) title: String,
+    #[serde(default)]
+    pub(super) username: Option<String>,
+    /// http(s)-only, same gate as update_item.
+    #[serde(default)]
+    pub(super) url: Option<String>,
+    /// Initial tag list.
+    #[serde(default)]
+    pub(super) tags: Option<Vec<String>>,
+    /// The externally-tagged payload — its variant IS the new item's kind
+    /// (a create picks the kind once; edits can never change it).
+    /// Certificate/Custom/Raw have no create face and refuse with
+    /// unsupported_credential_type.
+    pub(super) data: CredentialData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct CreateItemResponse {
+    pub(super) item_id: String,
+    pub(super) name: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) struct GeneratePasswordPayload {
