@@ -30,6 +30,7 @@ export function makeLargeVaultItems(size = LARGE_VAULT_SIZE): CloudListItem[] {
                           security_level: 'High',
                           url: `https://${SITES[i % SITES.length]}/login`,
                           username: i % 2 === 0 ? `user${i}@example.com` : null,
+                          tags: i % 10 === 0 ? ['bulk'] : [],
                           is_favorite: i % 25 === 0,
                           is_active: true
                       },

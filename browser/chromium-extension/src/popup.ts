@@ -5,7 +5,7 @@ import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, ty
 import { openAndFill, waitForTabComplete, type TabUpdateApi } from './popupOpenFill.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
-import { KIND_FILTERS, countByFacts, normalizeKind, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
+import { KIND_FILTERS, collectTags, countByFacts, normalizeKind, rowVisible, isWeakMatch, type KindFilter, type RowFacts } from './popupFilter.js';
 import { estimatePasswordStrength } from './genStrength.js';
 import { buildGenRequest, type GenMode } from './genMode.js';
 import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
@@ -510,13 +510,17 @@ const cloudRefreshButton = document.getElementById('cloudRefresh') as HTMLButton
 const cloudPushButton = document.getElementById('cloudPush') as HTMLButtonElement | null;
 const cloudItemsEl = document.getElementById('cloudItems');
 const kindBarEl = document.getElementById('kindBar');
+const tagBarEl = document.getElementById('tagBar');
 const filterEmptyEl = document.getElementById('filterEmpty');
 
 // ============ Vault kind filter (chips + combined search) ============
 // Filter state is module-level so the chip bar and the search box both feed
-// one combined pass (category AND text); rows carry their kind on data-kind.
+// one combined pass (category AND tag AND text); rows carry their kind on
+// data-kind and their tags on data-tags (JSON).
 
 let kindFilter: KindFilter = 'all';
+// 1P Tags nav: null = every row; a tag name = only rows carrying it.
+let activeTag: string | null = null;
 
 const KIND_LABELS: Record<KindFilter, string> = {
     all: 'All items',
@@ -563,6 +567,34 @@ function refreshKindBar(rows: RowFacts[]): void {
     }
 }
 
+/** 1P Tags nav face (EXT-1P-027): one chip per distinct tag with the hit
+ * count, toggling the tag dimension of the combined filter. Hidden
+ * entirely when no item carries tags — a tag-less vault must not show an
+ * empty nav section. */
+function refreshTagBar(rows: RowFacts[]): void {
+    if (!tagBarEl) return;
+    const tags = collectTags(rows);
+    tagBarEl.hidden = tags.length === 0;
+    if (activeTag !== null && !tags.includes(activeTag)) activeTag = null;
+    tagBarEl.textContent = '';
+    for (const tag of tags) {
+        const count = rows.filter((r) => (r.tags ?? []).includes(tag)).length;
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip';
+        chip.textContent = `#${tag} (${count})`;
+        chip.setAttribute('aria-pressed', String(activeTag === tag));
+        chip.addEventListener('click', () => {
+            activeTag = activeTag === tag ? null : tag;
+            for (const other of tagBarEl.querySelectorAll('button')) {
+                other.setAttribute('aria-pressed', String(other === chip && activeTag !== null));
+            }
+            applyVaultFilters();
+        });
+        tagBarEl.appendChild(chip);
+    }
+}
+
 /** Combined category+text visibility for the vault list. Hides conflict
  * sub-rows together with their parent item; toggles the filter empty-state
  * hint when rows exist but the current filters match none. Returns the
@@ -577,8 +609,14 @@ function applyVaultFilters(): number {
         const el = child as HTMLElement;
         if (el.classList.contains('item')) {
             rows += 1;
-            const facts: RowFacts = { kind: el.dataset.kind, favorite: el.dataset.favorite === 'true' };
-            parentVisible = rowVisible(facts, el.textContent ?? '', kindFilter, query);
+            let rowTags: string[] = [];
+            try {
+                rowTags = JSON.parse(el.dataset.tags ?? '[]') as string[];
+            } catch {
+                // a corrupted payload filters as tag-less, never throws
+            }
+            const facts: RowFacts = { kind: el.dataset.kind, favorite: el.dataset.favorite === 'true', tags: rowTags };
+            parentVisible = rowVisible(facts, el.textContent ?? '', kindFilter, query, activeTag);
             el.style.display = parentVisible ? '' : 'none';
             if (parentVisible) visible += 1;
         } else {
@@ -586,7 +624,7 @@ function applyVaultFilters(): number {
             el.style.display = parentVisible ? '' : 'none';
         }
     }
-    const filtered = visible === 0 && rows > 0 && (kindFilter !== 'all' || query.trim() !== '');
+    const filtered = visible === 0 && rows > 0 && (kindFilter !== 'all' || query.trim() !== '' || activeTag !== null);
     if (filterEmptyEl) filterEmptyEl.hidden = !filtered;
     return visible;
 }
@@ -617,7 +655,13 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
     if (!cloudItemsEl) return;
     cloudItemsEl.textContent = '';
     const live = items.filter((item) => !item.deleted);
-    refreshKindBar(live.map((item) => ({ kind: item.meta?.credential_type ?? item.kind, favorite: item.meta?.is_favorite === true })));
+    const liveFacts = live.map((item) => ({
+        kind: item.meta?.credential_type ?? item.kind,
+        favorite: item.meta?.is_favorite === true,
+        tags: item.meta?.tags ?? []
+    }));
+    refreshKindBar(liveFacts);
+    refreshTagBar(liveFacts);
 
     if (!live.length) {
         const empty = document.createElement('div');
@@ -643,6 +687,7 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
         row.dataset.action = 'detail';
         row.dataset.kind = item.meta?.credential_type ?? item.kind;
         row.dataset.favorite = String(item.meta?.is_favorite === true);
+        row.dataset.tags = JSON.stringify(item.meta?.tags ?? []);
 
         const glyph = document.createElement('div');
         glyph.className = 'glyph';
@@ -695,12 +740,13 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
                 }
                 item.meta.is_favorite = resp.payload.favorite;
                 paintStar(resp.payload.favorite);
-                refreshKindBar(
-                    items.filter((live) => !live.deleted).map((live) => ({
-                        kind: live.meta?.credential_type ?? live.kind,
-                        favorite: live.meta?.is_favorite === true
-                    }))
-                );
+                const facts = items.filter((live) => !live.deleted).map((live) => ({
+                    kind: live.meta?.credential_type ?? live.kind,
+                    favorite: live.meta?.is_favorite === true,
+                    tags: live.meta?.tags ?? []
+                }));
+                refreshKindBar(facts);
+                refreshTagBar(facts);
             });
             tail.appendChild(star);
         }

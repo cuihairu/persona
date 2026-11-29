@@ -1,8 +1,10 @@
 import {
     KIND_FILTERS,
+    collectTags,
     countByFacts,
     isWeakMatch,
     matchesFilter,
+    matchesTag,
     normalizeKind,
     rowVisible,
     type RowFacts
@@ -134,6 +136,46 @@ describe('rowVisible', () => {
 
     it('treats an empty query as pass-through for the text half', () => {
         expect(rowVisible({ kind: 'bank_card' }, '', 'bank_card', '')).toBe(true);
+    });
+});
+
+describe('collectTags (Tags nav face)', () => {
+    it('sorts distinct tags alphabetically and skips empty ones', () => {
+        expect(collectTags([
+            { tags: ['ops', 'sre', ''] },
+            { tags: ['sre', 'web'] },
+            { tags: ['ops'] },
+            {}
+        ])).toEqual(['ops', 'sre', 'web']);
+    });
+
+    it('yields an empty bar for a tag-less vault', () => {
+        expect(collectTags([{ kind: 'password' }, { tags: [] }, {}])).toEqual([]);
+    });
+});
+
+describe('matchesTag (tag navigation)', () => {
+    it('passes everything when no tag is chosen', () => {
+        expect(matchesTag({ tags: ['work'] }, null)).toBe(true);
+        expect(matchesTag({}, null)).toBe(true);
+    });
+
+    it('matches only rows carrying the chosen tag', () => {
+        expect(matchesTag({ tags: ['work', 'ops'] }, 'ops')).toBe(true);
+        expect(matchesTag({ tags: ['work'] }, 'ops')).toBe(false);
+        expect(matchesTag({}, 'ops')).toBe(false);
+    });
+
+    it('ANDs with the category and text halves in rowVisible', () => {
+        const facts = { kind: 'password', tags: ['work'] };
+        expect(rowVisible(facts, 'GitHub', 'all', '', 'work')).toBe(true);
+        // right tag, wrong category
+        expect(rowVisible(facts, 'GitHub', 'totp', '', 'work')).toBe(false);
+        // right category, wrong tag
+        expect(rowVisible(facts, 'GitHub', 'all', '', 'personal')).toBe(false);
+        // tag AND text both pass
+        expect(rowVisible(facts, 'GitHub admin', 'all', 'admin', 'work')).toBe(true);
+        expect(rowVisible(facts, 'GitHub admin', 'all', 'mail', 'work')).toBe(false);
     });
 });
 

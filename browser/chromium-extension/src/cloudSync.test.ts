@@ -44,6 +44,7 @@ interface Fixture {
         security_level: string;
         url: string | null;
         username: string | null;
+        tags: string[];
         is_favorite: boolean;
         is_active: boolean;
     };

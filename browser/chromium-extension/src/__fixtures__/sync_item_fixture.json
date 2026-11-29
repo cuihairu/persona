@@ -1,16 +1,19 @@
 {
-  "ciphertext_b64": "YinLmoGs6U6wh8BVHUexCYOfAfODXC+onrUOjNXdR94u5lLbyLz9vsoBC/d0wCIwGrB8fsHoqGF4H39eojLfNOS005/AT1uA9UhQ2DolzfTw8xyKAdeV7LFof/AU+yqVpBwK6nlvefn3iFTTu+UupCbRPV5g2VmLc7BzbsNNorE/QtgIQ3kYwoz0R7vT/+sBhrIjuinsEvMnnwfANuh4HeirRAr9PAqa1K3MLsYDRfbgPPRrnhLbSqsnBw5YHDdAinZAJNe+yKQCTf8wF4ePtuN0+4p8Apn6RgeWXrIO1g==",
-  "expected": {
-    "credential_type": "Password",
-    "identity_id": "11111111-2222-3333-4444-555555555555",
-    "is_active": true,
-    "is_favorite": true,
-    "name": "GitHub (Work)",
-    "security_level": "High",
-    "url": "https://github.com",
-    "username": "alice@example.com"
-  },
-  "group_key_hex": "2222222222222222222222222222222222222222222222222222222222222222",
-  "item_key_hex": "1111111111111111111111111111111111111111111111111111111111111111",
-  "wrapped_item_key_b64": "ewPLIWFTOSxcRNsAT8vrTA/Jf7RLpEWfuK6BmK9BsVyMOEki0N5mKmYOD57TS+TqI2ffSvj4rJklYhf7"
+    "ciphertext_b64": "td1MOmnHipoPQJ8i+fE2g5AAXTShu3Enn/W8uOeBMVLKSMh7JV1jOpJzsXfTfG+h7lmjf/KL6EO+3HlVSvhCBgxPshEbHD2HBFZCWxQ9BIa6T5RDHpJtfPyJX1OBgBaIg36kGzXK2Wwgv3wmy3cUcWIMFy14czExKEc+HAtNwREnwW/gHftfBKw+6Uti9Mqb3+S7sXJI1EOCwuHMtMijzEsUxVWkJFb1gw9SFVzjxUgJXtEcNndBfWLDyxM8BEOyKF51dnYb5oaiYVBAEtNvDc2yzZc1PUW7z/JS+RB6/g==",
+    "expected": {
+        "credential_type": "Password",
+        "identity_id": "11111111-2222-3333-4444-555555555555",
+        "is_active": true,
+        "is_favorite": true,
+        "name": "GitHub (Work)",
+        "security_level": "High",
+        "tags": [
+            "work"
+        ],
+        "url": "https://github.com",
+        "username": "alice@example.com"
+    },
+    "group_key_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+    "item_key_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+    "wrapped_item_key_b64": "WaF1/8pJaBO837U6w+7mr2Bf+LnaQ3t2lfX5FfZmhv8hJqu0V9CDBp4vY2vhGeMh6c41ulhVjKijeWoh"
 }

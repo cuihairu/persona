@@ -214,6 +214,14 @@ fn sync_item_fixture_round_trips_with_rust() {
         );
         assert_eq!(snap.is_favorite, expected["is_favorite"], "{file}");
         assert_eq!(snap.is_active, expected["is_active"], "{file}");
+        // Tags ride the snapshot since day one; the extension face
+        // (EXT-1P-027) now decodes and displays them, so the round-trip
+        // pins the vector too.
+        let tags: Vec<String> = expected["tags"]
+            .as_array()
+            .map(|a| a.iter().map(|t| t.as_str().unwrap().to_string()).collect())
+            .unwrap_or_default();
+        assert_eq!(snap.tags, tags, "{file} tags");
     }
 }
 
@@ -236,6 +244,7 @@ fn emit_sync_item_fixture() {
                    url: Option<&str>,
                    username: Option<&str>,
                    favorite: bool,
+                   tags: &[&str],
                    password: &str| {
         let snap = SyncItemSnapshot {
             identity_id,
@@ -245,7 +254,7 @@ fn emit_sync_item_fixture() {
             url: url.map(str::to_string),
             username: username.map(str::to_string),
             notes: None,
-            tags: vec!["work".to_string()],
+            tags: tags.iter().map(|t| t.to_string()).collect(),
             metadata: [("env".to_string(), "prod".to_string())]
                 .into_iter()
                 .collect(),
@@ -271,6 +280,7 @@ fn emit_sync_item_fixture() {
             "security_level": format!("{}", snap.security_level),
             "url": snap.url,
             "username": snap.username,
+            "tags": snap.tags,
             "is_favorite": snap.is_favorite,
             "is_active": snap.is_active,
         });
@@ -291,6 +301,7 @@ fn emit_sync_item_fixture() {
         Some("https://github.com"),
         Some("alice@example.com"),
         true,
+        &["work"],
         "hunter2-strong",
     );
     let sparse = fixture(
@@ -301,6 +312,7 @@ fn emit_sync_item_fixture() {
         None,
         None,
         false,
+        &[],
         "plain-note-secret",
     );
     println!("===RICH===");

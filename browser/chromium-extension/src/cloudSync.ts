@@ -62,6 +62,8 @@ export interface SnapshotMeta {
     security_level: string;
     url: string | null;
     username: string | null;
+    /** user organization tags (1Password Tags nav face, EXT-1P-027) */
+    tags: string[];
     is_favorite: boolean;
     is_active: boolean;
 }
@@ -281,7 +283,9 @@ export function decodeSyncItemSnapshot(bytes: Uint8Array): SnapshotMeta {
     const url = r.optionString();
     const username = r.optionString();
     const notes = r.optionString();
-    r.stringVec();
+    // tags: previously read-and-discarded for stream position only —
+    // now surfaced for the vault tag face (EXT-1P-027).
+    const tags = r.stringVec();
     r.stringMap();
     const is_favorite = r.bool();
     const is_active = r.bool();
@@ -294,6 +298,7 @@ export function decodeSyncItemSnapshot(bytes: Uint8Array): SnapshotMeta {
         security_level,
         url,
         username,
+        tags,
         is_favorite,
         is_active,
     };

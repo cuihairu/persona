@@ -41,6 +41,8 @@ export type KindBucket = Exclude<KindFilter, 'all' | 'favorite'>;
 export interface RowFacts {
     kind?: string | null;
     favorite?: boolean;
+    /** SnapshotMeta.tags — the 1P Tags nav face filters on this (EXT-1P-027) */
+    tags?: string[];
 }
 
 /** Sidebar bucket for a credential_type string. Tolerates the sync wire's
@@ -64,6 +66,25 @@ export function matchesFilter(facts: RowFacts, filter: KindFilter): boolean {
     return normalizeKind(facts.kind) === filter;
 }
 
+/** Distinct tags across the visible vault, alphabetical. Tag-less rows
+ * contribute nothing; empty vaults yield an empty bar. */
+export function collectTags(rows: RowFacts[]): string[] {
+    const seen = new Set<string>();
+    for (const row of rows) {
+        for (const tag of row.tags ?? []) {
+            if (tag) seen.add(tag);
+        }
+    }
+    return [...seen].sort((a, b) => a.localeCompare(b));
+}
+
+/** Tag navigation: null selects every row (no tag chosen); a tag matches
+ * only rows carrying it. ANDed with the category filter by rowVisible. */
+export function matchesTag(facts: RowFacts, activeTag: string | null): boolean {
+    if (activeTag === null) return true;
+    return (facts.tags ?? []).includes(activeTag);
+}
+
 export function countByFacts(rows: RowFacts[]): Record<KindFilter, number> {
     const counts: Record<KindFilter, number> = {
         all: rows.length,
@@ -84,16 +105,19 @@ export function countByFacts(rows: RowFacts[]): Record<KindFilter, number> {
     return counts;
 }
 
-/** Combined visibility predicate: category filter AND free-text search (AND semantics). */
+/** Combined visibility predicate: category filter AND tag navigation AND
+ * free-text search (AND semantics). activeTag is optional so existing
+ * callers (and tests) keep their old behavior. */
 export function rowVisible(
     facts: RowFacts,
     rowText: string,
     filter: KindFilter,
-    query: string
+    query: string,
+    activeTag: string | null = null
 ): boolean {
     const q = query.trim().toLowerCase();
     const textOk = !q || rowText.toLowerCase().includes(q);
-    return matchesFilter(facts, filter) && textOk;
+    return matchesFilter(facts, filter) && matchesTag(facts, activeTag) && textOk;
 }
 
 /** 1Password-style weak-hit fading: suggestion rows whose site match is
