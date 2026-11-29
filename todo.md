@@ -292,7 +292,7 @@
 - [ ] EXT-1P-039 大 vault 列表性能：1P 虚拟滚动；persona 列表全量 DOM → __fixtures__ 造 500 项仿真实测（帧率/构建节点数阈值），超阈值惰性渲染（分批 append 或行池）→ jest 性能断言（节点数上限）
 
 ### D. 生成器
-- [ ] EXT-1P-040 口令短语/字符双模式核对行：genMode.ts 已双模式（characters/passphrase，words 3-10 与 native 校验对齐）→ 核对 popup.html 生成器区模式切换 UI 是否随 Phase1 落位（gen-* 9 id 与双模式开关）→ 缺则补 UI；预期多为核对通过（快行）
+- [x] EXT-1P-040 口令短语/字符双模式核对行：核对通过（2026-11-29）——popup.html:66-79 genModeSeg/genModeChars/genModeWords 分段 + genLength(8-128)/genWords(3-10) 全部落位，aria-pressed 翻转正常；CDP 实点 Characters→Passphrase：词数组出现、字符组隐藏（真 dist/popup.js）→ popup-generator-modes.png；parity 6.1 既有对齐结论（EXT-1P-017 `d089f4b`）无需改码
 - [x] EXT-1P-041 生成器历史持久化：genHistoryStore.ts（chrome.storage.local 上限 20 条，非秘密面不进 vault，storage 故障降级会话级）+ 生成卡内 Clear history 钮（清空钮放历史所在卡而非 console 设置面——1P 同位）+ popupGenHistoryClear/Restore i18n 双目录 → `60232fa`；jest 31 套 347 绿；popup-genhistory-demo.png（真 dist/popup.js + seeded storage shim）+ 实点清除验证 key 移除
 - [x] EXT-1P-042 生成器动作核对收口：copy 成功→Copied 反馈 600ms 后关弹窗、fill 成功→同样关闭（1P copy&close/fill&close 同位，失败保持打开）；genFill 无目标禁用态=persona_gen_fill_probe 三段链（content pickGeneratedFillTarget→background 活动页中继→popup 禁用+提示 title，布尔过境无秘密值）→ `2cf45a2`；jest 347 绿；popup-genfill-disabled-demo.png / popup-genfill-enabled-demo.png + CDP 实点验证（disabled=true/title、Copied→closed=true）
 
