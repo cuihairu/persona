@@ -251,27 +251,27 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $B/items/<id>/totp
 
 **三维 scope**：identities × item_types × verbs。`create` 时「缺省 = 全部合法集，给了限定就收窄」。scope 外的条目与不存在的条目返回**同一 404 形**（实测：password-only token 读 totp 条目 → `not_found`，与编造 id 无差别），不泄露存在性。
 
-| 边界       | 语义                                                                                                                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| verbs      | 仅 `read` 可授予且 HTTP 仅暴露 `read`；`use` 已入授权模型但**暂无消费端点**（预留，勿依赖）；`export` / `sign` 对 token 主体不可授予                                                     |
-| 类型排除   | ssh-key / crypto-wallet / custom **永不可授权**（不在可授权类型集）；passkey 不走此端点（独立 Unix socket 审批通道）                                                                     |
-| 可授权类型 | password / api_key / totp / note / bank_card / server_config / certificate / game_account / identity / software_license                                                                  |
+| 边界       | 语义                                                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| verbs      | 仅 `read` 可授予且 HTTP 仅暴露 `read`；`use` 已入授权模型但**暂无消费端点**（预留，勿依赖）；`export` / `sign` 对 token 主体不可授予                                                             |
+| 类型排除   | ssh-key / crypto-wallet / custom **永不可授权**（不在可授权类型集）；passkey 不走此端点（独立 Unix socket 审批通道）                                                                             |
+| 可授权类型 | password / api_key / totp / note / bank_card / server_config / certificate / game_account / identity / software_license                                                                          |
 | 网络面     | TCP 传输：只监听 `127.0.0.1`，`Host` 头非 `127.0.0.1`/`localhost`/`[::1]` → 421；Unix 传输：不开端口，socket 文件 `0600` + accept 层属主 uid 核对。两种传输下带 `Origin` 头（浏览器侧请求）→ 403 |
-| 速率       | 每 token 120 请求/分钟（固定窗），超限 429                                                                                                                                               |
-| 锁定       | 保险库锁定 → 503 `vault_locked`，不消耗限额                                                                                                                                              |
-| 审计       | 每次 token 校验/拒绝留审计记录；解密路径与桌面/CLI 展示相同                                                                                                                              |
+| 速率       | 每 token 120 请求/分钟（固定窗），超限 429                                                                                                                                                       |
+| 锁定       | 保险库锁定 → 503 `vault_locked`，不消耗限额                                                                                                                                                      |
+| 审计       | 每次 token 校验/拒绝留审计记录；解密路径与桌面/CLI 展示相同                                                                                                                                      |
 
 ## 错误码表（实测形状）
 
-| HTTP | code               | 实测 message                                  | 触发                                                                           |
-| ---- | ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------ |
-| 401  | `unauthorized`     | `missing or malformed bearer token`           | 无/格式错 Authorization 头                                                     |
-| 401  | `unauthorized`     | `invalid token`                               | 未知、已吊销、已过期的 token（三者同形）                                       |
-| 403  | `origin_forbidden` | `browser-originated requests are not allowed` | 请求带 `Origin` 头                                                             |
-| 404  | `not_found`        | `item not found`                              | 条目不存在 / 已归档 / scope 外（同形）                                         |
+| HTTP | code               | 实测 message                                  | 触发                                                                                   |
+| ---- | ------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 401  | `unauthorized`     | `missing or malformed bearer token`           | 无/格式错 Authorization 头                                                             |
+| 401  | `unauthorized`     | `invalid token`                               | 未知、已吊销、已过期的 token（三者同形）                                               |
+| 403  | `origin_forbidden` | `browser-originated requests are not allowed` | 请求带 `Origin` 头                                                                     |
+| 404  | `not_found`        | `item not found`                              | 条目不存在 / 已归档 / scope 外（同形）                                                 |
 | 421  | `bad_host`         | `host not allowed`                            | `Host` 头非 `127.0.0.1`/`localhost`/`[::1]`（仅 TCP 传输；unix socket 上该检查不生效） |
-| 429  | `rate_limited`     | —                                             | 超过 120 req/min                                                               |
-| 503  | `vault_locked`     | —                                             | 保险库锁定（不耗限额）                                                         |
+| 429  | `rate_limited`     | —                                             | 超过 120 req/min                                                                       |
+| 503  | `vault_locked`     | —                                             | 保险库锁定（不耗限额）                                                                 |
 
 重试纪律：401 不要重试（确定性拒绝，去查吊销/到期）；503 可退避重试（等属主解锁）；429 按分钟窗退避。
 

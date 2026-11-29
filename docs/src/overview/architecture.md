@@ -217,7 +217,7 @@ and must satisfy:
 
 **Key rules** (design intent and current state):
 
-- Being able to read a password does not mean being able to export a private key —   holds (Connect `export`/`sign` can never be granted to a token; local export goes through
+- Being able to read a password does not mean being able to export a private key — holds (Connect `export`/`sign` can never be granted to a token; local export goes through
   CLI confirmation, with `authorize` returning `InteractionRequired`)
 - Being able to sign with a private key does not mean being able to obtain the key material
   — holds (the SSH Agent only outputs signatures and has no export endpoint; `authorize`

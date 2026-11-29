@@ -53,8 +53,8 @@ flowchart TB
 
 ## Current state and roadmap (honest boundaries)
 
-| Concept   | State                                                   | Where it lives                                                                       |
-| --------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Concept   | State                                                | Where it lives                                                                       |
+| --------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Identity  | Implemented                                          | `identities` table + active pointer (see User Guide: Identity)                       |
 | Material  | Implemented                                          | credentials / crypto_wallets / passkeys tables (see [Identity Material](./material)) |
 | Policy    | Hard security gates implemented, partly configurable | origin binding, user gesture, SSH policy, approval gates (see [Policy](./policy))    |

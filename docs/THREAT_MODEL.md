@@ -220,26 +220,26 @@ This design introduces a new single-point asset and a new loss surface:
 
 - **Passphrase strength is self-borne**: the sidecar has only one passphrase protecting it, and its strength rests entirely on the user; losing the passphrase
   = the removed identities are permanently unrecoverable (no escrow, no reset, no master-password fallback).
-The UI/CLI states "no master-password fallback"
+  The UI/CLI states "no master-password fallback"
   explicitly at enter time.
 - **Deleting the sidecar = data loss**: while travel is active (`travel_mode=true`), manually deleting the sidecar or losing it through media damage means permanent data loss.
   The status command and the desktop settings page present this honestly with an `inconsistent` red warning (without pretending it is recoverable),
   and perform no automatic cleanup.
 - **A local attacker can delete the sidecar (denial of service, accepted)**: a process of the same OS user can destroy the only copy of a removed identity by
   writing the sidecar file.
-We do not claim to protect against a local attacker destroying data (the same trust boundary as
+  We do not claim to protect against a local attacker destroying data (the same trust boundary as
   "a malicious process can read the keyring");
-a malicious process could equally delete the main vault, so travel mode adds no new boundary —
+  a malicious process could equally delete the main vault, so travel mode adds no new boundary —
   it only concentrates the loss surface onto one file.
 - **Encryption surface**: the sidecar ciphertext leaks no plaintext to the device holder, a cloud sync folder, or a USB copy
   (the same PERSENC1 format as the whole-database backup);
-crash-window semantics — the main vault is only touched after the sidecar is written successfully,
+  crash-window semantics — the main vault is only touched after the sidecar is written successfully,
   a crash between 4→5 = the sidecar exists but the flag is false (enter refuses,
-suggesting exit or deleting the leftover),
+  suggesting exit or deleting the leftover),
   a crash between 5→6 = exit self-heals by overwriting.
 - **Password-change exclusion**: changing the master password is refused while travel is active (the sidecar has no master-password binding, and a password change
   would not itself break the sidecar,
-but to avoid proving every combination of "key material semantics drifting while active",
+  but to avoid proving every combination of "key material semantics drifting while active",
   the request is refused outright and returns `TRAVEL_MODE_ACTIVE`; the change is allowed after exit).
 - **Running-state cleanup**: a successful desktop enter stops the SSH agent (the agent memory may hold keys of the removed
   identities); audit_logs keep only id references (plaintext metadata moves into the sidecar along with change_history,
@@ -261,7 +261,7 @@ the new assets and threat surface are recorded here in black and white:
   Manager has no per-entry ACL, so any same-user user-mode process can read it directly**. This is the inherent
   cost of the same direct-storage design 1Password uses: once the local user boundary is breached (malware
   running as the current user), the escrowed master password is exposed.
-The only mitigation is a "user-level front-line defense"
+  The only mitigation is a "user-level front-line defense"
   (OS user authentication, app-provenance control); countering this scenario needs dedicated hardware (TPM/SEP
   binding + AT-CK-class process isolation), beyond this design's scope.
 - **Biometric-path brute force**: biometric_unlock fetches the password and then goes through the real `authenticate_user`,
@@ -270,7 +270,7 @@ The only mitigation is a "user-level front-line defense"
   `BIOMETRIC_RESET` (preventing repeated fingerprint taps from locking the account).
 - **Stale entries**: a password change outside the desktop (CLI) cannot reach the keyring linkage — the InvalidCredentials
   self-deletion (above) is the backstop;
-a successful in-desktop password change updates the entry synchronously, and a write failure deletes it
+  a successful in-desktop password change updates the entry synchronously, and a write failure deletes it
   (fail-closed: rather have the user retype the password than leave an old password that cannot open the vault).
 - **System-prompt impersonation**: any process can request the OS authentication prompt, and the user cannot tell from the
   prompt itself who initiated it. Mitigations: the action id/message are fixed to Persona-exclusive
@@ -284,7 +284,7 @@ a successful in-desktop password change updates the entry synchronously, and a w
   so a hung prompt does not drag down the UI thread.
 - **enable gate**: the master password is verified before the OS authentication prompt — an unverified password is
   never written to the keyring;
-enable goes through the unlock gate (like set_locale), while disable idempotently deletes without a gate
+  enable goes through the unlock gate (like set_locale), while disable idempotently deletes without a gate
   (tightening operations are kept permissive).
 - **SSH agent linkage**: the agent's require_biometric policy denies by default + explicit OS provider injection
   (removing the silent-passthrough surface of a built-in Mock).
@@ -295,11 +295,11 @@ enable goes through the unlock gate (like set_locale), while disable idempotentl
   ciphertext it cannot open: decryption must pass hardware authentication (SE/TPM/Keystore) and the private key is never exported.
   Residual threat surface: enrollment drift (a changed fingerprint) → an unwrap failure automatically deletes the blob and falls back to the master password
   (a second comparison of the core envelope fingerprint as defense in depth);
-after a password change the old blob wraps a stale key,
+  after a password change the old blob wraps a stale key,
   and the desktop password-change linkage deletes it on the spot;
-`BIOMETRIC_CANCELLED` does not delete the blob (cancel ≠ failure).
+  `BIOMETRIC_CANCELLED` does not delete the blob (cancel ≠ failure).
   Linux is pinned to the gate tier (no hardware wrapping);
-the macOS/Windows hardware tiers stay disabled by default until a real-device spike
+  the macOS/Windows hardware tiers stay disabled by default until a real-device spike
   verifies them — an unverified path does not sit on the production unlock chain. CI-side measurement
   (2026-09-26, desktop-build macos runner): the VM has no Secure Enclave and
   spike probe 1 fails immediately (`os_status=-25293` `errSecAuthFailed`, no signing
@@ -326,30 +326,30 @@ does not require clicking the Persona icon first"**, adding a threat surface:
 - **Larger visibility surface (inherent, accepted)**: the hotkey summon no longer requires focusing the Persona window,
 - **Larger visibility surface (inherent, accepted)**: the hotkey summon no longer requires focusing the Persona window,
   and entry-name/username search results appear directly in the floating window for any bystander (shoulder-surfing surface).
-Mitigation: the floating window self-dismisses on focus loss (does not linger), Esc dismisses,
-it hides immediately on account lock,
+  Mitigation: the floating window self-dismisses on focus loss (does not linger), Esc dismisses,
+  it hides immediately on account lock,
   and in the locked state it does not search at all. Same boundary as 1Password Quick Access.
 - **Unlocked-state gates unchanged**: all search/copy in the floating window goes through the unlocked `PersonaService`,
   with the same gate set as the main window at the command layer (`SERVICE_LOCKED` refuses outright, sensitive fields go
   through the `reveal_credential_secret` reauth gate + audit).
-**Nothing is copied in the locked state** — the floating window only
+  **Nothing is copied in the locked state** — the floating window only
   prompts to unlock in the main window (deliberately not replicating the unlock flow in the 620×460 small window;
   rationale in the `quick_access.rs` module comment).
 - **Clipboard**: reuses the existing `copyWithAutoClear` (30s auto-clear), the same path as the credential list /
   generator, adding no clipboard exposure duration.
 - **Hotkey grab is not a privilege-escalation surface**: the binding string lives in workspace settings (plaintext, no key),
   so a grab failure / being occupied affects only availability.
-The settings page displays "configured" and "actually in effect" separately,
+  The settings page displays "configured" and "actually in effect" separately,
   and **failures are not silent** (including the backend's verbatim reason).
 - **Plugin load fail-open degrades to "unavailable" rather than crashing**: the global-shortcut plugin is
   loaded at runtime inside `setup` (not on the `Builder::plugin` chain) — its setup fails on
   headless Linux / Wayland without XWayland, and running it on the Builder chain would fail the whole
-app build. The absence of an optional enhancement must never prevent a password manager from starting;
-the failure reason
+  app build. The absence of an optional enhancement must never prevent a password manager from starting;
+  the failure reason
   is recorded in running state and shown on the settings page.
 - **Not claimed**: the hotkey cannot distinguish "the user pressed it" from "a same-user malicious process simulating an input event",
   the same boundary as OS shortcuts;
-the floating window does no browser autofill (fill belongs to the browser extension),
+  the floating window does no browser autofill (fill belongs to the browser extension),
   so it introduces no "press-to-deliver credentials to an arbitrary page" path.
 
 ## Connect Local Automation Endpoint (`127.0.0.1` HTTP, 2026-09, secrets automation)
@@ -368,12 +368,12 @@ New threat surface:
 - **Trust root and visibility**: an unlocked-state + token two-way gate (either missing refuses). The token decides
 - **Trust root and visibility**: an unlocked-state + token two-way gate (either missing refuses). The token decides
   "which types under which identity";
-entries outside the scope return 404 identically to 403 (they do not exist to the consumer,
+  entries outside the scope return 404 identically to 403 (they do not exist to the consumer,
   preventing probing).
-health is unauthenticated but zero-information (does not report unlock state, does not report vault existence).
+  health is unauthenticated but zero-information (does not report unlock state, does not report vault existence).
 - **Not claimed**: defense against a local malicious process — at the moment the token lands in its hands (environment variable /
   argument / config file) it is visible to it, the same boundary as 1Password CLI;
-defense against the host process being
+  defense against the host process being
   compromised — automation neither widens nor narrows that boundary; multi-user OS isolation (same existing posture).
 - **Three defenses against malicious web pages** (DR-4): the browser is the only "foreign caller" on 127.0.0.1, and
   the three independent defenses each fail-closed — ① Host header allowlist (only
@@ -383,28 +383,28 @@ defense against the host process being
   token is required, and missing/unknown/revoked all return an identical 401. A malicious page must bypass all three
   simultaneously to reach data, and the token itself is not reachable from a page.
 - **Known residual (this usage is prohibited in the docs)**: if a user puts a plaintext token into **browser
-extension-reachable storage** (localStorage, extension settings),
-the three defenses above are meaningless to a page holding that
+  extension-reachable storage** (localStorage, extension settings),
+  the three defenses above are meaningless to a page holding that
   token — the defenses target "pages without a token".
-The warning at the plaintext display spot on the settings page is one-shot only
+  The warning at the plaintext display spot on the settings page is one-shot only
   and does not change this boundary.
 - **Token-leak blast radius**: a **read-only** surface bounded by the three-dimensional scope (verbs always read,
   no write path = no tampering radius) + immediate revocation (no cache, the next request gets 401) + audit
   visibility (Used goes through per-token per-minute throttled aggregation). Tokens are stored only as SHA-256 hashes,
   so a vault/backup leak does not equal a token leak;
-plaintext `pconn_` prefix + 32B random, not offline brute-forceable.
+  plaintext `pconn_` prefix + 32B random, not offline brute-forceable.
   The passkey/wallet/ssh/custom types are never authorizable (they do not exist at the vocabulary level).
 - **Management surface**: create/revoke go through the reauth gate (core `ensure_sensitive_operation_allowed`
-is authoritative); plaintext appears only once, in the create response;
-management actions in the locked state are first refused by the sensitive gate.
+  is authoritative); plaintext appears only once, in the create response;
+  management actions in the locked state are first refused by the sensitive gate.
 - **DoS / resource surface**: a hardcoded 120-requests-per-minute 429 limit per token, protecting the host
   from being dragged down by an automation consumer;
-during lock 503 `vault_locked` is returned and **the quota is not decremented**;
+  during lock 503 `vault_locked` is returned and **the quota is not decremented**;
   health does not consume quota. The listener footprint is minimal (a single loopback port), returning
   data only in the unlocked state, and 503 while locked.
 - **Revocation and audit**: revocation is immediate and idempotent; the three
   audit actions `ConnectTokenCreated/Revoked/Used` enter the audit log;
-create/revoke records carry resource_id, with no token plaintext at rest.
+  create/revoke records carry resource_id, with no token plaintext at rest.
 
 ## Wallet (Experimental Track) (M5, 2026-10-13, wallet graduation)
 

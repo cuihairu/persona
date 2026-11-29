@@ -797,7 +797,7 @@ the same entries the desktop uses) and the server URL from the workspace setting
 
 - Triple gate: paired-session HMAC + `user_gesture: true` (omitted → `user_gesture_required`;
   this message hands out the vault decryption key,
-so it must be triggered by an explicit click) + a session is mandatory (unpaired → `pairing_required`)
+  so it must be triggered by an explicit click) + a session is mandatory (unpaired → `pairing_required`)
 - Gate order: session authentication first, then payload parsing, then the gesture check
 
 **Response:** `sync_connect_response`
@@ -1295,7 +1295,7 @@ Response (desktop → bridge):
 
 - `reason` values: `denied` (rejected by the user or frontend), `timeout` (no reply from the desktop within 120s; the bridge
   disconnects after a 150s backstop), `locked` (the desktop is locked;
-rejected outright without a popup), `unsupported` (malformed JSON /
+  rejected outright without a popup), `unsupported` (malformed JSON /
   unknown version / unknown op)
 
 **Switch** `PERSONA_BRIDGE_DESKTOP_APPROVAL` (default `auto`):
@@ -1388,43 +1388,43 @@ log events, not rows in the database `audit_log` table.
 
 ### Error code list
 
-| Error code                          | Description                                                            |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| `invalid_json`                      | JSON parsing failed                                                    |
-| `unknown_type`                      | Unknown message type                                                   |
-| `locked`                            | The vault is locked and needs unlocking                                |
-| `not_found`                         | The requested resource does not exist                                  |
-| `origin_mismatch`                   | Origin does not match                                                  |
-| `origin_binding_required`           | The entry has no URL set, so origin binding cannot apply               |
-| `authentication_failed`             | Authentication failed                                                  |
-| `wrong_identity`                    | The current active identity does not match                             |
-| `user_confirmation_required`        | User confirmation is required                                          |
-| `session_expired`                   | The session has expired                                                |
-| `user_gesture_required`             | Missing user gesture (v2)                                              |
-| `no_active_identity`                | No active identity is set (v2)                                         |
-| `passkey_rp_mismatch`               | Origin does not match the passkey's rp_id (v2)                         |
-| `passkey_alg_unsupported`           | pubKeyCredParams does not include ES256 (v2)                           |
-| `passkey_item_not_found`            | The specified passkey does not exist (v2)                              |
-| `passkey_origin_mismatch`           | Passkey origin check failed (reserved) (v2)                            |
-| `passkey_desktop_denied`            | Passkey create/assertion denied by desktop approval                    |
-| `passkey_desktop_approval_required` | Desktop approval unreachable in `require` mode                         |
-| `save_desktop_denied`               | Save/update denied by desktop approval (v4)                            |
-| `unsupported_credential_type`       | The entry type does not support this operation                         |
-| `invalid_payload`                   | Payload validation failed (e.g. empty password)                        |
-| `invalid_request`                   | Parameter validation failed (cli/src/commands/bridge/mod.rs, `dispatch`)                      |
-| `passkey_assert_failed`             | Passkey assertion orchestration failed (cli/src/commands/bridge/passkey.rs)                |
-| `sync_not_configured`               | Sync not configured (token/URL/workspace missing) (v6)                 |
-| `sync_not_joined`                   | The vault has not joined sync (v6)                                     |
-| `sync_not_authorized`               | The device has no group key envelope yet (awaiting authorization) (v6) |
-| `sync_group_key_failed`             | Group key envelope unwrap failed (v6)                                  |
-| `sync_identity_corrupted`           | The device identity is unreadable (v6)                                 |
-| `sync_server_unreachable`           | The sync server is unreachable (v6)                                    |
-| `account_not_configured`            | Invalid account server URL (v7)                                        |
-| `account_login_failed`              | SRP login orchestration failed (including server rejection) (v7)       |
-| `account_keyring_unavailable`       | Account token keyring read/write failed (v7)                           |
-| `sync_session_failed`               | Sync session assembly failed (envelope/authorization) (v7)             |
-| `sync_cycle_failed`                 | Sync cycle failed (backfill/cycle) (v7)                                |
-| `sync_resolve_failed`               | Conflict resolution failed (copy missing / not a Credential) (v7)      |
+| Error code                          | Description                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------- |
+| `invalid_json`                      | JSON parsing failed                                                         |
+| `unknown_type`                      | Unknown message type                                                        |
+| `locked`                            | The vault is locked and needs unlocking                                     |
+| `not_found`                         | The requested resource does not exist                                       |
+| `origin_mismatch`                   | Origin does not match                                                       |
+| `origin_binding_required`           | The entry has no URL set, so origin binding cannot apply                    |
+| `authentication_failed`             | Authentication failed                                                       |
+| `wrong_identity`                    | The current active identity does not match                                  |
+| `user_confirmation_required`        | User confirmation is required                                               |
+| `session_expired`                   | The session has expired                                                     |
+| `user_gesture_required`             | Missing user gesture (v2)                                                   |
+| `no_active_identity`                | No active identity is set (v2)                                              |
+| `passkey_rp_mismatch`               | Origin does not match the passkey's rp_id (v2)                              |
+| `passkey_alg_unsupported`           | pubKeyCredParams does not include ES256 (v2)                                |
+| `passkey_item_not_found`            | The specified passkey does not exist (v2)                                   |
+| `passkey_origin_mismatch`           | Passkey origin check failed (reserved) (v2)                                 |
+| `passkey_desktop_denied`            | Passkey create/assertion denied by desktop approval                         |
+| `passkey_desktop_approval_required` | Desktop approval unreachable in `require` mode                              |
+| `save_desktop_denied`               | Save/update denied by desktop approval (v4)                                 |
+| `unsupported_credential_type`       | The entry type does not support this operation                              |
+| `invalid_payload`                   | Payload validation failed (e.g. empty password)                             |
+| `invalid_request`                   | Parameter validation failed (cli/src/commands/bridge/mod.rs, `dispatch`)    |
+| `passkey_assert_failed`             | Passkey assertion orchestration failed (cli/src/commands/bridge/passkey.rs) |
+| `sync_not_configured`               | Sync not configured (token/URL/workspace missing) (v6)                      |
+| `sync_not_joined`                   | The vault has not joined sync (v6)                                          |
+| `sync_not_authorized`               | The device has no group key envelope yet (awaiting authorization) (v6)      |
+| `sync_group_key_failed`             | Group key envelope unwrap failed (v6)                                       |
+| `sync_identity_corrupted`           | The device identity is unreadable (v6)                                      |
+| `sync_server_unreachable`           | The sync server is unreachable (v6)                                         |
+| `account_not_configured`            | Invalid account server URL (v7)                                             |
+| `account_login_failed`              | SRP login orchestration failed (including server rejection) (v7)            |
+| `account_keyring_unavailable`       | Account token keyring read/write failed (v7)                                |
+| `sync_session_failed`               | Sync session assembly failed (envelope/authorization) (v7)                  |
+| `sync_cycle_failed`                 | Sync cycle failed (backfill/cycle) (v7)                                     |
+| `sync_resolve_failed`               | Conflict resolution failed (copy missing / not a Credential) (v7)           |
 
 ## Configuration
 

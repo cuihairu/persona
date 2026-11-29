@@ -59,16 +59,16 @@ User confirms → persona switch (the only identity-change path, audited)
 
 ## 3. Context signal inventory
 
-| Dimension | Signal                                                                    | Source                                               | Reliability                                                               | In v1?        |
-| --------- | ------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------- | ------------- |
-| Terminal  | `cwd`                                                                     | `std::env::current_dir`                              | Scripts can forge it, but suggestions do not authorize, so it is harmless | 已实现            |
-| Git       | Walk up from `cwd` to `.git`, read `remote origin` → forge and owner/repo | Shell call into git, or `git2`                       | High                                                                      | 已实现            |
-| Terminal  | `hostname`                                                                | `gethostname` / `PERSONA_HOST` override              | High (can be changed via env var; see below)                              | 已实现            |
-| Terminal  | Is the shell interactive                                                  | shell snippet guard: bash `$PS1` set / zsh `-o interactive` (cli/src/commands/shell_hook.rs) | Medium; only prompt on an interactive TTY, leave scripts alone            | Stage 2    |
-| SSH       | Host / key requested by the agent                                         | Existing agent policy input                          | High                                                                      | yes (stage 3)  |
-| Browser   | page origin / per-site default                                            | Existing autofillDefaults                            | High                                                                      | Stage 4    |
-| Desktop   | Current window/project                                                    | Tauri side                                           | Medium                                                                    | Stage 4    |
-| Device    | Machine role (dev-pc / laptop / server)                                   | Hostname convention (machine-profile file: planned)  | User self-declared                                                        | planned    |
+| Dimension | Signal                                                                    | Source                                                                                       | Reliability                                                               | In v1?        |
+| --------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------- |
+| Terminal  | `cwd`                                                                     | `std::env::current_dir`                                                                      | Scripts can forge it, but suggestions do not authorize, so it is harmless | 已实现        |
+| Git       | Walk up from `cwd` to `.git`, read `remote origin` → forge and owner/repo | Shell call into git, or `git2`                                                               | High                                                                      | 已实现        |
+| Terminal  | `hostname`                                                                | `gethostname` / `PERSONA_HOST` override                                                      | High (can be changed via env var; see below)                              | 已实现        |
+| Terminal  | Is the shell interactive                                                  | shell snippet guard: bash `$PS1` set / zsh `-o interactive` (cli/src/commands/shell_hook.rs) | Medium; only prompt on an interactive TTY, leave scripts alone            | Stage 2       |
+| SSH       | Host / key requested by the agent                                         | Existing agent policy input                                                                  | High                                                                      | yes (stage 3) |
+| Browser   | page origin / per-site default                                            | Existing autofillDefaults                                                                    | High                                                                      | Stage 4       |
+| Desktop   | Current window/project                                                    | Tauri side                                                                                   | Medium                                                                    | Stage 4       |
+| Device    | Machine role (dev-pc / laptop / server)                                   | Hostname convention (machine-profile file: planned)                                          | User self-declared                                                        | planned       |
 
 Privacy boundary: all signals are computed locally and never leave the machine;
 suggestion history never enters sync and never enters the server;
@@ -118,9 +118,9 @@ preserves the "no surprises" principle.
 
 - Mapping table: `~/.persona/context.toml` (global) + optional `$repo/.persona/context.toml`
   (inside the repository;
-ignored by `.gitignore` by default — sharing identity preferences across a repository is a team decision,
+  ignored by `.gitignore` by default — sharing identity preferences across a repository is a team decision,
   so nothing is auto-shared;
-an in-repo **plaintext** mapping may only reference identity names and never touches key material);
+  an in-repo **plaintext** mapping may only reference identity names and never touches key material);
 - Override chain (highest precedence first): environment variable `PERSONA_CONTEXT_OVERRIDE=<identity>` >
   in-repo mapping > global mapping > history learning > active identity;
 - Identity name references share their source with `persona switch` (if the name check fails, skip that candidate and warn).
@@ -137,12 +137,12 @@ an in-repo **plaintext** mapping may only reference identity names and never tou
   optional `host`/`cwd` fields; the serving side (the bridge, not the server) scores with the **same** core
   `suggest()`: the response gains `context` (identity/score/reason), items gain an
   `identity` annotation,
-and the suggested identity's credentials merge into the candidates ranked first (cards merge the same way) —
+  and the suggested identity's credentials merge into the candidates ranked first (cards merge the same way) —
   backward compatible: with fields omitted / no mappings, behavior matches today (no `context` in the response,
   legacy extension shape unchanged);
-the extension side (`popup.ts`) consumes the same response: ordering follows the bridge-side order,
+  the extension side (`popup.ts`) consumes the same response: ordering follows the bridge-side order,
   each entry is labeled with its identity name,
-and one context hint line sits at the top (`autofillUx.ts` pure function;
+  and one context hint line sits at the top (`autofillUx.ts` pure function;
   `nativeBridge.ts` types gain the optional `identity`/`context` fields);
 - **SSH (stage 3)**: the host dimension already present in agent policy feeds into ContextService —
   when touching `*.company.com`, suggest the Work identity; `--identity` moves from reserved to a filter.
@@ -177,7 +177,7 @@ proven in core, and only then rolls out horizontally to the browser and desktop.
    v1 only prompts) — the review's "one-click switch" vision is landed here as "suggestion + one-click confirm";
 2. Should the history learning table reuse the sync channel for cross-device consistency? (Leaning: tombstone semantics
    are too heavy;
-v1 can stay local, and cross-device can be assessed later as "per-device learning + a synced global mapping table");
+   v1 can stay local, and cross-device can be assessed later as "per-device learning + a synced global mapping table");
 3. Should suggestion results feed the desktop "recently used" ordering? (Does not affect this design; pure UI layer).
 
 ## 10. Failure modes and fallback

@@ -167,7 +167,7 @@ ad-hoc 签名（Tauri dev/未配证书的 build）下创建/读取会失败
 | 路线 | 机制                                                                                                                 | 持久性                          | 证书需求                   | 风险                           |
 | ---- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------- | ------------------------------ |
 | A    | DP keychain 通用密码 + SecAccessControl(biometryCurrentSet)                                                          | 重启存活                        | Developer ID + entitlement | ad-hoc 下 -34018（已知）       |
-| B    | **非永久** SE 密钥（`SecKeyCreateRandomKey` + `kSecAttrTokenIDSecureEnclave` + `kSecAttrIsPermanent: false`）+ ECIES | 进程退出私钥即销毁           | 无                         | 密钥不可重建，重启后 blob 变砖 |
+| B    | **非永久** SE 密钥（`SecKeyCreateRandomKey` + `kSecAttrTokenIDSecureEnclave` + `kSecAttrIsPermanent: false`）+ ECIES | 进程退出私钥即销毁              | 无                         | 密钥不可重建，重启后 blob 变砖 |
 | B'   | **永久** SE 密钥（同上但 `IsPermanent: true` + AccessControl）                                                       | 重启存活（keychain 存 SE 引用） | 待 spike                   | 创建是否也吃 -34018 未知       |
 
 **调研结论（2026-09-26，本地无 Mac 无法实机验证）**：路线 B 字面

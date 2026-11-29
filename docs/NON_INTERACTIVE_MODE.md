@@ -9,12 +9,12 @@ and other scenarios where user interaction is not possible.
 
 ### Core Configuration
 
-| Variable                  | Description                                                                     | Example              | Default      |
-| ------------------------- | ------------------------------------------------------------------------------- | -------------------- | ------------ |
+| Variable                  | Description                                                                                                             | Example              | Default      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------ |
 | `PERSONA_NON_INTERACTIVE` | Suppress prompt-driven input where the command has a non-interactive path (confirmation prompts still fire — see below) | `1` or `true`        | `false`      |
-| `PERSONA_WORKSPACE_PATH`  | Workspace directory path                                                        | `/path/to/workspace` | `~/.persona` |
-| `PERSONA_MASTER_PASSWORD` | Master password for authentication                                              | `your-password`      | -            |
-| `PERSONA_DB_PATH`         | Database path override for the SSH agent child process (not read by CLI config) | `/path/to/db.sqlite` | -            |
+| `PERSONA_WORKSPACE_PATH`  | Workspace directory path                                                                                                | `/path/to/workspace` | `~/.persona` |
+| `PERSONA_MASTER_PASSWORD` | Master password for authentication                                                                                      | `your-password`      | -            |
+| `PERSONA_DB_PATH`         | Database path override for the SSH agent child process (not read by CLI config)                                         | `/path/to/db.sqlite` | -            |
 
 ### Output Configuration
 
@@ -26,11 +26,11 @@ and other scenarios where user interaction is not possible.
 
 ### Security Configuration
 
-| Variable                      | Description                                                       | Example           | Default |
-| ----------------------------- | ----------------------------------------------------------------- | ----------------- | ------- |
-| `PERSONA_ENCRYPTION_ENABLED`  | Enable/disable encryption                                         | `true` or `false` | `true`  |
-| `PERSONA_PAYLOAD_PASSPHRASE`  | Import/backup passphrase (blank falls through to the prompt)       | `passphrase`      | -       |
-| `PERSONA_CREDENTIAL_SECRET`   | Credential secret for automation (blank falls through to prompt)   | `secret`          | -       |
+| Variable                     | Description                                                      | Example           | Default |
+| ---------------------------- | ---------------------------------------------------------------- | ----------------- | ------- |
+| `PERSONA_ENCRYPTION_ENABLED` | Enable/disable encryption                                        | `true` or `false` | `true`  |
+| `PERSONA_PAYLOAD_PASSPHRASE` | Import/backup passphrase (blank falls through to the prompt)     | `passphrase`      | -       |
+| `PERSONA_CREDENTIAL_SECRET`  | Credential secret for automation (blank falls through to prompt) | `secret`          | -       |
 
 ## CI/CD Integration
 
