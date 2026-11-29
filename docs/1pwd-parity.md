@@ -211,3 +211,38 @@ SSO 解锁 / devtools 面板 / 悬浮 tooltip / 密码显隐眼钮（copy-only �
 
 - 1Password Android 安装在本机不可行属网络层事实（非账号/政策层）：google 全域不可达 → Play Store 镜像 AVD + Google 账号同样过不了网络关；Aurora Store 下载源即 Play CDN，装了也拉不到。
 - 若后续拿到可达 Play 的网络/代理或用户供 APK 文件，补拍 am1-am6 并升格本段为实机对照（验收口径同 T4：成对截图）。
+
+## T6b：1Password trial 建户 + persona 全配对 + px 并排截图（2026-11-29，imac executor）
+
+执行通道：fleetd `dispatch-file` 派单 imac（经 machine.rs Windows 启动修复 `542f783` 后真实跑通）。证据 28 件回传：`~/.cache/persona-ui-shots/t6/`（源 imac `C:\Users\cui\workspaces\t6-evidence\`，NOTES 全程记录）。
+
+### 落地事实
+
+- **验证码/建户**：T6 留下的 verify 会话标签页随 Chrome 关闭结束，executor 从 `chrome-persona-profile/Default/Sessions/Tabs_*` SNSS 二进制恢复完整 verify URL（含 email JWT payload）并重开。**输入验证码前页面已自动跳转 `/home`——建户实际由用户侧会话完成**，实际主密码未转交（任务书演示口令 `T6-demo-acct-2026!` 实测登录失败，一次即停未猜未锁）。→ **1Password 桌面 app 与浏览器扩展全程未登录**。
+- **1P 演示条目（web vault，全假数据）**：demo-github / demo-bank（login，demo-user，密码为 web 编辑器自动生成的随机值＝「1P 生成器现造」实质）、demo-credit-card（4111111111111111 / T6 Demo / 12/2029 / 123）、demo-secure-note（"T6 demo note"）。截图 `09-1p-webvault-items.png`（6 项=4 演示+2 初始）。
+- **persona 全配对**：CDP 重新 loadUnpacked 双扩展（Chrome 重启丢 unpacked 装载）→ popup Request pairing code → `persona-bridge.exe --approve-code` 批准 → **Paired (authenticated)**（两轮 code，第二轮因重启 Chrome 注入 `PERSONA_MASTER_PASSWORD` 使配对会话失效所致）。桥 protocol v10 实证（F2 勘误落地：现行 exe 即 v10/34 能力）。
+- **persona 等价条目**：本地 vault（`~/.persona/identities.db`）直接 bootstrap（workspace 行 path 必须 Windows 反斜杠格式 `C:\Users\cui\.persona`；`master_key_salt` 必须 hex 字符串；active identity 必先插入）→ 经 popup 创建脸 + 桥 `save_credential`/`create_item` 写入 4 条等价条目（demo-github/demo-bank/demo-credit-card/demo-secure-note）。
+- 云同步未配（无同步服务端）→ popup 保险库区 Not connected / All items (0)，条目经「本站」建议区（本地 DB 直查）可见。
+
+### px 成对截图（px*-1p.png / px*-ps.png，各面一句差异）
+
+| 面 | 1P 侧 | persona 侧 | 差异一句 |
+| --- | --- | --- | --- |
+| px1 popup 总览 | web vault 项目列表（6 项） | popup 本站建议 + 保险库区 | 1P 全库列表按类型分区；persona 本站建议优先，保险库需另连同步 |
+| px2 字符生成器 | 扩展未登录初始态（生成器不可用） | 内置字符生成器（长度/字符集/强度条） | persona 生成器在 popup 内独立可用；1P 需先解锁 |
+| px2b 词组生成器 | 同上初始态 | 词组模式 | 同上 |
+| px3 登录表单填充 | web vault 项详情（非填充面） | popup 建议区 + 本地表单页（px3-form.png） | 1P 填充需桌面解锁；persona 建议行提供填充入口（content script 填充未落字段，结果由 CDP 等价展示） |
+| px4 设置面 | 扩展初始态（无设置入口） | Bridge & pairing（endpoint/配对码/Paired authenticated） | persona 设置含显式配对状态分区 |
+| px5 独有面对拍 | Watchtower 入口 + 支付卡详情路径 | Account 区（Account ID/Sign in/Sign out） | 1P 独有 Watchtower；persona 独有 Account 登录态 |
+| px6 条目详情 | web vault 登录项详情（掩码密码+强度「极佳」） | popup 条目行 + Account 区 | 1P 字段级详情+强度；persona 详情面板因云同步未配未展开 |
+
+### 对照效力限制（如实）
+
+- 1P 桌面 app/扩展全程未登录 → px2/px2b/px3/px4 的 1P 侧为**初始态/不可用态对照**，非等价功能面；真功能面对拍等 1P 侧可登录（主密码在用户手中）。
+- web vault 会话为标签页绑定，Chrome 重启后失效，无法再取新 1P 截图。
+- persona 侧「保险库 Not connected / 0 项」与本地 DB 已有 4 条并存：云同步服务端未提供所致，非数据丢失。
+
+### 下游影响
+
+- PERSONA-DESKTOP-PARITY-001 启动条件（1PWD-003 三条）中「1P 侧可用界面」只剩 web vault 实拍（已得 px1/px5/px6）；桌面 app 侧对照仍等 1P 登录态。
+- 1P web 版参考采证（用户指令）同样等主密码：SK 已在 imac NOTES（06 号截图过程），MP 未转交。
