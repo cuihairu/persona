@@ -11,6 +11,7 @@ import { extractOrigin, buildNewItemRequest } from './newItemForm.js';
 import { getAutofillSettings, setAutofillSettings, type AutofillSettings } from './settings.js';
 import { AUTOLOCK_PRESETS, presetForSecs } from './popupAutolock.js';
 import { commandRows, type RegisteredCommand } from './popupCommands.js';
+import { appendBatches } from './popupLazyList.js';
 import { getAutofillDefaultsForOrigin, setAutofillDefaultsForOrigin, type OriginAutofillDefaults } from './autofillDefaults.js';
 import { contextHintLine, suggestionMetaLine } from './autofillUx.js';
 import {
@@ -626,9 +627,15 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
         return;
     }
 
-    for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.deleted) continue;
+    // Build + append in fixed-size batches (popupLazyList): one paint per
+    // batch instead of a single giant synchronous DOM pass over the whole
+    // vault; a 500-item list first-paints after the first batch.
+    const run = appendBatches(
+        cloudItemsEl,
+        async (i) => {
+            const item = items[i];
+            if (item.deleted) return null;
+            const frag = document.createDocumentFragment();
 
         const row = document.createElement('div');
         row.className = 'item';
@@ -708,7 +715,7 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
         row.appendChild(glyph);
         row.appendChild(meta);
         row.appendChild(tail);
-        cloudItemsEl.appendChild(row);
+        frag.appendChild(row);
 
         if (item.conflict_count > 0) {
             const copies = await conflictCopyViews(views[i], conn.groupKeyHex);
@@ -743,11 +750,14 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
 
                 copyRow.appendChild(label);
                 copyRow.appendChild(keepBtn);
-                cloudItemsEl.appendChild(copyRow);
+                frag.appendChild(copyRow);
             }
         }
-    }
-
+        return frag;
+        },
+        items.length
+    );
+    await run.done;
     applyVaultFilters();
 }
 
