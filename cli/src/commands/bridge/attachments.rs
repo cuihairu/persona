@@ -156,15 +156,18 @@ pub(super) async fn run_delete_attachment(
 /// carry at least one active attachment on THIS device — the popup
 /// Documents sidebar bucket counts these. Deliberately device-local:
 /// attachment blobs do not ride the sync oplog (v1), so the snapshot
-/// contract must not claim them; the chip is the local vault's view.
+/// contract must not claim them; the chip is the local vault's view. The
+/// list is scoped to the active identity, matching the wrong_identity
+/// gate on the other attachment commands — other identities' item ids do
+/// not leave the vault.
 pub(super) async fn run_list_attachment_items(
     db_path: &Path,
     request_id: Option<String>,
 ) -> Result<BridgeResponse<serde_json::Value>> {
-    let (service, _active_identity_id) = open_unlocked_service(db_path).await?;
+    let (service, active_identity_id) = open_unlocked_service(db_path).await?;
 
     let item_ids = service
-        .list_attachment_item_ids()
+        .list_attachment_item_ids(active_identity_id.as_ref())
         .await?
         .into_iter()
         .map(|id| id.to_string())

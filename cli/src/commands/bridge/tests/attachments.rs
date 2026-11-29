@@ -358,3 +358,81 @@ async fn bridge_list_attachment_items_tracks_active_attachments() {
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_GESTURE");
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
 }
+
+/// list_attachment_items is identity-scoped: attachments living on another
+/// identity's items never appear in the active identity's Documents set
+/// (matching the wrong_identity gate on the other attachment commands).
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn bridge_list_attachment_items_scoped_to_active_identity() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_PAIRING", "0");
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_GESTURE", "1");
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+
+    let (_dir, db_path, state_dir, identity_id) = seeded_bridge().await;
+
+    // a second identity carries the attachment
+    let db = open_db(&db_path).await.unwrap();
+    let mut service = crate::commands::service::new_service(db.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        service.authenticate_user(PASSWORD).await.unwrap(),
+        persona_core::auth::authentication::AuthResult::Success
+    );
+    let other = service
+        .create_identity("Other".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    drop(service);
+    drop(db);
+    let (other_item_id, _other_attachment) =
+        seed_item_with_attachment(&db_path, other.id, "other.pdf", b"secret doc").await;
+
+    // active identity's view: the other identity's carrier is invisible
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request("list_attachment_items", serde_json::json!({})),
+    )
+    .await
+    .expect("list must succeed");
+    assert!(resp.ok, "list: {:?}", resp.error);
+    let ids = resp.payload.unwrap()["item_ids"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(
+        !ids.contains(&serde_json::json!(other_item_id.to_string())),
+        "cross-identity carrier must not leak: {ids:?}"
+    );
+    assert!(
+        ids.is_empty(),
+        "active identity has no attachments: {ids:?}"
+    );
+
+    // one lands on the active identity: exactly that one lists
+    let (own_item_id, _own_attachment) =
+        seed_item_with_attachment(&db_path, identity_id, "own.pdf", b"own doc").await;
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request("list_attachment_items", serde_json::json!({})),
+    )
+    .await
+    .unwrap();
+    let ids = resp.payload.unwrap()["item_ids"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        ids,
+        vec![serde_json::json!(own_item_id.to_string())],
+        "only the active identity's carrier lists: {ids:?}"
+    );
+
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_GESTURE");
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}

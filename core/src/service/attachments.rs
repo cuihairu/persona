@@ -196,14 +196,23 @@ impl PersonaService {
 
     /// Credential ids with at least one active attachment (device-local
     /// Documents sidebar bucket — attachment blobs do not sync in v1, so
-    /// this intentionally stays a per-device view).
-    pub async fn list_attachment_item_ids(&self) -> Result<Vec<Uuid>> {
+    /// this intentionally stays a per-device view). When an active identity
+    /// is given the list is scoped to that identity's credentials, matching
+    /// the wrong_identity gate on the other attachment commands.
+    pub async fn list_attachment_item_ids(&self, identity_id: Option<&Uuid>) -> Result<Vec<Uuid>> {
         let manager = self
             .attachment_manager
             .as_ref()
             .ok_or_else(|| PersonaError::Io("Attachment storage not initialized".to_string()))?;
 
-        manager.list_credential_ids_with_attachments().await
+        match identity_id {
+            Some(id) => {
+                manager
+                    .list_credential_ids_with_attachments_for_identity(id)
+                    .await
+            }
+            None => manager.list_credential_ids_with_attachments().await,
+        }
     }
 
     /// Get attachment storage statistics

@@ -121,6 +121,36 @@ impl AttachmentRepository {
             .collect()
     }
 
+    /// The same list restricted to one identity's credentials — the bridge
+    /// exposes it scoped to the active identity, matching the wrong_identity
+    /// gate every other attachment command carries.
+    pub async fn list_credential_ids_with_attachments_for_identity(
+        &self,
+        identity_id: &Uuid,
+    ) -> Result<Vec<Uuid>> {
+        let query = "SELECT DISTINCT a.credential_id FROM attachments a \
+                     JOIN credentials c ON c.id = a.credential_id \
+                     WHERE a.is_active = 1 AND c.identity_id = ?";
+
+        let rows = sqlx::query(query)
+            .bind(identity_id.to_string())
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(|e| {
+                PersonaError::Database(format!("Failed to list attachment credentials: {}", e))
+            })?;
+
+        rows.into_iter()
+            .map(|row| {
+                let id: String = row.try_get("credential_id").map_err(|e| {
+                    PersonaError::Database(format!("Failed to read credential_id: {}", e))
+                })?;
+                Ok(Uuid::parse_str(&id)
+                    .map_err(|e| PersonaError::Database(format!("bad credential_id: {}", e)))?)
+            })
+            .collect()
+    }
+
     /// Update attachment
     pub async fn update(&self, attachment: &Attachment) -> Result<()> {
         let query = r#"

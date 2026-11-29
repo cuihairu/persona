@@ -151,6 +151,17 @@ impl AttachmentManager {
         self.repository.list_credential_ids_with_attachments().await
     }
 
+    /// The same list restricted to one identity's credentials (the bridge
+    /// exposes it scoped to the active identity).
+    pub async fn list_credential_ids_with_attachments_for_identity(
+        &self,
+        identity_id: &Uuid,
+    ) -> Result<Vec<Uuid>> {
+        self.repository
+            .list_credential_ids_with_attachments_for_identity(identity_id)
+            .await
+    }
+
     /// Get attachment statistics
     pub async fn get_stats(&self) -> Result<crate::models::AttachmentStats> {
         self.repository.get_stats().await
