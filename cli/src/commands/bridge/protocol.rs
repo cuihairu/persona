@@ -291,6 +291,46 @@ pub(super) struct GetItemDetailResponse {
     /// Bank-card display fields. `None` for non-card items.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) card: Option<GetItemDetailCard>,
+    /// Identity display fields (1Password Identity face, EXT-1P-028).
+    /// `None` for non-identity items. Session-gated like the card number:
+    /// the caller already authenticated, so ID documents render — the
+    /// never-leaves-the-scan-frame rule applies to fill/copy paths, not
+    /// to the detail pane the user opened deliberately.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) identity: Option<GetItemDetailIdentity>,
+}
+
+/// Identity display block. Mirrors core `IdentityData`; every field is a
+/// display string (dates stay free-form, matching 1Password's text
+/// fields) and the sensitive ID documents render in the pane but have no
+/// copy role — the native copy whitelist does not carry them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct GetItemDetailIdentity {
+    pub(super) first_name: String,
+    pub(super) last_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) phone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) birthday: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) id_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) passport_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) driver_license: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) tax_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) organization: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) job_title: Option<String>,
 }
 
 /// One structured custom field. `value` is omitted for Concealed fields —

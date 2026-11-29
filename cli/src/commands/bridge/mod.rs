@@ -630,6 +630,40 @@ async fn handle_request(
                 None
             };
 
+            // Identity display face (1Password Identity, EXT-1P-028): the
+            // whole structured block renders in the pane (ID documents
+            // included — session-gated read, same trust line as the card
+            // number); no copy roles ride it.
+            let identity = if cred.credential_type == CredentialType::Identity {
+                let data = service
+                    .get_credential_data(&item_id)
+                    .await?
+                    .ok_or_else(|| anyhow!("not_found"))?;
+                match data {
+                    CredentialData::Identity(p) => {
+                        let non_empty = |s: String| Some(s).filter(|v| !v.trim().is_empty());
+                        Some(GetItemDetailIdentity {
+                            first_name: p.first_name,
+                            last_name: p.last_name,
+                            username: p.username.and_then(non_empty),
+                            email: p.email.and_then(non_empty),
+                            phone: p.phone.and_then(non_empty),
+                            birthday: p.birthday.and_then(non_empty),
+                            address: p.address.and_then(non_empty),
+                            id_number: p.id_number.and_then(non_empty),
+                            passport_number: p.passport_number.and_then(non_empty),
+                            driver_license: p.driver_license.and_then(non_empty),
+                            tax_id: p.tax_id.and_then(non_empty),
+                            organization: p.organization.and_then(non_empty),
+                            job_title: p.job_title.and_then(non_empty),
+                        })
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+
             // Structured custom fields: concealed values stay copy-only —
             // the payload carries no value for them (same philosophy as
             // the CVV); copies go through the `custom:<id>` field below.
@@ -681,6 +715,7 @@ async fn handle_request(
                     last_used_at: cred.last_accessed.map(|t| t.to_rfc3339()),
                     fields,
                     card,
+                    identity,
                 })?,
             ))
         }

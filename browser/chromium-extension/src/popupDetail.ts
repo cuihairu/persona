@@ -22,6 +22,10 @@ export interface DetailTarget {
      * detail face to the card layout. CVV is deliberately absent —
      * copy-only, never rendered. */
     card?: CardDetailFields;
+    /** Identity face (get_item_detail): profile + ID document fields.
+     * Documents render (the pane is a deliberate, session-gated read)
+     * but every row is display-only — no copy roles. */
+    identity?: IdentityDetailFields;
     /** Added/Updated/Last used metadata footer (get_item_detail). */
     timestamps?: DetailTimestamps;
     /** Structured custom fields (get_item_detail fields[]). Concealed
@@ -56,6 +60,24 @@ export interface CardDetailFields {
     expiryDate?: string;
     bankName?: string;
     cardType?: string;
+}
+
+/** Mirrors the native GetItemDetailIdentity payload (protocol v9):
+ * names always present, everything else omitted when blank. */
+export interface IdentityDetailFields {
+    first_name: string;
+    last_name: string;
+    username?: string;
+    email?: string;
+    phone?: string;
+    birthday?: string;
+    address?: string;
+    id_number?: string;
+    passport_number?: string;
+    driver_license?: string;
+    tax_id?: string;
+    organization?: string;
+    job_title?: string;
 }
 
 export interface CopyOutcome {
@@ -195,6 +217,8 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
 
     if (isCardTarget(target)) {
         appendCardRows(rows, target, actions, body);
+    } else if (isIdentityTarget(target)) {
+        appendIdentityRows(rows, target, actions, body);
     } else {
         appendFieldRow(rows, 'Username', target.subtitle ?? '—', target.subtitle ? 'username' : null, actions, body);
         appendFieldRow(rows, 'Password', '••••••••', 'password', actions, body);
@@ -356,6 +380,39 @@ function appendCustomFields(
 function isCardTarget(target: DetailTarget): boolean {
     if (target.card) return true;
     return (target.credentialType ?? '').toLowerCase().includes('card');
+}
+
+function isIdentityTarget(target: DetailTarget): boolean {
+    if (target.identity) return true;
+    return (target.credentialType ?? '').toLowerCase().includes('identity');
+}
+
+/** Identity face: profile + ID document rows, all display-only. The
+ * native copy whitelist does not carry identity fields, so no row gets
+ * a copy button — the pane is a deliberate, session-gated read.
+ * Absent optionals are skipped (the payload omits them too); only
+ * names are always present. */
+function appendIdentityRows(
+    rows: HTMLElement,
+    target: DetailTarget,
+    actions: DetailActions,
+    body: HTMLElement
+): void {
+    const id = target.identity ?? { first_name: '', last_name: '' };
+    const name = [id.first_name, id.last_name].filter(Boolean).join(' ');
+    appendFieldRow(rows, 'Name', name || '—', null, actions, body);
+    if (id.username) appendFieldRow(rows, 'Username', id.username, null, actions, body);
+    if (id.email) appendFieldRow(rows, 'Email', id.email, null, actions, body);
+    if (id.phone) appendFieldRow(rows, 'Phone', id.phone, null, actions, body);
+    if (id.birthday) appendFieldRow(rows, 'Birthday', id.birthday, null, actions, body);
+    // postal lines fold into one comma-separated row (no <br> plumbing)
+    if (id.address) appendFieldRow(rows, 'Address', id.address.replace(/\n/g, ', '), null, actions, body);
+    if (id.id_number) appendFieldRow(rows, 'ID number', id.id_number, null, actions, body);
+    if (id.passport_number) appendFieldRow(rows, 'Passport', id.passport_number, null, actions, body);
+    if (id.driver_license) appendFieldRow(rows, 'Driver license', id.driver_license, null, actions, body);
+    if (id.tax_id) appendFieldRow(rows, 'Tax ID', id.tax_id, null, actions, body);
+    if (id.organization) appendFieldRow(rows, 'Organization', id.organization, null, actions, body);
+    if (id.job_title) appendFieldRow(rows, 'Job title', id.job_title, null, actions, body);
 }
 
 /** Metadata footer (1P-style Added/Updated/Last used) at the bottom of the

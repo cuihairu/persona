@@ -837,6 +837,24 @@ export interface GetItemDetailResponsePayload {
         bank_name?: string;
         card_type?: string;
     };
+    /** Identity face (EXT-1P-028): structured personal fields. Present
+     * only for identity items; optional keys are omitted when blank. No
+     * copy roles ride these — display-only in the pane. */
+    identity?: {
+        first_name: string;
+        last_name: string;
+        username?: string;
+        email?: string;
+        phone?: string;
+        birthday?: string;
+        address?: string;
+        id_number?: string;
+        passport_number?: string;
+        driver_license?: string;
+        tax_id?: string;
+        organization?: string;
+        job_title?: string;
+    };
 }
 
 /**

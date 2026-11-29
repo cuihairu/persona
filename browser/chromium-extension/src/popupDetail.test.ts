@@ -189,6 +189,65 @@ describe('renderDetail', () => {
         const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
         expect(labels).toEqual(['Username', 'Password', '2FA']);
     });
+
+    it('renders the identity face with profile and ID document rows, all display-only', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({
+                title: 'Passport profile',
+                subtitle: undefined,
+                credentialType: 'identity',
+                url: undefined,
+                identity: {
+                    first_name: 'Alice',
+                    last_name: 'Smith',
+                    username: 'asmith',
+                    email: 'alice@example.com',
+                    phone: '+1 555 0100',
+                    birthday: '1990-01-31',
+                    address: '1 Main St\nSpringfield',
+                    id_number: 'ID-000-111-222',
+                    passport_number: 'P1234567',
+                    driver_license: 'D-98765',
+                    tax_id: 'TX-555',
+                    organization: 'Example Corp',
+                    job_title: 'Engineer'
+                }
+            }),
+            makeActions()
+        );
+
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual([
+            'Name', 'Username', 'Email', 'Phone', 'Birthday', 'Address',
+            'ID number', 'Passport', 'Driver license', 'Tax ID', 'Organization', 'Job title'
+        ]);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values[0]).toBe('Alice Smith');
+        expect(values[5]).toBe('1 Main St, Springfield');
+        expect(values[7]).toBe('P1234567');
+        // ID documents render but carry no copy role: no row has a button
+        const buttons = Array.from(root.querySelectorAll('.drow button'));
+        expect(buttons).toEqual([]);
+    });
+
+    it('identity kind alone flips the face, and absent optionals render no rows', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({ credentialType: 'identity', subtitle: undefined, url: undefined }),
+            makeActions()
+        );
+
+        // names are always present; every other row is skipped
+        const labels = Array.from(root.querySelectorAll('.drow .dlabel')).map((el) => el.textContent);
+        expect(labels).toEqual(['Name']);
+        const values = Array.from(root.querySelectorAll('.drow .dvalue')).map((el) => el.textContent);
+        expect(values).toEqual(['—']);
+    });
 });
 
 describe('renderDetail metadata footer', () => {

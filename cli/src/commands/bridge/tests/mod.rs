@@ -394,6 +394,72 @@ async fn seed_api_key_credential(
     cred.id
 }
 
+/// Seed an Identity credential (1Password Identity face). `blank` drops
+/// the optional fields so the payload's omit-empty contract is exercised.
+async fn seed_identity_credential(
+    db_path: &Path,
+    identity_id: uuid::Uuid,
+    name: &str,
+    blank: bool,
+) -> uuid::Uuid {
+    use persona_core::models::credential::{IdentityData, SecurityLevel};
+
+    let data = if blank {
+        IdentityData {
+            first_name: "Just".to_string(),
+            last_name: "Aname".to_string(),
+            username: None,
+            email: None,
+            phone: None,
+            birthday: None,
+            address: None,
+            id_number: None,
+            passport_number: None,
+            driver_license: None,
+            tax_id: None,
+            organization: None,
+            job_title: None,
+        }
+    } else {
+        IdentityData {
+            first_name: "Alice".to_string(),
+            last_name: "Smith".to_string(),
+            username: Some("asmith".to_string()),
+            email: Some("alice@example.com".to_string()),
+            phone: Some("+1 555 0100".to_string()),
+            birthday: Some("1990-01-31".to_string()),
+            address: Some("1 Main St\nSpringfield".to_string()),
+            id_number: Some("ID-000-111-222".to_string()),
+            passport_number: Some("P1234567".to_string()),
+            driver_license: Some("D-98765".to_string()),
+            tax_id: Some("TX-555".to_string()),
+            organization: Some("Example Corp".to_string()),
+            job_title: Some("Engineer".to_string()),
+        }
+    };
+
+    let db = open_db(db_path).await.unwrap();
+    let mut service = crate::commands::service::new_service(db).await.unwrap();
+    assert_eq!(
+        service.authenticate_user(PASSWORD).await.unwrap(),
+        persona_core::auth::authentication::AuthResult::Success
+    );
+    let mut cred = service
+        .create_credential(
+            identity_id,
+            name.to_string(),
+            CredentialType::Identity,
+            SecurityLevel::High,
+            &CredentialData::Identity(data),
+        )
+        .await
+        .unwrap();
+    cred.url = None;
+    let db = open_db(db_path).await.unwrap();
+    CredentialRepository::new(db).update(&cred).await.unwrap();
+    cred.id
+}
+
 #[cfg(target_os = "macos")]
 fn clipboard_available() -> bool {
     Command::new("which")
@@ -716,6 +782,7 @@ mod fill;
 mod frames;
 mod health;
 mod helpers;
+mod identity_detail;
 mod infra;
 mod item_detail;
 mod lock;

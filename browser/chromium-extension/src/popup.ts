@@ -875,12 +875,20 @@ async function openVaultDetail(item: CloudListItem) {
                 cardType: c.card_type
             };
         }
+        if (p.identity) {
+            target.identity = p.identity;
+        }
     }
 
     const bucket = normalizeKind(kind);
     if (bucket === 'bank_card') {
         const fill = active ? () => void fillFromDetail(item.item_id, 'card') : undefined;
         showDetail(target, { fill, fillLabel: fill ? 'Fill card on page' : undefined });
+        return;
+    }
+    // identity: display face only — form filling stays out (EXT-1P-047)
+    if (bucket === 'identity') {
+        showDetail(target, {});
         return;
     }
 
