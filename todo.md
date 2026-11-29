@@ -306,6 +306,6 @@
 
 ### G. 探路行（大件，先立行后拆步）
 - [ ] EXT-1P-047 Identity 档填充探路：1P Identities 填地址/电话/姓名表单 → core IdentityData/Identity 模型考古 + formScanner 地址字段识别可行性 → 结论行（做/不做/降级面），做了再拆步
-- [ ] EXT-1P-048 attachments/Documents 面：core attachments.rs + desktop commands/attachments.rs 已有（桥未出）→ 桥协议 list/download/delete + popup Documents 档（下载走 chrome.downloads 需新权限，行内注明）→ 大件，先 native 后 popup
+- [ ] EXT-1P-048 attachments/Documents 面：**步 1 已落 `1256d45`**——桥三命令 list/download/delete（会话+user_gesture 门、25MB 默认帽 PERSONA_BRIDGE_MAX_ATTACHMENT_MB）+ core get_attachment 单件取数 + open_unlocked_service 补附件存储初始化（此前桥上附件全数 not_initialized）+ 详情面 Attachments 段（Download/两击 Delete；blob anchor 免 downloads 权限，比原计划优；布局教训：.drow 三列 grid 只容一个动作格，双按钮要 .drowactions 全宽子行）；剩余步 2：has_attachments 进 SnapshotMeta（同步契约+两侧 fixture regen）→ popup Documents kindbar 档
 - [ ] EXT-1P-049 SSH key kind 探路：persona-ssh-agent 已有密钥管理 → 是否以条目形态进 vault/桥（1P SSH key 面对标）→ 结论行
 - [ ] EXT-1P-050 实站两步登录走查清单：loginSteps 已有引擎 → 建立走查文档（GitHub/Google/两步式银行类 ≥3 站点 × 填充/保存/更新三流程）作为回归验收面，不新增代码则纯文档行
