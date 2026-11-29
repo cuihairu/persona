@@ -349,6 +349,80 @@ describe('renderDetail', () => {
     });
 });
 
+describe('renderDetail attachments section', () => {
+    beforeEach(() => {
+        document.body.innerHTML = '';
+        jest.clearAllMocks();
+    });
+
+    it('renders one row per file with size and download/delete actions', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        const downloadAttachment = jest.fn();
+        const removeAttachment = jest.fn();
+        renderDetail(
+            root,
+            makeTarget({
+                title: 'Note with file',
+                subtitle: undefined,
+                url: undefined,
+                attachments: [
+                    { id: 'at-1', filename: 'contract.pdf', mime_type: 'application/pdf', size: 2048, is_encrypted: true },
+                    { id: 'at-2', filename: 'tiny.txt', size: 9 }
+                ]
+            }),
+            makeActions({ downloadAttachment, removeAttachment })
+        );
+
+        const head = root.querySelector('.dsection');
+        expect(head?.textContent).toBe('Attachments');
+        const rows = Array.from(root.querySelectorAll<HTMLElement>('.drow')).filter(
+            (r) => r.dataset.attachmentId
+        );
+        expect(rows.map((r) => r.dataset.attachmentId)).toEqual(['at-1', 'at-2']);
+        const values = rows.map((r) => r.querySelector('.dvalue')?.textContent);
+        expect(values).toEqual(['2 KB', '9 B']);
+        // download fires with the file object
+        (rows[0].querySelector('[data-role="download-attachment"]') as HTMLButtonElement).click();
+        expect(downloadAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: 'at-1' }));
+        // delete is two-click: labeled up front, arm first ("Confirm"),
+        // fire on the second
+        const del = rows[1].querySelector('[data-role="delete-attachment"]') as HTMLButtonElement;
+        expect(del.textContent).toBe('Delete');
+        del.click();
+        expect(removeAttachment).not.toHaveBeenCalled();
+        expect(del.textContent).toBe('Confirm');
+        del.click();
+        expect(removeAttachment).toHaveBeenCalledWith(expect.objectContaining({ id: 'at-2' }));
+    });
+
+    it('renders no section without attachments or without actions', () => {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderDetail(
+            root,
+            makeTarget({ subtitle: undefined, url: undefined }),
+            makeActions()
+        );
+        expect(Array.from(root.querySelectorAll('.dsection')).map((s) => s.textContent)).not.toContain('Attachments');
+
+        const root2 = document.createElement('div');
+        document.body.appendChild(root2);
+        renderDetail(
+            root2,
+            makeTarget({
+                subtitle: undefined,
+                url: undefined,
+                attachments: [{ id: 'at-9', filename: 'x.bin', size: 10 }]
+            }),
+            makeActions()
+        );
+        // listing present but no actions wired: the section stays hidden
+        // (a read-only ghost list would imply downloads that cannot run)
+        expect(Array.from(root2.querySelectorAll('.dsection')).map((s) => s.textContent)).not.toContain('Attachments');
+    });
+});
+
 describe('renderDetail metadata footer', () => {
     beforeEach(() => {
         document.body.innerHTML = '';

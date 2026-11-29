@@ -123,9 +123,23 @@ pub(super) async fn open_unlocked_service(
 
     let db = open_db(db_path).await?;
     let active_identity_id = get_active_identity_id(&db).await;
-    let mut service = crate::commands::service::new_service(db)
+    let mut service = crate::commands::service::new_service(db.clone())
         .await
         .map_err(|e| anyhow!("failed to create service: {e}"))?;
+    // Attachment blob storage: the desktop/serve convention (<db dir>/attachments).
+    // An init failure only degrades the attachment arms (they answer
+    // "Attachment storage not initialized") — unlock and the other
+    // commands are untouched, same policy as init_service.
+    let attachments_dir = db_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("attachments");
+    if let Err(e) = service
+        .init_attachment_storage(&attachments_dir, db.clone())
+        .await
+    {
+        debug!(error = %e, "attachment storage unavailable over the bridge");
+    }
     let auth = service.authenticate_user(&master_password).await?;
     if auth != persona_core::auth::authentication::AuthResult::Success {
         return Err(anyhow!("authentication_failed"));

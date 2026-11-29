@@ -703,6 +703,15 @@ pre.value {
 
 .drow .action { padding: 4px 10px; font-size: 12px; }
 
+/* two-action sub-row (attachments download/delete) — the row grid
+   holds one action cell, a pair spans the full width instead */
+.drowactions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 .drow .dvalue.totp { font-size: 17px; font-weight: 600; letter-spacing: 1px; }
 
 .totp-bar {

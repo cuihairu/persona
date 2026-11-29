@@ -70,6 +70,20 @@ impl PersonaService {
         manager.list_for_credential(credential_id).await
     }
 
+    /// Get one attachment's metadata by id (`None` when unknown). The
+    /// single-id read accessor the desktop list+find workaround predates —
+    /// the bridge gate needs it to resolve the owning credential first.
+    pub async fn get_attachment(&self, attachment_id: &Uuid) -> Result<Option<Attachment>> {
+        self.ensure_unlocked()?;
+
+        let manager = self
+            .attachment_manager
+            .as_ref()
+            .ok_or_else(|| PersonaError::Io("Attachment storage not initialized".to_string()))?;
+
+        manager.get(attachment_id).await
+    }
+
     /// Retrieve attachment content
     ///
     /// Encrypted attachments decrypt with the owning credential's per-item

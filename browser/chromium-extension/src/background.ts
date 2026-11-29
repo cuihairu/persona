@@ -12,6 +12,9 @@ import {
     generatePassword,
     healthScan,
     checkBreaches,
+    listAttachments,
+    downloadAttachment,
+    deleteAttachment,
     getAutolock,
     setAutolock,
     lockNow,
@@ -279,6 +282,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // offline scan, no origin scoping; the daemon side is session-gated.
     if (message?.type === 'persona_check_breaches') {
         handleCheckBreaches().then(sendResponse);
+        return true;
+    }
+
+    // ============ Attachments (bridge protocol v9, EXT-1P-048) ============
+
+    // Metadata listing: session-gated vault read, no bytes ride it.
+    if (message?.type === 'persona_list_attachments') {
+        listAttachments(String(message.itemId)).then(sendResponse);
+        return true;
+    }
+    // Download: copy-class read — the daemon side is gesture-gated and
+    // size-capped; the popup drives the actual file handoff.
+    if (message?.type === 'persona_download_attachment') {
+        downloadAttachment(String(message.attachmentId)).then(sendResponse);
+        return true;
+    }
+    // Delete: write path, gesture-gated on the daemon side.
+    if (message?.type === 'persona_delete_attachment') {
+        deleteAttachment(String(message.attachmentId)).then(sendResponse);
         return true;
     }
 

@@ -856,6 +856,7 @@ async fn insert_workspace_row(db: &Database, path: &str, settings_json: &str) {
 mod account;
 mod api_key_detail;
 mod approval;
+mod attachments;
 mod autolock;
 mod breach;
 mod copy;

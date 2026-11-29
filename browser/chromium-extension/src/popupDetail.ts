@@ -33,6 +33,9 @@ export interface DetailTarget {
      * dots and are copy-only (same zero-knowledge treatment as the
      * password row); key/permissions/expiry render. */
     apiKey?: ApiKeyDetailFields;
+    /** Attachment metadata rows (list_attachments). Undefined when the
+     * listing failed or predates the command — no section renders. */
+    attachments?: DetailAttachment[];
     /** Added/Updated/Last used metadata footer (get_item_detail). */
     timestamps?: DetailTimestamps;
     /** Structured custom fields (get_item_detail fields[]). Concealed
@@ -97,6 +100,15 @@ export interface ApiKeyDetailFields {
     expires_at?: string;
 }
 
+/** One attachment's metadata row (list_attachments payload subset). */
+export interface DetailAttachment {
+    id: string;
+    filename: string;
+    mime_type?: string;
+    size: number;
+    is_encrypted?: boolean;
+}
+
 export interface CopyOutcome {
     ok: boolean;
     clearAfterSeconds?: number;
@@ -122,6 +134,12 @@ export interface DetailActions {
     /** persist the favorite flip (set_favorite); resolves to the new
      * state, or null when the native write failed (star stays put) */
     toggleFavorite?: () => Promise<boolean | null>;
+    /** hand an attachment's decrypted bytes to the browser's download
+     * flow (popup does the blob/data-URL plumbing) */
+    downloadAttachment?: (attachment: DetailAttachment) => void;
+    /** delete an attachment (blob + metadata); the popup refreshes the
+     * pane when the native write answers */
+    removeAttachment?: (attachment: DetailAttachment) => void;
 }
 
 let totpTimer: ReturnType<typeof setInterval> | null = null;
@@ -261,6 +279,7 @@ export function renderDetail(root: HTMLElement, target: DetailTarget, actions: D
     }
 
     appendCustomFields(rows, target, actions, body);
+    appendAttachments(rows, target, actions);
 
     body.appendChild(rows);
 
@@ -406,6 +425,86 @@ function appendCustomFields(
             body,
             masked
         );
+    }
+}
+
+/** 1KiB/1MiB human sizing for attachment rows. */
+export function fmtAttachmentSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Attachments section (EXT-1P-048): one row per file with a Download
+ * action and a two-click Delete (no blocking dialogs in the popup).
+ * Renders nothing when the listing is absent or empty — an item without
+ * attachments must look identical to a pane from before this face. */
+function appendAttachments(
+    rows: HTMLElement,
+    target: DetailTarget,
+    actions: DetailActions
+): void {
+    if (!target.attachments?.length) return;
+    // no download/delete wiring: a read-only ghost list would imply
+    // actions the pane cannot run — skip the section entirely
+    if (!actions.downloadAttachment && !actions.removeAttachment) return;
+    const head = document.createElement('div');
+    head.className = 'dsection';
+    head.textContent = 'Attachments';
+    rows.appendChild(head);
+    for (const file of target.attachments) {
+        const row = document.createElement('div');
+        row.className = 'drow';
+        row.dataset.attachmentId = file.id;
+
+        const lab = document.createElement('div');
+        lab.className = 'dlabel';
+        lab.textContent = file.filename;
+        lab.title = file.mime_type ? `${file.filename} · ${file.mime_type}` : file.filename;
+        row.appendChild(lab);
+
+        const val = document.createElement('div');
+        val.className = 'dvalue';
+        val.textContent = fmtAttachmentSize(file.size);
+        row.appendChild(val);
+
+        if (actions.downloadAttachment || actions.removeAttachment) {
+            // the row grid is label|value|one-action; two actions need a
+            // full-width sub-row (same idiom as .totp-bar)
+            const acts = document.createElement('div');
+            acts.className = 'drowactions';
+            if (actions.downloadAttachment) {
+                const dl = document.createElement('button');
+                dl.className = 'action secondary';
+                dl.dataset.role = 'download-attachment';
+                dl.textContent = 'Download';
+                dl.addEventListener('click', () => actions.downloadAttachment?.(file));
+                acts.appendChild(dl);
+            }
+            if (actions.removeAttachment) {
+                const del = document.createElement('button');
+                del.className = 'action secondary';
+                del.dataset.role = 'delete-attachment';
+                del.textContent = 'Delete';
+                let armed = false;
+                del.addEventListener('click', () => {
+                    if (!armed) {
+                        armed = true;
+                        del.textContent = 'Confirm';
+                        // disarm when the pane re-renders or the user moves on
+                        setTimeout(() => {
+                            armed = false;
+                            del.textContent = 'Delete';
+                        }, 3000);
+                        return;
+                    }
+                    actions.removeAttachment?.(file);
+                });
+                acts.appendChild(del);
+            }
+            row.appendChild(acts);
+        }
+        rows.appendChild(row);
     }
 }
 

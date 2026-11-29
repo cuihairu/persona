@@ -661,3 +661,66 @@ pub(super) struct AutolockResponse {
 pub(super) struct LockNowResponse {
     pub(super) locked: bool,
 }
+
+// --- Attachments (EXT-1P-048) -------------------------------------------
+
+/// Body of `list_attachments`: the vault item whose files to enumerate.
+/// Metadata only — bytes ride `download_attachment` exclusively.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListAttachmentsPayload {
+    pub(super) item_id: String,
+}
+
+/// One attachment's metadata (desktop SerializableAttachment subset —
+/// the fields the pane can render; storage paths and hashes stay native).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct BridgeAttachment {
+    pub(super) id: String,
+    pub(super) filename: String,
+    pub(super) mime_type: String,
+    pub(super) size: u64,
+    pub(super) is_encrypted: bool,
+    pub(super) created_at: String,
+}
+
+/// Reply for `list_attachments`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListAttachmentsResponse {
+    pub(super) item_id: String,
+    pub(super) attachments: Vec<BridgeAttachment>,
+}
+
+/// Body of `download_attachment`. A user gesture is required: this is a
+/// copy-class read — the file's plaintext leaves the native app entirely.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct DownloadAttachmentPayload {
+    pub(super) attachment_id: String,
+    #[serde(default)]
+    pub(super) user_gesture: bool,
+}
+
+/// Reply for `download_attachment`: base64 file content (size-capped —
+/// the NMH JSON channel is not a bulk transfer path).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct DownloadAttachmentResponse {
+    pub(super) attachment_id: String,
+    pub(super) filename: String,
+    pub(super) mime_type: String,
+    pub(super) size: u64,
+    pub(super) data_b64: String,
+}
+
+/// Body of `delete_attachment` (blob + metadata, desktop semantics).
+/// Write path — gesture-gated like save_credential/set_favorite.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct DeleteAttachmentPayload {
+    pub(super) attachment_id: String,
+    #[serde(default)]
+    pub(super) user_gesture: bool,
+}

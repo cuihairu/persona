@@ -1,7 +1,7 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
 import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow } from './nativeBridge.js';
-import { renderDetail, type DetailTarget, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
+import { renderDetail, type DetailTarget, type DetailAttachment, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { openAndFill, waitForTabComplete, type TabUpdateApi } from './popupOpenFill.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
 import { activatableRows, steppedIndex, isNavKey, type NavRow } from './popupNav.js';
@@ -886,32 +886,101 @@ async function openVaultDetail(item: CloudListItem) {
         }
     }
 
+    // Attachments (EXT-1P-048): metadata listing is best-effort — a
+    // failed or absent listing leaves the pane without the section.
+    const listing = await chrome.runtime
+        .sendMessage({ type: 'persona_list_attachments', itemId: item.item_id })
+        .catch(() => null);
+    if (listing?.ok && Array.isArray(listing.payload?.attachments)) {
+        target.attachments = listing.payload.attachments;
+    }
+
+    // Attachment actions ride every face (files can hang off any kind)
+    const attachmentActions: {
+        downloadAttachment: (file: DetailAttachment) => void;
+        removeAttachment: (file: DetailAttachment) => void;
+    } = {
+        downloadAttachment: (file) => void downloadAttachmentToDisk(file),
+        removeAttachment: (file) => void removeAttachmentById(file.id, item)
+    };
+
     const bucket = normalizeKind(kind);
     if (bucket === 'bank_card') {
         const fill = active ? () => void fillFromDetail(item.item_id, 'card') : undefined;
-        showDetail(target, { fill, fillLabel: fill ? 'Fill card on page' : undefined });
+        showDetail(target, { fill, fillLabel: fill ? 'Fill card on page' : undefined, ...attachmentActions });
         return;
     }
     // identity: display face only — form filling stays out (EXT-1P-047)
     if (bucket === 'identity') {
-        showDetail(target, {});
+        showDetail(target, { ...attachmentActions });
         return;
     }
     // secure note: nothing to fill on a page
     if (bucket === 'secure_note') {
-        showDetail(target, {});
+        showDetail(target, { ...attachmentActions });
         return;
     }
     // api key: secrets are copy-only — there is no page shape to fill
     if (bucket === 'api_key') {
-        showDetail(target, {});
+        showDetail(target, { ...attachmentActions });
         return;
     }
 
     const fill = active
         ? () => void fillFromDetail(item.item_id, bucket === 'totp' ? 'totp' : 'password')
         : undefined;
-    showDetail(target, { fill, fillLabel: fill ? 'Fill on page' : undefined });
+    showDetail(target, { fill, fillLabel: fill ? 'Fill on page' : undefined, ...attachmentActions });
+}
+
+/** Download one attachment: relay to the native bridge (gesture-gated,
+ * size-capped there), then hand the decoded bytes to the browser's
+ * download flow via a blob anchor (no extra permission). */
+async function downloadAttachmentToDisk(file: { id: string; filename: string; mime_type?: string }) {
+    const response = (await chrome.runtime.sendMessage({
+        type: 'persona_download_attachment',
+        attachmentId: file.id
+    }).catch(() => null)) as { ok?: boolean; error?: string; payload?: { data_b64?: string } } | null;
+    const status = document.querySelector('[data-role="status"]') as HTMLElement | null;
+    if (!response?.ok || !response.payload?.data_b64) {
+        if (status) {
+            status.textContent = response?.error ?? 'attachment download failed';
+            status.classList.add('err');
+        }
+        return;
+    }
+    const bytes = Uint8Array.from(atob(response.payload.data_b64), (c) => c.charCodeAt(0));
+    const blob = new Blob([bytes], { type: file.mime_type || 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = file.filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    if (status) {
+        status.textContent = `Downloaded ${file.filename}`;
+        status.classList.remove('err');
+    }
+}
+
+/** Delete one attachment (two-click confirmed in the pane), then re-open
+ * the detail so the section reflects the native answer. */
+async function removeAttachmentById(attachmentId: string, item: CloudListItem): Promise<boolean> {
+    const response = (await chrome.runtime.sendMessage({
+        type: 'persona_delete_attachment',
+        attachmentId
+    }).catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (!response?.ok) {
+        const status = document.querySelector('[data-role="status"]') as HTMLElement | null;
+        if (status) {
+            status.textContent = response?.error ?? 'attachment delete failed';
+            status.classList.add('err');
+        }
+        return false;
+    }
+    await openVaultDetail(item);
+    return true;
 }
 
 async function fillFromDetail(itemId: string, kind: 'password' | 'totp' | 'card') {
@@ -960,13 +1029,23 @@ const tabUpdateApi: TabUpdateApi = {
     removeUpdateListener: (cb) => chrome.tabs.onUpdated.removeListener(cb)
 };
 
-function showDetail(target: DetailTarget, opts?: { fill?: () => void; fillLabel?: string }) {
+function showDetail(
+    target: DetailTarget,
+    opts?: {
+        fill?: () => void;
+        fillLabel?: string;
+        downloadAttachment?: (attachment: DetailAttachment) => void;
+        removeAttachment?: (attachment: DetailAttachment) => void;
+    }
+) {
     if (!detailPaneEl) return;
     renderDetail(detailPaneEl, target, {
         copyField: (field) => copyFromDetail(target.url, target.itemId, field),
         loadTotp: () => loadTotpFor(target.url, target.itemId),
         fill: opts?.fill,
         fillLabel: opts?.fillLabel,
+        downloadAttachment: opts?.downloadAttachment,
+        removeAttachment: opts?.removeAttachment,
         openAndFill: target.url
             ? () => {
                   // Open & Fill rides the context-menu relay: new active
