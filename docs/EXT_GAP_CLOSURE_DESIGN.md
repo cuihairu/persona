@@ -3,11 +3,11 @@
 Status: design approved for implementation (2026-12-02). Covers the three gaps surfaced by the
 T4 bridge re-verify (see `todo.md` EXT-1P-053 progress note and `~/.fleetd/shots/t4/` evidence):
 
-| Part | Gap | Ticket |
-|------|-----|--------|
-| 1 | Popup vault list only exists behind a Connect server — `get_item_detail` unreachable without one | EXT-1P-055 |
-| 2 | `save_credential` origin gate rejects / misparses non-http(s) origins; save bar can appear where it cannot save | EXT-1P-056 |
-| 3 | NMH `allowed_origins` pins one extension ID; CRX installs get a different ID and the bridge refuses them | EXT-1P-054 |
+| Part | Gap                                                                                                             | Ticket     |
+| ---- | --------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1    | Popup vault list only exists behind a Connect server — `get_item_detail` unreachable without one                | EXT-1P-055 |
+| 2    | `save_credential` origin gate rejects / misparses non-http(s) origins; save bar can appear where it cannot save | EXT-1P-056 |
+| 3    | NMH `allowed_origins` pins one extension ID; CRX installs get a different ID and the bridge refuses them        | EXT-1P-054 |
 
 All three share one theme: **the extension must work standalone — no Connect server, no special
 deployment knowledge — end to end.**
@@ -99,7 +99,7 @@ records this honestly as "get_item_detail hangs on the cloud sync list".
 3. Extension `nativeBridge.ts` hello `protocol_version: 10` → `11`.
 4. Full `tests/` sweep for literal version pins (grep, do not trust memory).
 5. Gates: bridge test suite, extension typecheck + jest, `cargo clippy --workspace --all-targets
-   --all-features -- -D warnings`, fmt (root + desktop/src-tauri separately).
+--all-features -- -D warnings`, fmt (root + desktop/src-tauri separately).
 
 ### Acceptance
 
@@ -121,13 +121,13 @@ Two layers, both hit in T4:
 1. **Host gate** (`cli/src/commands/bridge/status.rs` `origin_to_host`): `Url::parse(origin)` then
    `host_str()`. Behavior by scheme:
 
-   | Origin | Result |
-   |---|---|
-   | `https://github.com` | ok — the real path |
-   | `http://example.com` | ok (host parses; insecure-transport flagging is Watchtower's job, not the save gate's) |
-   | `about:blank` | parses, `host_str()` = None → raw `invalid_origin` error |
-   | `chrome-extension://<id>/...` | host = the extension ID — nonsense attribution |
-   | `chrome://settings` | host = `settings` — **silently wrong binding** |
+   | Origin                        | Result                                                                                 |
+   | ----------------------------- | -------------------------------------------------------------------------------------- |
+   | `https://github.com`          | ok — the real path                                                                     |
+   | `http://example.com`          | ok (host parses; insecure-transport flagging is Watchtower's job, not the save gate's) |
+   | `about:blank`                 | parses, `host_str()` = None → raw `invalid_origin` error                               |
+   | `chrome-extension://<id>/...` | host = the extension ID — nonsense attribution                                         |
+   | `chrome://settings`           | host = `settings` — **silently wrong binding**                                         |
 
 2. **Content-script offer**: the save bar offer is not scheme-gated at proposal time, so the bar
    can render on pages (about:blank iframes — the exact T4 scenario) where a save can never

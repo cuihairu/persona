@@ -3,11 +3,11 @@
 状态：设计已定稿待实现（2026-12-02）。覆盖 T4 桥重验暴露的三个缺口（见 `todo.md`
 EXT-1P-053 进展注记与 `~/.fleetd/shots/t4/` 证据）：
 
-| 部分 | 缺口 | 工单 |
-|------|------|------|
-| 1 | popup 条目列表只活在 Connect server 后面——没有它 `get_item_detail` 够不着 | EXT-1P-055 |
-| 2 | `save_credential` 的 origin 门拒绝/误解析非 http(s) origin；保存条能出现在注定存不了的地方 | EXT-1P-056 |
-| 3 | NMH `allowed_origins` 只钉一个扩展 ID；CRX 安装拿到另一个 ID，桥直接拒 | EXT-1P-054 |
+| 部分 | 缺口                                                                                       | 工单       |
+| ---- | ------------------------------------------------------------------------------------------ | ---------- |
+| 1    | popup 条目列表只活在 Connect server 后面——没有它 `get_item_detail` 够不着                  | EXT-1P-055 |
+| 2    | `save_credential` 的 origin 门拒绝/误解析非 http(s) origin；保存条能出现在注定存不了的地方 | EXT-1P-056 |
+| 3    | NMH `allowed_origins` 只钉一个扩展 ID；CRX 安装拿到另一个 ID，桥直接拒                     | EXT-1P-054 |
 
 三件事一个主题：**扩展必须能独立端到端工作——没有 Connect server、不需要特殊部署知识。**
 
@@ -89,7 +89,7 @@ popup 的条目列表完全构建在云同步数据面上（`popup.ts` `pullAndR
 3. 扩展 `nativeBridge.ts` hello `protocol_version: 10` → `11`。
 4. `tests/` 全量扫字面版本钉（grep，别信记忆）。
 5. 门禁：桥测试套件、扩展 typecheck + jest、`cargo clippy --workspace --all-targets
-   --all-features -- -D warnings`、fmt（根 + desktop/src-tauri 分开跑）。
+--all-features -- -D warnings`、fmt（根 + desktop/src-tauri 分开跑）。
 
 ### 验收
 
@@ -110,13 +110,13 @@ popup 的条目列表完全构建在云同步数据面上（`popup.ts` `pullAndR
 1. **宿主门**（`cli/src/commands/bridge/status.rs` `origin_to_host`）：`Url::parse(origin)` 后
    取 `host_str()`。按 scheme 的行为：
 
-   | Origin | 结果 |
-   |---|---|
-   | `https://github.com` | ok——真实路径 |
-   | `http://example.com` | ok（host 能解析；明文传输告警是 Watchtower 的事，不归保存门） |
-   | `about:blank` | 能解析，`host_str()` = None → 裸 `invalid_origin` 错误 |
-   | `chrome-extension://<id>/...` | host = 扩展 ID——荒谬的归属 |
-   | `chrome://settings` | host = `settings`——**静默错误绑定** |
+   | Origin                        | 结果                                                          |
+   | ----------------------------- | ------------------------------------------------------------- |
+   | `https://github.com`          | ok——真实路径                                                  |
+   | `http://example.com`          | ok（host 能解析；明文传输告警是 Watchtower 的事，不归保存门） |
+   | `about:blank`                 | 能解析，`host_str()` = None → 裸 `invalid_origin` 错误        |
+   | `chrome-extension://<id>/...` | host = 扩展 ID——荒谬的归属                                    |
+   | `chrome://settings`           | host = `settings`——**静默错误绑定**                           |
 
 2. **内容脚本侧 offer**：保存条的 offer 在提案时没有 scheme 门，bar 能出现在存不了却只会报
    错的页面（about:blank iframe——恰是 T4 场景）。用户看到一个只能产出错误的保存按钮。
