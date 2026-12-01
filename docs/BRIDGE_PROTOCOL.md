@@ -1467,9 +1467,17 @@ Location (by browser):
   "description": "Persona Password Manager Bridge",
   "path": "~/.persona/bin/persona-bridge",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://YOUR_EXTENSION_ID/"]
+  "allowed_origins": [
+    "chrome-extension://ihbknafdcphgaliaejkicmhpacbnkiio/",
+    "chrome-extension://YOUR_EXTENSION_ID/"
+  ]
 }
 ```
+
+> `allowed_origins` lists every extension ID the host trusts. Two ID sources exist: CRX releases
+> are pinned to `ihbknafdcphgaliaejkicmhpacbnkiio` (via `packaging/extension/persona-crx.pem`),
+> while unpacked/dev loads derive a path-hash ID of their own. List both — the install script
+> (`scripts/native-messaging/install-native-host.*`) does this automatically.
 
 ### Linux
 
@@ -1500,7 +1508,10 @@ Example manifest file contents:
   "description": "Persona Password Manager Bridge",
   "path": "C:\\Program Files\\Persona\\persona.exe",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://YOUR_EXTENSION_ID/"]
+  "allowed_origins": [
+    "chrome-extension://ihbknafdcphgaliaejkicmhpacbnkiio/",
+    "chrome-extension://YOUR_EXTENSION_ID/"
+  ]
 }
 ```
 

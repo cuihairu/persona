@@ -1,4 +1,6 @@
 param(
+  # One or more extension IDs, comma/semicolon/space separated. The CRX-pinned
+  # ID is always added automatically; unpacked/dev loads pass their own ID.
   [Parameter(Mandatory = $true)]
   [string]$ExtensionId,
 
@@ -9,6 +11,10 @@ param(
 $ErrorActionPreference = "Stop"
 
 $HostName = "com.persona.native"
+
+# CRX releases are pinned to this ID via packaging/extension/persona-crx.pem;
+# unpacked loads derive a path-hash ID instead. The manifest must trust both.
+$CrxExtensionId = "ihbknafdcphgaliaejkicmhpacbnkiio"
 
 function Fail($Message) {
   Write-Error $Message
@@ -47,8 +53,24 @@ function Ensure-Bridge($PersonaExe) {
   }
 }
 
+function Get-ExtensionIds {
+  $raw = $ExtensionId -split '[,;\s]+' | Where-Object { $_ }
+  if (-not $raw) {
+    Fail "ExtensionId is required (find it at chrome://extensions)."
+  }
+  $ids = @($CrxExtensionId)
+  foreach ($id in $raw) {
+    if ($id -eq $CrxExtensionId) { continue }
+    if ($id -notmatch '^[a-p]{32}$') {
+      Fail "Invalid extension ID: $id (expected 32 chars from a-p, see chrome://extensions)."
+    }
+    if ($ids -notcontains $id) { $ids += $id }
+  }
+  return $ids
+}
+
 function Write-Manifest($ManifestPath, $BridgeExePath) {
-  $allowedOrigins = @("chrome-extension://$ExtensionId/")
+  $allowedOrigins = Get-ExtensionIds | ForEach-Object { "chrome-extension://$_/" }
   $manifest = @{
     name = $HostName
     description = "Persona Password Manager Native Messaging Bridge"
@@ -71,6 +93,8 @@ function Set-RegistryHost($RootKey) {
 if (-not $ExtensionId.Trim()) {
   Fail "ExtensionId is required (find it at chrome://extensions)."
 }
+
+$extensionIds = Get-ExtensionIds
 
 $personaExe = Find-Persona
 Write-Host "Found persona: $personaExe"
@@ -95,6 +119,7 @@ Write-Host ""
 Write-Host "Native messaging host installed:"
 Write-Host "  Manifest: $ManifestPath"
 Write-Host "  Host exe: $bridgeExe"
+Write-Host "  Trusted extension IDs: $($extensionIds -join ', ')"
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host "  1. Install the Persona extension"

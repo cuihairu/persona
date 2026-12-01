@@ -2,7 +2,10 @@
 # Install Persona Native Messaging host for Chrome/Chromium browsers
 #
 # Usage:
-#   ./install-native-host.sh [EXTENSION_ID]
+#   ./install-native-host.sh [EXTENSION_ID][,EXTENSION_ID2...]
+#
+# One or more extension IDs, comma/semicolon/space separated. The CRX-pinned
+# ID is always added automatically; unpacked/dev loads pass their own ID.
 #
 # The script will:
 #   1. Detect the persona CLI binary location
@@ -13,8 +16,12 @@
 
 set -e
 
-EXTENSION_ID="${1:-}"
+EXTENSION_IDS="${1:-}"
 HOST_NAME="com.persona.native"
+
+# CRX releases are pinned to this ID via packaging/extension/persona-crx.pem;
+# unpacked loads derive a path-hash ID instead. The manifest must trust both.
+PERSONA_CRX_EXTENSION_ID="ihbknafdcphgaliaejkicmhpacbnkiio"
 
 # Colors for output
 RED='\033[0;31m'
@@ -109,16 +116,50 @@ get_manifest_dir() {
     esac
 }
 
+# Normalize the ID list: comma/semicolon/space separated, validated,
+# deduplicated, CRX-pinned ID always included. Prints a space-separated list.
+normalize_extension_ids() {
+    local raw="$1"
+    local seen="$PERSONA_CRX_EXTENSION_ID"
+    local id
+    for id in $(echo "$raw" | tr ',;' '  '); do
+        id=$(echo "$id" | tr -d ' \t')
+        [ -z "$id" ] && continue
+        [ "$id" = "$PERSONA_CRX_EXTENSION_ID" ] && continue
+        if ! echo "$id" | grep -Eq '^[a-p]{32}$'; then
+            error "Invalid extension ID: $id (expected 32 chars from a-p, see chrome://extensions)"
+        fi
+        case " $seen " in
+            *" $id "*) ;;
+            *) seen="$seen $id" ;;
+        esac
+    done
+    echo "$seen"
+}
+
+# Build the allowed_origins JSON array from a space-separated ID list
+build_allowed_origins_json() {
+    local ids="$1"
+    local out=""
+    local id
+    for id in $ids; do
+        [ -n "$out" ] && out="$out, "
+        out="$out\"chrome-extension://${id}/\""
+    done
+    echo "[$out]"
+}
+
 # Create manifest JSON
 create_manifest() {
     local binary_path="$1"
-    local extension_id="$2"
+    local extension_ids="$2"
 
-    if [ -z "$extension_id" ]; then
+    if [ -z "$extension_ids" ]; then
         error "Extension ID is required (find it at chrome://extensions and re-run: $0 <EXTENSION_ID>)"
     fi
 
-    local allowed_origins="[\"chrome-extension://${extension_id}/\"]"
+    local allowed_origins
+    allowed_origins=$(build_allowed_origins_json "$extension_ids")
 
     cat << EOF
 {
@@ -136,9 +177,11 @@ main() {
     local os=$(detect_os)
     info "Detected OS: $os"
 
-    if [ -z "$EXTENSION_ID" ]; then
-        error "Missing EXTENSION_ID. Usage: $0 <EXTENSION_ID>"
+    if [ -z "$EXTENSION_IDS" ]; then
+        error "Missing EXTENSION_ID. Usage: $0 <EXTENSION_ID>[,<EXTENSION_ID2>...]"
     fi
+    EXTENSION_IDS=$(normalize_extension_ids "$EXTENSION_IDS")
+    info "Trusting extension IDs: $(echo "$EXTENSION_IDS" | tr ' ' ',')"
 
     local binary=$(find_persona_binary)
     info "Found persona binary: $binary"
@@ -165,7 +208,7 @@ EOF
     info "Created bridge wrapper: $wrapper_path"
 
     # Generate manifest
-    local manifest=$(create_manifest "$wrapper_path" "$EXTENSION_ID")
+    local manifest=$(create_manifest "$wrapper_path" "$EXTENSION_IDS")
 
     # Install for each supported browser
     local browsers=("chrome" "chromium" "brave" "edge")

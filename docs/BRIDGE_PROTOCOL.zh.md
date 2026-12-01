@@ -1215,9 +1215,17 @@ OPTIONS:
   "description": "Persona Password Manager Bridge",
   "path": "~/.persona/bin/persona-bridge",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://YOUR_EXTENSION_ID/"]
+  "allowed_origins": [
+    "chrome-extension://ihbknafdcphgaliaejkicmhpacbnkiio/",
+    "chrome-extension://YOUR_EXTENSION_ID/"
+  ]
 }
 ```
+
+> `allowed_origins` 列出 host 信任的全部扩展 ID。ID 有两个来源：CRX 发布版钉在
+> `ihbknafdcphgaliaejkicmhpacbnkiio`（由 `packaging/extension/persona-crx.pem` 保证），
+> unpacked/开发加载则派生各自的路径哈希 ID。两者都要列——安装脚本
+> （`scripts/native-messaging/install-native-host.*`）会自动带上。
 
 ### Linux
 
@@ -1248,7 +1256,10 @@ manifest 文件内容示例：
   "description": "Persona Password Manager Bridge",
   "path": "C:\\Program Files\\Persona\\persona.exe",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://YOUR_EXTENSION_ID/"]
+  "allowed_origins": [
+    "chrome-extension://ihbknafdcphgaliaejkicmhpacbnkiio/",
+    "chrome-extension://YOUR_EXTENSION_ID/"
+  ]
 }
 ```
 
