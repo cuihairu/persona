@@ -1,8 +1,6 @@
 import { appTasks } from '@ohos/hvigor-ohos-plugin';
 
 export default {
-  system: {
-    app: [appTasks]
-  },
+  system: appTasks,
   plugins: []
-};
+}

@@ -4,8 +4,7 @@
     "products": [
       {
         "name": "default",
-        "signingConfig": "default",
-        "compatibleSdkVersion": "5.0.0(12)",
+        "compatibleSdkVersion": "6.0.0(20)",
         "runtimeOS": "HarmonyOS"
       }
     ],
@@ -21,7 +20,6 @@
   "modules": [
     {
       "name": "entry",
-      "type": "entry",
       "srcPath": "./entry",
       "targets": [
         {

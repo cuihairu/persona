@@ -72,7 +72,7 @@ struct Index {
       if (this.unlocked) {
         Button('锁定')
           .width('100%')
-          .role(ButtonRole.Normal)
+          .role(ButtonRole.NORMAL)
           .onClick(() => {
             this.lock();
           })
