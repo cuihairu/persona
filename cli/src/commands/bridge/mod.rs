@@ -894,7 +894,7 @@ async fn handle_request(
             require_authenticated_session(state_dir, &req)?;
             let parsed: FindForSavePayload =
                 serde_json::from_value(req.payload).context("invalid payload for find_for_save")?;
-            let host = origin_to_host(&parsed.origin)?;
+            let host = origin_to_site_host(&parsed.origin)?;
             let matches =
                 find_credentials_for_save(db_path, &host, parsed.username.as_deref()).await?;
             Ok(ok(

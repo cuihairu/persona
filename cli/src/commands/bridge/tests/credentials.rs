@@ -42,6 +42,52 @@ async fn save_credential_protocol_cases() {
         0
     );
 
+    // ---- non-http(s) origins are refused with a distinct error ----
+    // about:blank has no host at all; chrome://settings would otherwise bind
+    // the item to the nonsense host "settings"; chrome-extension:// would
+    // attribute the save to the extension's own ID. Both save-path commands
+    // gate on this; fill/suggest keep their own looser parsing.
+    for (origin, scheme) in [
+        ("about:blank", "about"),
+        ("chrome://settings", "chrome"),
+        (
+            "chrome-extension://ihbknafdcphgaliaejkicmhpacbnkiio/popup.html",
+            "chrome-extension",
+        ),
+    ] {
+        let err = handle_request(
+            &db_path,
+            &state_dir,
+            request(
+                "save_credential",
+                serde_json::json!({
+                    "origin": origin,
+                    "password": "x",
+                    "user_gesture": true
+                }),
+            ),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with(&format!("unsupported_origin: {scheme}")),
+            "save_credential {origin}: got: {err}"
+        );
+        let err = handle_request(
+            &db_path,
+            &state_dir,
+            request("find_for_save", serde_json::json!({ "origin": origin })),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with(&format!("unsupported_origin: {scheme}")),
+            "find_for_save {origin}: got: {err}"
+        );
+    }
+
     // ---- save_credential: gesture required ----
     let err = handle_request(
         &db_path,

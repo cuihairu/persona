@@ -28,6 +28,17 @@ export interface SaveProposal {
     nameHint?: string;
 }
 
+/**
+ * The save bar is only offered on http(s) frames: other schemes either have
+ * no site attribution at all (`about:blank`) or would misattribute a
+ * nonsense host (`chrome://settings` → "settings", `chrome-extension://<id>`
+ * → the extension's own ID), and the host refuses them with
+ * `unsupported_origin` anyway — a bar there could only end in an error.
+ */
+export function isSaveCapableOrigin(origin: string): boolean {
+    return origin.startsWith('https://') || origin.startsWith('http://');
+}
+
 const USERNAME_FIELD_HINTS = ['user', 'login', 'identifier', 'account', 'email', 'phone', 'mobile'];
 
 function haystack(input: SaveScanInput): string {

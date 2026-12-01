@@ -1,6 +1,7 @@
 import {
     classifySaveScenario,
     extractSaveProposal,
+    isSaveCapableOrigin,
     type SaveScanInput
 } from './saveDetect';
 
@@ -121,5 +122,22 @@ describe('extractSaveProposal', () => {
         );
         expect(extractSaveProposal(inputs, '   ', 'example.com')?.nameHint).toBe('example.com');
         expect(extractSaveProposal(inputs)?.nameHint).toBeUndefined();
+    });
+});
+
+describe('isSaveCapableOrigin', () => {
+    it('accepts http(s) origins', () => {
+        expect(isSaveCapableOrigin('https://github.com')).toBe(true);
+        expect(isSaveCapableOrigin('http://example.com')).toBe(true);
+    });
+
+    it('rejects schemes without a site attribution', () => {
+        // about:blank has no host at all; chrome-extension:// would attribute
+        // the save to the extension's own ID; chrome:// would misattribute a
+        // nonsense host ("settings") — the host refuses them all anyway.
+        expect(isSaveCapableOrigin('about:blank')).toBe(false);
+        expect(isSaveCapableOrigin('chrome-extension://ihbknafdcphgaliaejkicmhpacbnkiio/popup.html')).toBe(false);
+        expect(isSaveCapableOrigin('chrome://settings')).toBe(false);
+        expect(isSaveCapableOrigin('')).toBe(false);
     });
 });

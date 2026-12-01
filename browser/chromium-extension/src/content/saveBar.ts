@@ -19,7 +19,12 @@ import {
     totpCopiedNotice,
     totpFilledNotice
 } from '../autofillUx.js';
-import { extractSaveProposal, type SaveProposal, type SaveScanInput } from '../saveDetect.js';
+import {
+    extractSaveProposal,
+    isSaveCapableOrigin,
+    type SaveProposal,
+    type SaveScanInput
+} from '../saveDetect.js';
 import { planLoginStep } from '../loginSteps.js';
 import { mountPersonaUi } from '../shadowUi.js';
 import { isTrustedPasskeyOrigin } from '../passkeyOrigin.js';
@@ -65,6 +70,9 @@ export function handleSaveCaptureClick(event: MouseEvent) {
  * formScanner).
  */
 export function offerSaveForScope(originEl: Element) {
+    // Only http(s) frames carry a site attribution the host will accept;
+    // elsewhere the bar could only end in an `unsupported_origin` error.
+    if (!isSaveCapableOrigin(location.origin)) return;
     let node: Element | null = originEl;
     for (let depth = 0; node && depth < 7; depth++) {
         // Cheap gate first: this runs on every page-wide click, and the full
@@ -190,6 +198,10 @@ export async function restorePendingSaveBar() {
     // for the same origin and render a second, duplicate bar.
     if (!IS_TOP_FRAME) return;
     if (state.isIncognito) return;
+    // Same scheme gate as capture: a stashed proposal can only be claimed
+    // on an http(s) page (the stash is origin-keyed, so this also drops
+    // stale non-http(s) entries from before the gate existed).
+    if (!isSaveCapableOrigin(location.origin)) return;
     // Per-origin "never" wins over anything the background still holds.
     await refreshOriginDefaults();
     if (

@@ -355,3 +355,17 @@ pub(super) fn origin_to_host(origin: &str) -> Result<String> {
         .map(|s| s.to_string())
         .ok_or_else(|| anyhow!("invalid_origin"))
 }
+
+/// Strict variant for the save path (`save_credential` + `find_for_save`):
+/// only http(s) origins carry a site attribution worth storing. Other
+/// schemes either have no host at all (`about:blank`) or would misattribute
+/// a nonsense host (`chrome://settings` → "settings", `chrome-extension://<id>`
+/// → the extension's own ID). The extension offers the save bar only on
+/// http(s) frames; this is the matching host-side gate.
+pub(super) fn origin_to_site_host(origin: &str) -> Result<String> {
+    let url = Url::parse(origin).or_else(|_| Url::parse(&format!("https://{origin}")))?;
+    match url.scheme() {
+        "http" | "https" => origin_to_host(origin),
+        other => Err(anyhow!("unsupported_origin: {other}")),
+    }
+}

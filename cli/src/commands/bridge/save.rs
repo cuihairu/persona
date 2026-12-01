@@ -75,7 +75,7 @@ pub(super) async fn run_save_credential(
     if parsed.password.is_empty() {
         return Err(anyhow!("invalid_payload: password must not be empty"));
     }
-    let host = origin_to_host(&parsed.origin)?;
+    let host = origin_to_site_host(&parsed.origin)?;
 
     // Second consent line, same as passkey writes: a running desktop gets
     // to approve before the vault changes. Auto mode falls back to the
