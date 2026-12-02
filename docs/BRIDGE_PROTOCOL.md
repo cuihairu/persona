@@ -1259,9 +1259,9 @@ ever rides a row — passwords/TOTP codes stay behind `copy` / `get_totp` /
 }
 ```
 
-| Field  | Required | Meaning                                                        |
-| ------ | -------- | -------------------------------------------------------------- |
-| `query`| No       | Case-insensitive substring over name + username; absent = all  |
+| Field   | Required | Meaning                                                       |
+| ------- | -------- | ------------------------------------------------------------- |
+| `query` | No       | Case-insensitive substring over name + username; absent = all |
 
 **Response:** `list_items_response`
 
