@@ -1,6 +1,7 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
-import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, updateItem, createItem, type UpdateItemRequest, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow } from './nativeBridge.js';
+import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, updateItem, createItem, type UpdateItemRequest, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow, listItems, type ListItem } from './nativeBridge.js';
+import { localFaceErrorText, localFaceStatus, localRowFacts, localRowSubtitle } from './popupLocalList.js';
 import { renderDetail, type DetailTarget, type DetailAttachment, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { openAndFill, waitForTabComplete, type TabUpdateApi } from './popupOpenFill.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
@@ -822,6 +823,159 @@ async function renderCloudItems(items: CloudListItem[], views: CloudItemView[], 
     if (activeListRun === run) applyVaultFilters();
 }
 
+// ============ Local vault list (bridge protocol v11, EXT-1P-055) ============
+// The list face that works with no Connect server: metadata rows straight
+// from the bridge (list_items), rendered into the same container with the
+// same row DOM as the cloud face, so the kind/tag/search filters and the
+// detail pane work unchanged. Cloud-only bits (conflict copies, decrypt
+// errors, tag metadata) have no local analogue. The status line stays
+// honest: this is local data, never posed as synced.
+
+function localRowToCloudItem(row: ListItem): CloudListItem {
+    return {
+        item_id: row.item_id,
+        kind: row.credential_type,
+        deleted: false,
+        lamport: 0,
+        device_id: 'local',
+        conflict_count: 0,
+        meta: {
+            identity_id: '',
+            name: row.name,
+            credential_type: row.credential_type,
+            security_level: '',
+            url: row.url ?? null,
+            username: row.username_hint ?? null,
+            tags: [],
+            is_favorite: row.is_favorite,
+            is_active: true
+        }
+    };
+}
+
+async function renderLocalItems(items: ListItem[]) {
+    if (!cloudItemsEl) return;
+    cloudItemsEl.textContent = '';
+    const attachedIds = new Set<string>();
+    try {
+        const listed = await chrome.runtime.sendMessage({ type: 'persona_list_attachment_items' });
+        if (listed?.ok && Array.isArray(listed.payload?.item_ids)) {
+            for (const id of listed.payload.item_ids as string[]) attachedIds.add(id);
+        }
+    } catch {
+        // bridge absent: every row filters as attachment-less
+    }
+    const refreshFacts = () =>
+        localRowFacts(items, (item) => attachedIds.has(item.item_id));
+    refreshKindBar(refreshFacts());
+    refreshTagBar(refreshFacts());
+
+    if (!items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = 'Vault is empty.';
+        cloudItemsEl.appendChild(empty);
+        applyVaultFilters();
+        return;
+    }
+
+    activeListRun?.cancel();
+    const run = appendBatches(
+        cloudItemsEl,
+        async (i) => {
+            const row = items[i];
+            const frag = document.createDocumentFragment();
+            const el = document.createElement('div');
+            el.className = 'item';
+            el.dataset.action = 'detail';
+            el.dataset.kind = row.credential_type;
+            el.dataset.favorite = String(row.is_favorite);
+            el.dataset.tags = '[]';
+            el.dataset.hasAttachments = String(attachedIds.has(row.item_id));
+
+            const glyph = document.createElement('div');
+            glyph.className = 'glyph';
+            glyph.textContent = KIND_GLYPHS[normalizeKind(row.credential_type)] ?? 'L';
+
+            const meta = document.createElement('div');
+            meta.className = 'meta';
+            const t = document.createElement('div');
+            t.className = 't';
+            t.textContent = row.name;
+            const s = document.createElement('div');
+            s.className = 's';
+            s.textContent = localRowSubtitle(row);
+            meta.appendChild(t);
+            meta.appendChild(s);
+
+            const tail = document.createElement('div');
+            tail.className = 'tail';
+            const star = document.createElement('button');
+            star.type = 'button';
+            star.className = 'fav-star';
+            const paintStar = (fav: boolean) => {
+                star.textContent = fav ? '★' : '☆';
+                star.title = fav ? 'Remove from favorites' : 'Add to favorites';
+                star.setAttribute('aria-pressed', String(fav));
+            };
+            paintStar(row.is_favorite);
+            star.addEventListener('click', async (ev) => {
+                ev.stopPropagation();
+                star.disabled = true;
+                const resp = await setFavorite(row.item_id, !row.is_favorite).catch(() => null);
+                star.disabled = false;
+                if (!resp?.ok || !resp.payload) {
+                    setCloudStatus('favorite update failed');
+                    return;
+                }
+                row.is_favorite = resp.payload.favorite;
+                paintStar(resp.payload.favorite);
+                el.dataset.favorite = String(row.is_favorite);
+                refreshKindBar(refreshFacts());
+                refreshTagBar(refreshFacts());
+            });
+            tail.appendChild(star);
+            const host = hostFromMeta(row.url);
+            if (host) tail.appendChild(document.createTextNode(host));
+
+            el.addEventListener('click', () => {
+                cloudItemsEl.querySelectorAll('.item.selected').forEach((sel) => sel.classList.remove('selected'));
+                el.classList.add('selected');
+                void openVaultDetail(localRowToCloudItem(row));
+            });
+
+            el.appendChild(glyph);
+            el.appendChild(meta);
+            el.appendChild(tail);
+            frag.appendChild(el);
+            return frag;
+        },
+        items.length
+    );
+    activeListRun = run;
+    await run.done;
+    if (activeListRun === run) applyVaultFilters();
+}
+
+/** Local face loader: the no-Connect-server branch of initCloudVault.
+ * Errors surface in the status line with lock/pair CTA wording — never a
+ * silent empty list. */
+async function loadLocalVault() {
+    if (!cloudItemsEl) return;
+    const resp = await listItems().catch(() => null);
+    if (!resp?.ok || !resp.payload) {
+        cloudItemsEl.textContent = '';
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = localFaceErrorText(resp?.error);
+        cloudItemsEl.appendChild(empty);
+        setCloudStatus('Local vault unavailable');
+        return;
+    }
+    await renderLocalItems(resp.payload.items);
+    setCloudStatus(localFaceStatus(resp.payload.total, resp.payload.truncated));
+}
+
 // ---- item detail (right pane) ----
 
 function originFromMeta(url?: string | null): string | undefined {
@@ -1279,8 +1433,10 @@ async function initCloudVault() {
         const conn = await loadCloudConn();
         setCloudConnected(conn);
         if (conn) await pullAndRender(conn);
+        else await loadLocalVault();
     } catch {
         setCloudConnected(undefined);
+        await loadLocalVault();
     }
 }
 

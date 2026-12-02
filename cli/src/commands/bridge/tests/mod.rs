@@ -869,6 +869,7 @@ mod helpers;
 mod identity_detail;
 mod infra;
 mod item_detail;
+mod list_items;
 mod lock;
 mod pairing;
 mod passkey;

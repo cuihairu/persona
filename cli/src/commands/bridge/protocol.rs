@@ -839,3 +839,47 @@ pub(super) struct DeleteAttachmentPayload {
 pub(super) struct ListAttachmentItemsResponse {
     pub(super) item_ids: Vec<String>,
 }
+
+/// `list_items` request (protocol v11): metadata-only vault listing for the
+/// popup's local face — the list source that works without a Connect server.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListItemsPayload {
+    /// Case-insensitive substring filter over name + username; absent or
+    /// blank = all items.
+    #[serde(default)]
+    pub(super) query: Option<String>,
+}
+
+/// One row of the popup's local vault list (protocol v11). Metadata only:
+/// no password/TOTP/secret material ever rides this — secrets stay behind
+/// copy / get_totp / get_item_detail.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListItemEntry {
+    pub(super) item_id: String,
+    pub(super) name: String,
+    /// Lowercase wire kind, same convention as SuggestionItem.
+    pub(super) credential_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) username_hint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) url: Option<String>,
+    pub(super) is_favorite: bool,
+    pub(super) has_totp: bool,
+    /// RFC3339 last-modification timestamp (the list's sort key).
+    pub(super) updated_at: String,
+}
+
+/// Reply for `list_items`. `total` is the full filtered count even when the
+/// reply itself stopped at the defensive cap.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListItemsResponse {
+    pub(super) items: Vec<ListItemEntry>,
+    pub(super) total: usize,
+    /// True when the host stopped at the 500-row cap (the 1 MB native
+    /// messaging frame ceiling is reached around 4k rows); `query` is the
+    /// intended large-vault navigation.
+    pub(super) truncated: bool,
+}

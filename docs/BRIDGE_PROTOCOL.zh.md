@@ -101,7 +101,7 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
   "payload": {
     "extension_id": "abcdefghijklmnopabcdefghijklmnop",
     "extension_version": "1.0.0",
-    "protocol_version": 7,
+    "protocol_version": 11,
     "client_instance_id": "uuid-v4"
   }
 }
@@ -115,7 +115,7 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
   "ok": true,
   "payload": {
     "server_version": "0.1.0",
-    "protocol_version": 7,
+    "protocol_version": 11,
     "capabilities": [
       "status",
       "pairing_request",
@@ -124,6 +124,8 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
       "request_fill",
       "get_totp",
       "copy",
+      "get_item_detail",
+      "set_favorite",
       "passkey_list",
       "passkey_create",
       "passkey_assert",
@@ -131,13 +133,25 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
       "passkey_credential_provider_assert",
       "find_for_save",
       "save_credential",
+      "update_item",
+      "create_item",
       "generate_password",
       "sync_connect",
       "account_login",
       "account_status",
       "account_logout",
       "sync_push_now",
-      "sync_resolve_conflict"
+      "sync_resolve_conflict",
+      "health_scan",
+      "get_autolock",
+      "set_autolock",
+      "lock_now",
+      "check_breaches",
+      "list_attachments",
+      "download_attachment",
+      "delete_attachment",
+      "list_attachment_items",
+      "list_items"
     ],
     "pairing_required": true,
     "paired": false,
@@ -150,7 +164,7 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
 ```
 
 > 备注：当已经完成配对时，`pairing_required=false` 且会返回 `session_id`（短期会话，默认 24h）。
-> 服务器回自身支持的 `protocol_version`（当前 10，见 `cli/src/commands/bridge/mod.rs` hello 负载）；声明旧版本的扩展对不认识的新消息
+> 服务器回自身支持的 `protocol_version`（当前 11，见 `cli/src/commands/bridge/mod.rs` hello 负载）；声明旧版本的扩展对不认识的新消息
 > 会得到 `unknown_type`，向后兼容。
 > `connect_available` / `connect_port`：本机 desktop/CLI Connect server 的探测
 > 结果（读 `~/.persona/connect.port` 并探活 `/api/v1/connect/health`，可用 `PERSONA_CONNECT_PORT`
@@ -991,6 +1005,58 @@ materialize → push 周期，把主库（含经 `save_credential` 落库的扩�
   `counts`，无独立桶。
 - 宿主每次扫描写一条聚合的 `SecurityScanPerformed` 审计。
 
+### 22. list_items - 本地库列表（协议 v11）
+
+popup 的本地保险库面：活动身份条目的仅元数据行，直接出自本地库——无需 Connect server
+即可工作的列表源。会话认证，不设 gesture 门（与 `get_suggestions` 同门类）；锁定库拒绝
+（`locked:`）。行内永不携带秘密材料——密码/TOTP 码留在 `copy` / `get_totp` /
+`get_item_detail` 后面。
+
+**请求：**
+
+```json
+{
+  "type": "list_items",
+  "payload": { "query": "github" }
+}
+```
+
+| 字段    | 必填 | 含义                                                       |
+| ------- | ---- | ---------------------------------------------------------- |
+| `query` | 否   | name + username 不区分大小写子串过滤；缺省 = 全部          |
+
+**响应：** `list_items_response`
+
+```json
+{
+  "type": "list_items_response",
+  "ok": true,
+  "payload": {
+    "items": [
+      {
+        "item_id": "uuid",
+        "name": "GitHub",
+        "credential_type": "password",
+        "username_hint": "octo@example.com",
+        "url": "https://github.com",
+        "is_favorite": false,
+        "has_totp": false,
+        "updated_at": "2026-12-02T04:00:00Z"
+      }
+    ],
+    "total": 123,
+    "truncated": false
+  }
+}
+```
+
+- 行按最新优先排序（`updated_at`）；`username_hint` / `url` 为空时省略。
+- 圈定活动身份；无活动身份时列出全库。
+- host 在 500 行处停手并置 `truncated: true`（`total` 仍报全量）：Chrome native messaging
+  帧封顶 1 MB，元数据行约 200 B，封顶保留一个数量级余量。`query` 是大库导航的预期入口；
+  分页推迟到真实库撞顶再做。
+- 审计：`bridge_list_items`（元数据级，无秘密暴露）。
+
 ## 安全机制
 
 ### Origin 绑定
@@ -1275,13 +1341,20 @@ manifest 文件内容示例：
 | 6        | 0.1.0+   | v5 全部 + sync_connect（云端同步引导，§17）：扩展经桥取连接参数后 HTTP 直连数据面                                                                           |
 | 7        | 0.1.0+   | v6 全部 + account_login/status/logout（账号域三件套，§18）+ sync_push_now（立即同步，§19）+ sync_resolve_conflict（冲突裁决，§20）：令牌只落 keyring 不过桥 |
 | 8        | 0.1.0+   | v7 全部 + health_scan（保险库健康扫描，§21）：分桶仅元数据 Watchtower 报告，仅离线规则（`breach_status: skipped`）                                          |
+| 9        | 0.1.0+   | v8 全部 + get_item_detail（popup 详情面：分种类详情块，含卡片/身份/安全笔记/API key/SSH key）                                                               |
+| 10       | 0.1.0+   | v9 全部 + update_item（popup 编辑面，按种类保并块）+ create_item（popup 新建面，任意库种类）                                                                |
+| 11       | 0.1.0+   | v10 全部 + list_items（popup 本地库面：无需 Connect server 的仅元数据列表，§22）                                                                            |
 
 > v2 起未改变帧格式与 HMAC 签名规则，只是新增消息类型并升级 `protocol_version`；旧扩展对桥接发送的未知消息仍会得到 `unknown_type`，向后兼容。
 
 ## 安装脚本
 
-- macOS / Linux: `scripts/native-messaging/install-native-host.sh <EXTENSION_ID>`
-- Windows: `scripts/native-messaging/install-native-host.ps1 -ExtensionId <EXTENSION_ID>`
+- macOS / Linux: `scripts/native-messaging/install-native-host.sh <EXTENSION_ID>[,<EXTENSION_ID2>...]`
+- Windows: `scripts/native-messaging/install-native-host.ps1 -ExtensionId <EXTENSION_ID>[,<EXTENSION_ID2>...]`
+
+接受一个或多个扩展 ID（逗号/分号/空格分隔）。CRX 钉住的 ID
+（`ihbknafdcphgaliaejkicmhpacbnkiio`）会自动并入——unpacked/开发加载传自己的路径哈希 ID，
+一份 manifest 同时信任两种安装形态（见上方 Native Host Manifest 节）。
 
 ### Safari 传输映射（协议同份，宿主端待实机）
 

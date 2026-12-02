@@ -630,7 +630,7 @@ export async function hello(host = defaultNativeHost()): Promise<NativeBridgeRes
         payload: {
             extension_id: extensionGlobal().runtime.id,
             extension_version: extensionGlobal().runtime.getManifest().version,
-            protocol_version: 10,
+            protocol_version: 11,
             client_instance_id: state.clientInstanceId
         }
     }, host);
@@ -947,6 +947,49 @@ export async function getItemDetail(
     return sendAuthedNativeMessage<GetItemDetailResponsePayload>(
         'get_item_detail',
         { item_id: itemId },
+        host
+    );
+}
+
+// ============ Local vault list (bridge protocol v11, EXT-1P-055) ============
+
+/** One metadata row of the local vault list. No secret material —
+ * passwords/TOTP codes stay behind copy/get_totp/get_item_detail. */
+export interface ListItem {
+    item_id: string;
+    name: string;
+    /** Lowercase wire kind, same convention as SuggestionItem. */
+    credential_type: string;
+    username_hint?: string;
+    url?: string;
+    is_favorite: boolean;
+    has_totp: boolean;
+    /** RFC3339 last-modification timestamp (the list's sort key). */
+    updated_at: string;
+}
+
+export interface ListItemsResponsePayload {
+    items: ListItem[];
+    /** Full filtered count, even when the reply stopped at the host cap. */
+    total: number;
+    /** True when the host stopped at its 500-row defensive cap; `query`
+     * is the intended large-vault navigation. */
+    truncated: boolean;
+}
+
+/**
+ * List the active identity's vault items (metadata only) straight from the
+ * local vault — the popup's list face that works without a Connect server.
+ * Session-gated, not gesture-gated (same class as get_suggestions); a
+ * locked vault refuses — the popup routes that to the lock CTA.
+ */
+export async function listItems(
+    query?: string,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<ListItemsResponsePayload>> {
+    return sendAuthedNativeMessage<ListItemsResponsePayload>(
+        'list_items',
+        { query },
         host
     );
 }

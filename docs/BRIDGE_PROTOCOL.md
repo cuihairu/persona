@@ -102,7 +102,7 @@ Initializes the session and retrieves the server's capabilities.
   "payload": {
     "extension_id": "abcdefghijklmnopabcdefghijklmnop",
     "extension_version": "1.0.0",
-    "protocol_version": 10,
+    "protocol_version": 11,
     "client_instance_id": "uuid-v4"
   }
 }
@@ -116,7 +116,7 @@ Initializes the session and retrieves the server's capabilities.
   "ok": true,
   "payload": {
     "server_version": "0.1.0",
-    "protocol_version": 10,
+    "protocol_version": 11,
     "capabilities": [
       "status",
       "pairing_request",
@@ -151,7 +151,8 @@ Initializes the session and retrieves the server's capabilities.
       "list_attachments",
       "download_attachment",
       "delete_attachment",
-      "list_attachment_items"
+      "list_attachment_items",
+      "list_items"
     ],
     "pairing_required": true,
     "paired": false,
@@ -164,7 +165,7 @@ Initializes the session and retrieves the server's capabilities.
 ```
 
 > Note: when pairing is already complete, `pairing_required=false` and a `session_id` is returned (short-lived session, 24h by default).
-> The server returns its own supported `protocol_version` (currently 10; see the hello payload in `cli/src/commands/bridge/mod.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
+> The server returns its own supported `protocol_version` (currently 11; see the hello payload in `cli/src/commands/bridge/mod.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
 > `connect_available` / `connect_port`: the probe result for the local desktop/CLI Connect server (reads `~/.persona/connect.port` and pings `/api/v1/connect/health`, overridable via `PERSONA_CONNECT_PORT`), used for unlock integration; `false` / `null` when no server is running.
 
 ### 2. pairing_request - Request a pairing code
@@ -1240,6 +1241,61 @@ active identity (a foreign item refuses with `wrong_identity`).
 Gates: `list_*` = session + identity; `download` / `delete` = session +
 gesture + identity.
 
+### 29. list_items - Local vault listing (protocol v11)
+
+The popup's local vault face: metadata-only rows for the active identity's
+items, straight from the local vault — the list source that works without a
+Connect server. Session-authenticated, not gesture-gated (same class as
+`get_suggestions`); a locked vault refuses (`locked:`). No secret material
+ever rides a row — passwords/TOTP codes stay behind `copy` / `get_totp` /
+`get_item_detail`.
+
+**Request:**
+
+```json
+{
+  "type": "list_items",
+  "payload": { "query": "github" }
+}
+```
+
+| Field  | Required | Meaning                                                        |
+| ------ | -------- | -------------------------------------------------------------- |
+| `query`| No       | Case-insensitive substring over name + username; absent = all  |
+
+**Response:** `list_items_response`
+
+```json
+{
+  "type": "list_items_response",
+  "ok": true,
+  "payload": {
+    "items": [
+      {
+        "item_id": "uuid",
+        "name": "GitHub",
+        "credential_type": "password",
+        "username_hint": "octo@example.com",
+        "url": "https://github.com",
+        "is_favorite": false,
+        "has_totp": false,
+        "updated_at": "2026-12-02T04:00:00Z"
+      }
+    ],
+    "total": 123,
+    "truncated": false
+  }
+}
+```
+
+- Rows sort newest-first (`updated_at`); `username_hint` / `url` are omitted when blank.
+- Scoped to the active identity; with no active identity the whole vault is listed.
+- The host stops at 500 rows and sets `truncated: true` (`total` still reports the full
+  count): Chrome caps native-messaging frames at 1 MB and metadata rows run ~200 B, so the
+  cap keeps an order of magnitude of headroom. `query` is the intended large-vault
+  navigation; pagination stays deferred until a real vault hits the cap.
+- Audit: `bridge_list_items` (metadata class, no secret exposure).
+
 ## Security Mechanisms
 
 ### Origin binding
@@ -1535,13 +1591,19 @@ Example manifest file contents:
 | 8                | 0.1.0+      | everything in v7 + health_scan (vault health scan, §21): bucketed metadata-only Watchtower report, offline rules only (`breach_status: skipped`)                                                                               |
 | 9                | 0.1.0+      | everything in v8 + get_item_detail (popup detail face: per-kind detail blocks incl. card/identity/secure note/api key/ssh key)                                                                                                 |
 | 10               | 0.1.0+      | everything in v9 + update_item (popup edit face, per-kind keep-merge data blocks) + create_item (popup create face for any vault kind)                                                                                         |
+| 11               | 0.1.0+      | everything in v10 + list_items (popup local vault face: metadata-only listing that works without a Connect server, §29)                                                                                                        |
 
 > From v2 onward the frame format and the HMAC signing rules are unchanged; only new message types were added and `protocol_version` was bumped. Older extensions still get `unknown_type` for messages the bridge does not know, so compatibility is preserved. A bridge whose version trails the extension's answers `unknown_type` for the newer message types — pairing still succeeds (hello/pairing are stable since v1), so the visible symptom is "paired but generation/save/detail all error". Diagnose with the table above; the fix is a current CLI, not an extension downgrade.
 
 ## Installation Scripts
 
-- macOS / Linux: `scripts/native-messaging/install-native-host.sh <EXTENSION_ID>`
-- Windows: `scripts/native-messaging/install-native-host.ps1 -ExtensionId <EXTENSION_ID>`
+- macOS / Linux: `scripts/native-messaging/install-native-host.sh <EXTENSION_ID>[,<EXTENSION_ID2>...]`
+- Windows: `scripts/native-messaging/install-native-host.ps1 -ExtensionId <EXTENSION_ID>[,<EXTENSION_ID2>...]`
+
+One or more extension IDs, comma/semicolon/space separated. The CRX-pinned ID
+(`ihbknafdcphgaliaejkicmhpacbnkiio`) is always added automatically — unpacked/dev loads pass
+their own path-hash ID so both install shapes are trusted by one manifest (see the Native
+Host Manifest section above).
 
 ### Safari Transport Mapping (Same Protocol, Host Side Pending Real-Device Verification)
 
