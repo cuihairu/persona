@@ -28,9 +28,6 @@ jobs:
             build-mode: none
           - language: rust
             build-mode: none
-          - language: swift
-            build-mode: autobuild
-            os: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -44,3 +41,31 @@ jobs:
         uses: github/codeql-action/analyze@v4.39.5
         with:
           category: "/language:${{ matrix.language }}"
+
+  # Swift needs macOS autobuild, and macOS hosted-runner capacity cancels kept
+  # reddening every push (runs 46752848322, 46683167707, 46887107117 — only
+  # this leg "cancelled" while all build-mode:none legs passed). Cancellation
+  # is NOT suppressible with continue-on-error (GitHub treats limit-reached
+  # as cancelled), so the leg moves off the push/PR path entirely: swift
+  # analysis runs weekly and on demand; alerts still land in the Security
+  # tab. To restore per-push coverage, delete the `if:` below.
+  analyze-swift:
+    name: Analyze (swift)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4.39.5
+        with:
+          languages: swift
+          build-mode: autobuild
+          config-file: ./.github/codeql.yml
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4.39.5
+        with:
+          category: "/language:swift"
