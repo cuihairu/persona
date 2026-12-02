@@ -344,7 +344,7 @@
 
 依据[跨进程会话设计](docs/src/zh/design/session-center.md)的 A1～A5 和[验收矩阵](docs/src/zh/development/acceptance-matrix.md)的 S01、S03、S05、S13～S16。
 
-- [ ] **V1-SESSION-001** 确定同库跨进程会话契约。验收时，逐条写明 CLI、Bridge、Agent 在桌面解锁、锁定和桌面退出后的行为，明确密钥由谁持有、何处执行受限动作，并更新 A1、A2 的预期。
+- [x] **V1-SESSION-001** 确定同库跨进程会话契约。验收时，逐条写明 CLI、Bridge、Agent 在桌面解锁、锁定和桌面退出后的行为，明确密钥由谁持有、何处执行受限动作，并更新 A1、A2 的预期。**2026-12-03 收口**：契约文档落地 `docs/src/zh/design/session-contract.md` + 英文镜像 `docs/src/design/session-contract.md`（session-center Phase 1 的 normative 裁决文档）。四裁决：①密钥持有=每进程自取自持永不转移（桌面解锁对 CLI 是协调性的不是能力性的；env 注入符合裁决）②受限动作 Phase 1 全部本地执行（桌面 hub 委托仍是 Phase 2 条件触发）③共享层=vault_sessions 单行会话元数据（epoch/locked/armed_at/绝对截止/identity 快照），逐请求重读，activity 留本地（一进程活动不延长另一进程命；workspaces.active_identity_id 仍是身份权威源，会话行 identity 是服务层同事务快照零漂移）④桌面退出≠锁定（密钥从未共享、退出非安全事件；绝对截止由各进程本地按时钟自判兜底）。行为矩阵 5 入口×4 事件 normative。A1 修订=「静默再武装」仅限持自身来源分支、无来源进程保持锁定（审计 33 行「或更新该验收条款」授权）；A2 加强=锁后含 env 来源进程一律拒绝。对抗自查修 5 处（zh 审计链接层级/幂等措辞矛盾/双源真值漂移/env 空闲锁诚实性/再武装刷新截止语义）。session-center 双语 A1/A2 行与 acceptance-matrix S05/S14 已按契约改写并互链。门禁：VitePress build 全绿+死链 0+两新页 h2 源/产物 8=8+mustache 0。依赖本契约：SESSION-003/004/005（第二批起按裁决三/四实现）
 - [ ] **V1-SESSION-002** 明确 Connect 与活动分身的关系。验收时，文档写明切换后读到的资源范围，既有 token 的授权边界有明确的 A3 用例。
 - [ ] **V1-SESSION-003** 为本地工作区会话状态增加可观测的版本（V1-SESSION-001）。验收时，旧库可迁移，两个独立连接能观测锁定与解锁推进；状态存储仅含会话元数据。
 - [ ] **V1-SESSION-004** 将锁定清理收口到核心服务。验收时，一次锁定清除本地加密上下文和会话句柄，停止会话监控并解除同步采集，重复调用安全。

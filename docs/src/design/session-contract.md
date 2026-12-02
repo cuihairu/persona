@@ -1,0 +1,180 @@
+# Same-Vault Cross-Process Session Contract
+
+> **English** | [中文](/zh/design/session-contract)
+
+One-line framing: this document is the **ruling document** for Phase 1 of the
+[Cross-Process Session & Authorization Center](./session-center) — it answers four
+questions left open until now: who holds key material, where restricted actions execute,
+what exactly the shared layer shares, and whether desktop exit counts as locking.
+Every ruling here is normative: `V1-SESSION-003/004/005` (core implementation) and
+`V1-SESSION-010/011/012` (CLI / Bridge / SSH Agent wiring) are accepted against this text.
+
+**Scope**: the five entries to the same vault file — desktop, CLI, Bridge (NMH host),
+embedded SSH Agent, and the Connect listener. **Out of scope**: no new process, no C/S,
+no cross-process transfer of key material (per the [LOCAL_SERVICE](https://github.com/cuihairu/persona/blob/main/docs/LOCAL_SERVICE.md)
+no-daemon stance and session-center's explicit non-goals).
+
+## Ruling 1: Key custody — acquired and held per process, never transferred
+
+| Entry | Key material source | Holding form |
+| --- | --- | --- |
+| Desktop | user-entered master password / biometrics | in-process memory (from unlock to lock) |
+| CLI | `PERSONA_MASTER_PASSWORD` env at start, or interactive prompt | in-process memory; one-shot processes acquire-and-drop, long-lived ones (agent mode) hold until lock |
+| Bridge NMH host | injected env inherited from the Chrome spawn | each per-message child process holds its own copy in memory |
+| SSH Agent | its own `authenticate` (env / prompt) | in-process memory |
+| Connect | none (reuses the host process, embedded in desktop) | — |
+
+**Ruling**: key material exists **only in the memory of the process that acquired it**;
+no process may hand key material to another. The only thing shared cross-process is session
+metadata (Ruling 3). This is an architectural invariant, not a temporary compromise — a second
+copy of key material means a second unlock state, and lock semantics can never converge again.
+Today's CLI / Bridge env injection **conforms** to this ruling (env is one form of "acquiring
+your own"); a desktop unlock **does not** unlock the CLI — that would require transferring key
+material, which this ruling forbids.
+
+**Corollary (the basis for the revised A1)**: a desktop unlock is *coordinative*, not
+*capability-granting*, toward the CLI — it cannot turn the CLI from "has no key" into
+"has a key"; it can only decide "may processes that still hold keys use them now".
+
+## Ruling 2: Where restricted actions execute — everywhere locally in Phase 1
+
+In Phase 1 every protected action (read / write / sign / reveal) **executes locally in the
+process holding the key material**, gated per request by the shared session ruling plus the
+`ensure_authorized` gate (the [Principal & Action](./principal-action) system). There is no
+"CLI asks the desktop to decrypt for it" path — that belongs to the Phase 2 desktop-hub
+delegation (socket + grant + `authz::authorize`), whose activation criteria are unchanged:
+Phase 1 proven stable, and "multiple clients need key material simultaneously" confirmed as a
+real need. This document does not pre-spend Phase 2.
+
+## Ruling 3: The shared layer is one session-metadata row, re-read per request
+
+New `vault_sessions` table (one row per vault; migration and implementation owned by
+`V1-SESSION-003`):
+
+```sql
+CREATE TABLE vault_sessions (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  unlock_epoch INTEGER NOT NULL DEFAULT 0,  -- +1 on every state transition (unlock, active→locked); re-lock while locked does not bump
+  locked INTEGER NOT NULL DEFAULT 1,        -- 0=active 1=locked
+  armed_at TEXT,                            -- latest arming instant (RFC3339, anchor for the absolute deadline)
+  absolute_timeout_secs INTEGER NOT NULL DEFAULT 3600, -- absolute cap copied from settings at arm time
+  identity_id TEXT,                         -- observable copy of the active identity (semantics owned by 002/006)
+  armed_by TEXT,                            -- desktop|cli|bridge|agent
+  updated_at TEXT NOT NULL
+);
+```
+
+**Division of labor (this resolves the "two timers" root cause)**:
+
+- **Local**: the in-process idle short window (`is_unlocked()`'s `auto_lock_timeout`) governs
+  only this process's UX; activity timestamps are **not written to the shared row** — one
+  process's activity must not extend another idle process's life; that is the safer direction.
+- **Shared**: `locked`, `unlock_epoch`, the absolute deadline from
+  `armed_at + absolute_timeout_secs`, and `identity_id`. Locking and the absolute deadline bind
+  **all processes** immediately; the absolute deadline is evaluated locally against each
+  process's own clock (if the armer vanished, every remaining process expires on time by
+  itself — the armer does not need to stay alive).
+- **Reading**: every cross-process-consistent decision re-reads this row per request (reusing
+  the no-cache-window pattern Connect tokens already prove); no file watching.
+- **Writing**: unlock = `epoch+1, locked=0, armed_at=now, absolute_timeout_secs=settings,
+  armed_by=self`; lock = `epoch+1, locked=1` (bumps only on the active→locked transition;
+  re-locking while already locked is an idempotent no-op, see `V1-SESSION-004`).
+  Concurrent unlock/lock are last-writer-wins and benign — each process holds its own key;
+  they do not conflict.
+- **Authoritative source**: the persistent authority for the active identity remains
+  `workspaces.active_identity_id`; `vault_sessions.identity_id` is a session-level snapshot
+  maintained **within the same transaction** by the service-layer switch, existing only so a
+  per-request single-row read suffices — both fields are written only by the service layer,
+  so there is no drift path (`V1-SESSION-006` implements this).
+
+**Validity predicate (one predicate for every entry; `V1-SESSION-005`'s "same config, same
+result")**:
+
+```
+session_active = (locked == 0)
+              AND (now − armed_at) < absolute_timeout_secs
+              AND local short window not expired
+```
+
+The local short window only affects the evaluating process itself; the first two terms come
+from the shared row.
+
+## Ruling 4: Desktop exit ≠ lock
+
+Desktop process death (normal quit or crash) **does not write a lock row**: it simply ceases
+to exist. Per Ruling 3 every process keeps judging for itself — a process still holding its
+own lawfully acquired key material keeps working while the shared row is unlocked and the
+absolute deadline has not passed, and expires on time otherwise. Rationale: keys were never
+shared, so the armer's disappearance is not a security event; promoting "exit" into "lock"
+only manufactures fake security. The safety net is the absolute deadline: any single arming
+lives at most `absolute_timeout_secs`, regardless of the armer's fate. Desktop exit also
+removes the Connect listener and the passkey-approval socket: Connect requests get connection
+refused (already true today) and approval requests fail closed (semantics kept by
+`V1-SESSION-013/014`).
+
+## Behavior matrix (normative)
+
+"Own source" means the process still holds lawful key material per Ruling 1. Cells are
+evaluated per request against the validity predicate in Ruling 3.
+
+| Entry ↓ / Event → | After desktop unlock | After desktop (or any) lock | After desktop exit | After own short window expires |
+| --- | --- | --- | --- | --- |
+| CLI (with env source) | unchanged; if its local window expired it silently re-arms per Ruling 3 (**no re-prompt**) provided the shared row is active | next protected request **refused** `vault_locked`, **even though env is still present** (the lock ruling follows the shared row) | unchanged (shared row unlocked → keeps working; absolute deadline backstops) | shared row active → silent re-arm; locked → refuse |
+| CLI (no source, interactive) | **stays locked** (desktop unlock transfers no keys); next request prompts as usual | next request refused `vault_locked` | unchanged | prompts for the password (same as today) |
+| Bridge NMH host | unchanged (per-message children re-read the row each request) | next message refused `vault_locked`; extension face shows the locked CTA honestly | unchanged (Chrome and the registered host are unaffected by desktop exit) | children are short-lived and usually expire first; logic same as CLI-with-env |
+| SSH Agent | unchanged; after its local window expires, same silent re-arm rule as CLI | next signing request refused (A2) | unchanged; expires on time | same as CLI with env |
+| Connect (embedded in desktop) | unchanged (token auth already re-reads per request) | keeps returning 503 (existing) | connection refused (process gone) | — |
+
+**Desktop itself**: locking clears the key context, session handle, stops monitoring, and
+detaches sync capture (`V1-SESSION-004` moves all of this into `PersonaService::lock()`;
+the desktop wrapper stops compensating); unlocking advances the shared row.
+
+## Revised A1 / A2 text
+
+Basis for revision: the [product completion audit](https://github.com/cuihairu/persona/blob/main/docs/review/2026-12-02-product-completion-audit.md),
+line 33 — "implementing the no-re-entry that A1 requires also requires deciding which process
+holds the key… **or updating that acceptance clause**". This document does both: settle custody
+and update the clauses.
+
+Two honest sentences to preempt reviewer misreadings. First, for long-lived env-holding
+processes the local idle window **is no longer a security boundary** (the env sits in the
+process environment regardless; silent re-arm merely aligns long-lived processes with the
+existing one-shot CLI semantics) — its remaining value is clearing state and making the
+`vault_locked` face appear. Second, any lawful re-arm refreshes the absolute deadline — a
+process with a persistent source could always re-unlock indefinitely anyway; the absolute cap
+genuinely constrains sessions **without** a persistent source (interactively unlocked desktop
+or CLI).
+
+**A1 (revised)**: a desktop unlock advances the shared session (epoch + armed_at + absolute
+deadline). A process holding its own lawful source silently re-arms after its local short
+window expires, **without re-entering the master password**, provided the shared row is still
+active; a process without a source **stays locked** — desktop unlock transfers no key material.
+The original wording "the CLI's next request succeeds without re-entering the master password"
+holds only in the "CLI has an env source" branch and is no longer an unconditional promise.
+
+**A2 (revised, stronger than the original)**: after any process locks, every process's next
+protected request returns `vault_locked` — **including processes that still hold an env source**
+(this is the new enforcement this contract adds: today env-holding processes ignore locks that
+happened elsewhere); the desktop-embedded Connect keeps returning 503 (existing regression
+item); repeated locking is safe (idempotent); re-unlocking requires advancing the epoch again.
+
+## Mapping to tickets
+
+| Contract clause | Implementing ticket | Acceptance anchor |
+| --- | --- | --- |
+| Ruling 3 (table + epoch + per-request re-read) | `V1-SESSION-003` | old DB migrates, two connections observe advancement, state store holds session metadata only |
+| Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004` | one lock clears everything, repeat calls safe |
+| Unified predicate and timeout source (incl. the "never" tier) | `V1-SESSION-005` | same config, same result |
+| identity_id semantics / does Connect follow | `V1-SESSION-002` (A3/S15 ruling point) | Connect behavior after switching is in writing |
+| CLI / Bridge / Agent enforce this contract | `V1-SESSION-010/011/012` | next protected request returns the contracted A1/A2 result |
+| Approval primitive merge and desktop approval | `V1-SESSION-013/014` | A5/S16 |
+
+## Explicit non-goals and open points
+
+- **Non-goals**: new daemon, C/S, cross-process key transfer, SQLite file watching (session
+  center's non-goals inherited in full).
+- **Open point (owned by `V1-SESSION-002`)**: whether the Connect data plane follows
+  `identity_id` — this document only guarantees the field exists and is observable; follow or
+  not must be written down in 002 (S15 forbids silent inconsistency).
+- **Open point (Phase 2, condition-triggered)**: desktop-hub delegated execution; activation
+  criteria in Ruling 2.
