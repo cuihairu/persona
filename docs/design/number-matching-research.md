@@ -7,17 +7,18 @@
 
 ### 0.1 三家机制对账
 
-| 厂商 | 机制 | 第三方可接入性 | 证据 |
-|---|---|---|---|
-| Apple | 「Confirm Secure Login」实为受信任设备验证码：新设备登录→手机弹通知→点允许→手机显示 6 位码→输到新设备。方向与数字匹配**相反**（码从手机搬到屏幕） | ❌ 完全封闭。无公开协议/API，锁死在 Apple 账号+iCloud 钥匙串体系。第三方在 Apple 平台只能做 Credential Provider 自动填充扩展或 WebAuthn passkey | support.apple.com/102606, /102660, /102195 |
-| 微软 | Entra ID Authenticator number matching：屏幕显 2 位数字→手机 App 内**输入**该数字才批准。2023-05 起全量强制不可退出（learn.microsoft.com how-to-mfa-number-match：'When users respond to an MFA push notification by using Authenticator, they see a number. They need to enter that number into the app to complete the approval.') | ❌ 封闭在 Entra 租户策略内。无第三方复用 Authenticator 推送的公开 API。唯一路径是把应用联邦到 Entra（OIDC RP），等于认证外包 | learn.microsoft.com/en-us/entra/identity/authentication/how-to-mfa-number-match |
-| Steam | Steam Guard 移动验证器：5 位字母数字码、30 秒轮换。注意：不是 6 位、不是 5 分钟窗口（5 分钟是邮件码有效期，业界以讹传讹） | ⚠️ 无官方 API，但算法已被完全逆向，4 个独立开源实现字节级一致 | github.com/geel9/SteamAuth, ValvePython/steam guard.py, dyc3/steamguard-cli |
+| 厂商  | 机制                                                                                                                                                                                                                                                                                                                                 | 第三方可接入性                                                                                                                                  | 证据                                                                            |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Apple | 「Confirm Secure Login」实为受信任设备验证码：新设备登录→手机弹通知→点允许→手机显示 6 位码→输到新设备。方向与数字匹配**相反**（码从手机搬到屏幕）                                                                                                                                                                                    | ❌ 完全封闭。无公开协议/API，锁死在 Apple 账号+iCloud 钥匙串体系。第三方在 Apple 平台只能做 Credential Provider 自动填充扩展或 WebAuthn passkey | support.apple.com/102606, /102660, /102195                                      |
+| 微软  | Entra ID Authenticator number matching：屏幕显 2 位数字→手机 App 内**输入**该数字才批准。2023-05 起全量强制不可退出（learn.microsoft.com how-to-mfa-number-match：'When users respond to an MFA push notification by using Authenticator, they see a number. They need to enter that number into the app to complete the approval.') | ❌ 封闭在 Entra 租户策略内。无第三方复用 Authenticator 推送的公开 API。唯一路径是把应用联邦到 Entra（OIDC RP），等于认证外包                    | learn.microsoft.com/en-us/entra/identity/authentication/how-to-mfa-number-match |
+| Steam | Steam Guard 移动验证器：5 位字母数字码、30 秒轮换。注意：不是 6 位、不是 5 分钟窗口（5 分钟是邮件码有效期，业界以讹传讹）                                                                                                                                                                                                            | ⚠️ 无官方 API，但算法已被完全逆向，4 个独立开源实现字节级一致                                                                                   | github.com/geel9/SteamAuth, ValvePython/steam guard.py, dyc3/steamguard-cli     |
 
 ### 0.2 Steam TOTP 变体算法（可本地实现）
 
 骨架与 RFC 6238 完全一致：HMAC-SHA1(key=shared_secret, msg=8字节大端时间步) + 30s 时间步 + 动态截断（offset=hmac[19]&0x0F，取 4 字节组 31 位整数）。
 唯一差异在输出编码：不用 10^6 取模出 6 位数字，而是用 26 字符表 `23456789BCDFGHJKMNPQRTVWXY`（去掉 0/1/O/I/L/U 易混字符）五次取模整除出 5 位码。
 关键工程细节：
+
 - shared_secret 在 maFile 里是 Base64、在 otpauth:// URI 里是 Base32，导入时需识别格式
 - Steam 服务器时间与 UTC 有偏移，需 ITwoFactorService/QueryTime（无鉴权）校准，失败回退本地时钟
 - maFile 完整字段：shared_secret（登录码）/identity_secret（交易确认签名，可后续）/serial_number/revocation_code/device_id/account_name
@@ -52,6 +53,7 @@
 业界先例：Duo Auth API 即此模式（第三方网站调 Duo 云接口，页面显示验证码，用户手机输数字批准）。persona 做自托管版。
 
 架构：
+
 ```
 网站 ──OIDC──> persona-server（发 challenge、验签、出 id_token）
                   │ E2EE mailbox（已有）
@@ -62,6 +64,7 @@
 ```
 
 要点：
+
 1. OIDC Provider 面：authorize/token/userinfo 端点+动态 client 注册；Rust 生态优先复用现成 crate（openidconnect/oidc-rs，基于开源则如实标注），id_token 的 amr 标注认证因素（number_matching）
 2. challenge 绑 RP 上下文：手机端批准页必显——网站名（client）/请求操作/发起 IP 归属/时间，防仿冒钓鱼
 3. 浏览器侧展示：桌面弹窗/扩展同步显示数字+网站名
