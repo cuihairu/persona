@@ -16,13 +16,13 @@ no-daemon stance and session-center's explicit non-goals).
 
 ## Ruling 1: Key custody — acquired and held per process, never transferred
 
-| Entry | Key material source | Holding form |
-| --- | --- | --- |
-| Desktop | user-entered master password / biometrics | in-process memory (from unlock to lock) |
-| CLI | `PERSONA_MASTER_PASSWORD` env at start, or interactive prompt | in-process memory; one-shot processes acquire-and-drop, long-lived ones (agent mode) hold until lock |
-| Bridge NMH host | injected env inherited from the Chrome spawn | each per-message child process holds its own copy in memory |
-| SSH Agent | its own `authenticate` (env / prompt) | in-process memory |
-| Connect | none (reuses the host process, embedded in desktop) | — |
+| Entry           | Key material source                                           | Holding form                                                                                         |
+| --------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Desktop         | user-entered master password / biometrics                     | in-process memory (from unlock to lock)                                                              |
+| CLI             | `PERSONA_MASTER_PASSWORD` env at start, or interactive prompt | in-process memory; one-shot processes acquire-and-drop, long-lived ones (agent mode) hold until lock |
+| Bridge NMH host | injected env inherited from the Chrome spawn                  | each per-message child process holds its own copy in memory                                          |
+| SSH Agent       | its own `authenticate` (env / prompt)                         | in-process memory                                                                                    |
+| Connect         | none (reuses the host process, embedded in desktop)           | —                                                                                                    |
 
 **Ruling**: key material exists **only in the memory of the process that acquired it**;
 no process may hand key material to another. The only thing shared cross-process is session
@@ -32,8 +32,8 @@ Today's CLI / Bridge env injection **conforms** to this ruling (env is one form 
 your own"); a desktop unlock **does not** unlock the CLI — that would require transferring key
 material, which this ruling forbids.
 
-**Corollary (the basis for the revised A1)**: a desktop unlock is *coordinative*, not
-*capability-granting*, toward the CLI — it cannot turn the CLI from "has no key" into
+**Corollary (the basis for the revised A1)**: a desktop unlock is _coordinative_, not
+_capability-granting_, toward the CLI — it cannot turn the CLI from "has no key" into
 "has a key"; it can only decide "may processes that still hold keys use them now".
 
 ## Ruling 2: Where restricted actions execute — everywhere locally in Phase 1
@@ -77,7 +77,7 @@ CREATE TABLE vault_sessions (
 - **Reading**: every cross-process-consistent decision re-reads this row per request (reusing
   the no-cache-window pattern Connect tokens already prove); no file watching.
 - **Writing**: unlock = `epoch+1, locked=0, armed_at=now, absolute_timeout_secs=settings,
-  armed_by=self`; lock = `epoch+1, locked=1` (bumps only on the active→locked transition;
+armed_by=self`; lock = `epoch+1, locked=1` (bumps only on the active→locked transition;
   re-locking while already locked is an idempotent no-op, see `V1-SESSION-004`).
   Concurrent unlock/lock are last-writer-wins and benign — each process holds its own key;
   they do not conflict.
@@ -117,13 +117,13 @@ refused (already true today) and approval requests fail closed (semantics kept b
 "Own source" means the process still holds lawful key material per Ruling 1. Cells are
 evaluated per request against the validity predicate in Ruling 3.
 
-| Entry ↓ / Event → | After desktop unlock | After desktop (or any) lock | After desktop exit | After own short window expires |
-| --- | --- | --- | --- | --- |
-| CLI (with env source) | unchanged; if its local window expired it silently re-arms per Ruling 3 (**no re-prompt**) provided the shared row is active | next protected request **refused** `vault_locked`, **even though env is still present** (the lock ruling follows the shared row) | unchanged (shared row unlocked → keeps working; absolute deadline backstops) | shared row active → silent re-arm; locked → refuse |
-| CLI (no source, interactive) | **stays locked** (desktop unlock transfers no keys); next request prompts as usual | next request refused `vault_locked` | unchanged | prompts for the password (same as today) |
-| Bridge NMH host | unchanged (per-message children re-read the row each request) | next message refused `vault_locked`; extension face shows the locked CTA honestly | unchanged (Chrome and the registered host are unaffected by desktop exit) | children are short-lived and usually expire first; logic same as CLI-with-env |
-| SSH Agent | unchanged; after its local window expires, same silent re-arm rule as CLI | next signing request refused (A2) | unchanged; expires on time | same as CLI with env |
-| Connect (embedded in desktop) | unchanged (token auth already re-reads per request) | keeps returning 503 (existing) | connection refused (process gone) | — |
+| Entry ↓ / Event →             | After desktop unlock                                                                                                         | After desktop (or any) lock                                                                                                      | After desktop exit                                                           | After own short window expires                                                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| CLI (with env source)         | unchanged; if its local window expired it silently re-arms per Ruling 3 (**no re-prompt**) provided the shared row is active | next protected request **refused** `vault_locked`, **even though env is still present** (the lock ruling follows the shared row) | unchanged (shared row unlocked → keeps working; absolute deadline backstops) | shared row active → silent re-arm; locked → refuse                            |
+| CLI (no source, interactive)  | **stays locked** (desktop unlock transfers no keys); next request prompts as usual                                           | next request refused `vault_locked`                                                                                              | unchanged                                                                    | prompts for the password (same as today)                                      |
+| Bridge NMH host               | unchanged (per-message children re-read the row each request)                                                                | next message refused `vault_locked`; extension face shows the locked CTA honestly                                                | unchanged (Chrome and the registered host are unaffected by desktop exit)    | children are short-lived and usually expire first; logic same as CLI-with-env |
+| SSH Agent                     | unchanged; after its local window expires, same silent re-arm rule as CLI                                                    | next signing request refused (A2)                                                                                                | unchanged; expires on time                                                   | same as CLI with env                                                          |
+| Connect (embedded in desktop) | unchanged (token auth already re-reads per request)                                                                          | keeps returning 503 (existing)                                                                                                   | connection refused (process gone)                                            | —                                                                             |
 
 **Desktop itself**: locking clears the key context, session handle, stops monitoring, and
 detaches sync capture (`V1-SESSION-004` moves all of this into `PersonaService::lock()`;
@@ -160,14 +160,14 @@ item); repeated locking is safe (idempotent); re-unlocking requires advancing th
 
 ## Mapping to tickets
 
-| Contract clause | Implementing ticket | Acceptance anchor |
-| --- | --- | --- |
-| Ruling 3 (table + epoch + per-request re-read) | `V1-SESSION-003` | old DB migrates, two connections observe advancement, state store holds session metadata only |
-| Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004` | one lock clears everything, repeat calls safe |
-| Unified predicate and timeout source (incl. the "never" tier) | `V1-SESSION-005` | same config, same result |
-| identity_id semantics / does Connect follow | `V1-SESSION-002` (A3/S15 ruling point) | Connect behavior after switching is in writing |
-| CLI / Bridge / Agent enforce this contract | `V1-SESSION-010/011/012` | next protected request returns the contracted A1/A2 result |
-| Approval primitive merge and desktop approval | `V1-SESSION-013/014` | A5/S16 |
+| Contract clause                                                                   | Implementing ticket                    | Acceptance anchor                                                                             |
+| --------------------------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Ruling 3 (table + epoch + per-request re-read)                                    | `V1-SESSION-003`                       | old DB migrates, two connections observe advancement, state store holds session metadata only |
+| Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004`                       | one lock clears everything, repeat calls safe                                                 |
+| Unified predicate and timeout source (incl. the "never" tier)                     | `V1-SESSION-005`                       | same config, same result                                                                      |
+| identity_id semantics / does Connect follow                                       | `V1-SESSION-002` (A3/S15 ruling point) | Connect behavior after switching is in writing                                                |
+| CLI / Bridge / Agent enforce this contract                                        | `V1-SESSION-010/011/012`               | next protected request returns the contracted A1/A2 result                                    |
+| Approval primitive merge and desktop approval                                     | `V1-SESSION-013/014`                   | A5/S16                                                                                        |
 
 ## Explicit non-goals and open points
 
