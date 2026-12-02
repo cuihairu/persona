@@ -86,8 +86,16 @@ function Write-Manifest($ManifestPath, $BridgeExePath) {
 
 function Set-RegistryHost($RootKey) {
   $keyPath = "HKCU:\Software\$RootKey\NativeMessagingHosts\$HostName"
-  New-Item -Path $keyPath -Force | Out-Null
-  New-ItemProperty -Path $keyPath -Name "" -Value $ManifestPath -PropertyType String -Force | Out-Null
+  # Only create the key when missing: New-Item -Force recreates an existing
+  # key and drops its (default) value, which would wipe a working NMH
+  # registration if a later step failed.
+  if (-not (Test-Path $keyPath)) {
+    New-Item -Path $keyPath | Out-Null
+  }
+  # The registry default value must be written via Set-ItemProperty with the
+  # literal name '(default)': New-ItemProperty rejects an empty -Name on
+  # Windows PowerShell 5.1.
+  Set-ItemProperty -Path $keyPath -Name '(default)' -Value $ManifestPath
 }
 
 if (-not $ExtensionId.Trim()) {
