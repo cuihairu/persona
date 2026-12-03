@@ -153,35 +153,14 @@ async fn seed_rig(tag: &str) -> Rig {
         .await
         .expect("desktop host face must set the active identity");
 
-    let mut cred = desktop
-        .create_credential(
-            identity.id,
-            "Example Login".to_string(),
-            CredentialType::Password,
-            SecurityLevel::High,
-            &CredentialData::Password(persona_core::models::PasswordCredentialData {
-                password: "seeded-password".to_string(),
-                email: Some("alice@example.com".to_string()),
-                security_questions: vec![],
-            }),
-        )
-        .await
-        .expect("desktop host face must seed the password credential");
-    // The suggestion matcher reads the credential's url/username record
-    // fields (same convention as the bridge unit-test seeding).
-    cred.username = Some("alice@example.com".to_string());
-    cred.url = Some("https://example.com/login".to_string());
-    {
-        let db = Database::from_file(&db_path)
-            .await
-            .expect("reopen the vault for the credential record update");
-        use persona_core::storage::CredentialRepository;
-        use persona_core::Repository as _;
-        CredentialRepository::new(db)
-            .update(&cred)
-            .await
-            .expect("desktop host face must attach the url to the credential");
-    }
+    attach_login_credential(
+        &db_path,
+        &mut desktop,
+        identity.id,
+        "Example Login",
+        "https://example.com/login",
+    )
+    .await;
 
     let seed = [0x5Au8; 32];
     let (pub_line, pub_blob) = openssh_pub_line(seed);
@@ -249,6 +228,88 @@ async fn desktop_host(rig: &Rig) -> PersonaService {
         rig.db_path.display()
     );
     service
+}
+
+/// Seed a password login with its url/username record fields set (the
+/// suggestion matcher reads those; `create_credential` only writes the
+/// payload), through the given desktop host face.
+async fn attach_login_credential(
+    db_path: &Path,
+    desktop: &mut PersonaService,
+    identity_id: uuid::Uuid,
+    name: &str,
+    url: &str,
+) -> uuid::Uuid {
+    let mut cred = desktop
+        .create_credential(
+            identity_id,
+            name.to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(persona_core::models::PasswordCredentialData {
+                password: "seeded-password".to_string(),
+                email: Some("alice@example.com".to_string()),
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .expect("desktop host face must seed the password credential");
+    cred.username = Some("alice@example.com".to_string());
+    cred.url = Some(url.to_string());
+    {
+        let db = Database::from_file(db_path)
+            .await
+            .expect("reopen the vault for the credential record update");
+        use persona_core::storage::CredentialRepository;
+        use persona_core::Repository as _;
+        CredentialRepository::new(db)
+            .update(&cred)
+            .await
+            .expect("desktop host face must attach the url to the credential");
+    }
+    cred.id
+}
+
+/// The CLI's own view of the active identity: `persona suggest --json`
+/// reports the workspace authority's active identity name (it reads the
+/// pointer without unlocking — no password involved).
+fn cli_reported_active_identity(rig: &Rig) -> Option<String> {
+    // `suggest` is a global-config command: point it at the workspace's
+    // config.toml explicitly so the db and workspace-path lookups stay in
+    // the rig's sandbox.
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("--config")
+        .arg(rig.ws.join("config.toml"))
+        .args(["suggest", "--json"])
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona suggest");
+    assert!(
+        out.status.success(),
+        "cli client (`persona suggest --json`) failed on {}: {}",
+        rig.ws.display(),
+        output_text(&out)
+    );
+    // The CLI logs INFO lines onto stdout ahead of the JSON payload; parse
+    // from the first brace.
+    let start = out
+        .stdout
+        .iter()
+        .position(|&b| b == b'{')
+        .unwrap_or_else(|| {
+            panic!(
+                "cli client: no JSON object in `suggest --json` output on {}: {}",
+                rig.db_path.display(),
+                output_text(&out)
+            )
+        });
+    let v: Value = serde_json::from_slice(&out.stdout[start..]).unwrap_or_else(|e| {
+        panic!(
+            "cli client: non-JSON `suggest --json` output on {}: {e}",
+            rig.db_path.display()
+        )
+    });
+    v["active"].as_str().map(|s| s.to_string())
 }
 
 fn output_text(out: &std::process::Output) -> String {
@@ -735,4 +796,141 @@ async fn qa004_desktop_lock_refuses_cli_bridge_and_agent_then_reopens() {
     let _ = bridge.kill();
     let _ = bridge.wait();
     daemon.abort();
+}
+
+// ------------------------------------------------------------------ V1-QA-002
+
+/// The active identity is workspace authority plus the shared row's
+/// observable snapshot (session contract ruling 3, V1-SESSION-006/007/008/009):
+/// after the desktop host switches, the CLI's and the bridge's NEXT requests
+/// adopt the new identity — `persona suggest --json` reports the new active
+/// identity name (it reads the workspace authority), and the bridge's
+/// suggestions draw from the new identity's credential pool only.
+#[tokio::test]
+// ENV_LOCK deliberately spans the async body (see qa001).
+#[allow(clippy::await_holding_lock)]
+async fn qa002_desktop_identity_switch_adopts_in_cli_and_bridge_next_requests() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = seed_rig("qa002").await;
+
+    // Second identity with its own credential at a different origin; the
+    // first identity stays active for now.
+    let mut secondary = desktop_host(&rig).await;
+    let identity_b = secondary
+        .create_identity("qa-rig-secondary".to_string(), IdentityType::Personal)
+        .await
+        .expect("desktop host face must create the second identity");
+    attach_login_credential(
+        &rig.db_path,
+        &mut secondary,
+        identity_b.id,
+        "Bank Login",
+        "https://bank.example.com/login",
+    )
+    .await;
+    drop(secondary);
+
+    // ---- baseline: identity A is active for both clients ----
+    let reported = cli_reported_active_identity(&rig);
+    assert_eq!(
+        reported.as_deref(),
+        Some("qa-rig-qa002"),
+        "cli client baseline on {} must report identity A as the active one (got {reported:?})",
+        rig.db_path.display()
+    );
+
+    let mut bridge = spawn_bridge(&rig);
+    let suggestions = bridge_exchange(
+        &mut bridge,
+        "get_suggestions",
+        json!({ "origin": "https://example.com/login" }),
+        &rig,
+    );
+    assert!(
+        suggestions["ok"].as_bool() == Some(true)
+            && suggestions["payload"]["items"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty()),
+        "bridge client baseline on {} must suggest identity A's credential: {suggestions}",
+        rig.db_path.display()
+    );
+
+    // ---- the desktop host switches to identity B (SESSION-007 entry) ----
+    {
+        let desktop = desktop_host(&rig).await;
+        desktop
+            .set_active_identity(identity_b.id)
+            .await
+            .expect("desktop host face must switch the active identity");
+    }
+
+    // Both surfaces moved together (SESSION-009's double-write): the shared
+    // row's observable snapshot and the workspace authority the bridge reads.
+    let db = Database::from_file(&rig.db_path)
+        .await
+        .expect("reopen vault");
+    let service = PersonaService::new(db.clone())
+        .await
+        .expect("reopen service");
+    let row = service
+        .observe_session_state()
+        .await
+        .expect("read session row");
+    assert_eq!(
+        row.identity_id.as_deref(),
+        Some(identity_b.id.to_string().as_str()),
+        "the shared row snapshot on {} must follow the desktop switch",
+        rig.db_path.display()
+    );
+    drop(service);
+    drop(db);
+
+    // CLI: the NEXT request adopts B.
+    let reported = cli_reported_active_identity(&rig);
+    assert_eq!(
+        reported.as_deref(),
+        Some("qa-rig-secondary"),
+        "cli client on {} must adopt the new identity after the desktop switch (got {reported:?})",
+        rig.db_path.display()
+    );
+
+    // Bridge: the NEXT suggestion draws from B's pool — every suggestion
+    // after the switch belongs to B ("Bank Login"); identity A's
+    // "Example Login" left the pool with the switch.
+    let suggestions = bridge_exchange(
+        &mut bridge,
+        "get_suggestions",
+        json!({ "origin": "https://bank.example.com/login" }),
+        &rig,
+    );
+    assert!(
+        suggestions["ok"].as_bool() == Some(true)
+            && suggestions["payload"]["items"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty()),
+        "bridge client on {} must suggest the new identity's credential after the switch: {suggestions}",
+        rig.db_path.display()
+    );
+    let suggestions = bridge_exchange(
+        &mut bridge,
+        "get_suggestions",
+        json!({ "origin": "https://example.com/login" }),
+        &rig,
+    );
+    // The suggestion matcher scores by host suffix, so B's
+    // bank.example.com login legitimately answers an example.com request —
+    // the contract point is that the POOL moved to B: A's credential must
+    // not appear anywhere in the answer.
+    let items = suggestions["payload"]["items"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        suggestions["ok"].as_bool() == Some(true)
+            && items.iter().all(|item| item["title"].as_str() != Some("Example Login")),
+        "bridge client on {} must not suggest the old identity's credential after the switch: {suggestions}",
+        rig.db_path.display()
+    );
+    let _ = bridge.kill();
+    let _ = bridge.wait();
 }
