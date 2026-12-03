@@ -397,3 +397,55 @@ async fn run_cycle_reports_conflict_count_truth() {
     // content); the resolution waits for the user
     assert_eq!(report.materialized, 1);
 }
+
+/// The crash-window reconcile (`V1-SYNC-RECONCILE`, the recovery task
+/// V1-QA-007 registered): a business write whose primary commit landed but
+/// whose oplog enqueue never happened (the capture seam was dead — the
+/// exact state a crash between the two steps leaves behind) is picked up
+/// by the NEXT sync session's backfill, pushed out, and never re-seeded —
+/// the straggler stops being permanently missing sync coverage.
+#[tokio::test]
+async fn backfill_converges_a_straggler_left_by_the_crash_window() {
+    let (db, identity, master) = seeded_db().await;
+    let cred_repo = CredentialRepository::new(db.clone());
+    store_credential(&cred_repo, identity.id, "synced", &master, "one").await;
+
+    // Session A syncs normally: the oplog learns "synced" and pushes it.
+    let (session_a, pushed_log) = session_for(&db, Uuid::new_v4(), GroupKey::generate().unwrap());
+    assert_eq!(session_a.backfill_existing(&master).await.unwrap(), 1);
+    let report = session_a.run_cycle(&master).await.unwrap();
+    assert_eq!(report.pushed, 1);
+
+    // The crash window: a business row commits while no capture seam is
+    // mounted — the row exists, the oplog never learns about it (this is
+    // the write the qa007 rig proved the capture alone cannot recover).
+    store_credential(&cred_repo, identity.id, "straggler", &master, "two").await;
+    let straggler = cred_repo
+        .list_all()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name == "straggler")
+        .expect("straggler row committed");
+
+    // The next sync session (fresh open, same db): backfill seeds exactly
+    // the straggler — the already-queued item is skipped by the oplog's
+    // item set, so no duplicate goes out.
+    let (session_b, pushed_log_b) = session_for(&db, Uuid::new_v4(), GroupKey::generate().unwrap());
+    assert_eq!(session_b.backfill_existing(&master).await.unwrap(), 1);
+    let report = session_b.run_cycle(&master).await.unwrap();
+    assert_eq!(report.pushed, 1);
+
+    // The next session's remote saw the straggler: its sync coverage is
+    // restored (session A's log shows the original item; each session here
+    // drives its own MemRemote).
+    assert_eq!(pushed_log.lock().unwrap().len(), 1);
+    {
+        let pushed = pushed_log_b.lock().unwrap();
+        assert_eq!(pushed.len(), 1);
+        assert!(pushed.iter().any(|op| op.item_id == straggler.id));
+    }
+
+    // And a rerun stays quiet (idempotent, nothing re-seeded).
+    assert_eq!(session_b.backfill_existing(&master).await.unwrap(), 0);
+}
