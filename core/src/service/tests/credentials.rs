@@ -87,7 +87,7 @@ async fn custom_fields_locked_vault_fails_closed() {
     )];
     service.set_custom_fields(&cred.id, fields).await.unwrap();
 
-    service.lock();
+    service.lock().await;
     assert!(service.custom_fields(&cred.id).await.is_err());
     assert!(service
         .set_custom_fields(&cred.id, Vec::new())

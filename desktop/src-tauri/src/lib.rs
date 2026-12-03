@@ -164,8 +164,7 @@ fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> Result<(), Box<dyn std:
                 tauri::async_runtime::spawn(async move {
                     let mut guard = service.lock().await;
                     if let Some(service) = guard.as_mut() {
-                        let _ = service.force_lock_session().await;
-                        service.lock();
+                        service.lock().await;
                     }
                 });
             }

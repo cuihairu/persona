@@ -287,7 +287,7 @@ async fn connect_hides_archived_items_and_gates_when_locked() {
     assert!(items.iter().all(|c| c.id != cred.id));
 
     // When locked, both data plane and admin surface follow the 503 semantics (VaultLocked)
-    service.lock();
+    service.lock().await;
     let err = service
         .connect_get_item_data(&token_of(&all), &cred.id)
         .await

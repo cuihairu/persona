@@ -164,7 +164,7 @@ async fn test_get_master_encryption_service_reports_locked() {
     // same error surfaces.
     service.initialize_user("master-pin").await.unwrap();
     assert!(service.get_master_encryption_service().is_ok());
-    service.lock();
+    service.lock().await;
     let err = service
         .get_master_encryption_service()
         .err()
@@ -694,4 +694,133 @@ async fn identity_snapshot_is_observable_across_connections() {
     service.set_session_identity(None).await.unwrap();
     let row = watcher.observe_session_state().await.unwrap();
     assert_eq!(row.identity_id, None);
+}
+
+/// V1-SESSION-004: one `lock()` call sweeps everything — the manager-side
+/// session (Locked event + audit while the handle is still known), monitoring,
+/// the session handle itself, and the local crypto context. The Locked event
+/// fires from a spawned task, so the assertion polls.
+#[tokio::test]
+async fn lock_sweeps_session_handle_monitoring_and_keys_in_one_call() {
+    let (_db, mut service) = unlocked_service().await;
+    assert!(matches!(
+        service.authenticate_user("master-pin").await.unwrap(),
+        crate::auth::AuthResult::Success
+    ));
+
+    let events: Arc<Mutex<Vec<crate::auth::AutoLockEvent>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    service
+        .register_auto_lock_callback(Arc::new(move |event| {
+            sink.lock().unwrap().push(event);
+        }))
+        .await;
+    service.start_auto_lock_monitoring().await.unwrap();
+
+    service.lock().await;
+
+    assert!(!service.is_unlocked());
+    assert!(service.current_user.is_none());
+    // No user + no handle left: the session surface is empty.
+    assert!(service.get_user_sessions().await.unwrap().is_empty());
+    assert!(!service.is_session_locked().await);
+
+    // The manager-side lock fired its Locked event (spawned task — poll).
+    crate::events::testing::eventually(|| {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, crate::auth::AutoLockEvent::Locked { .. }))
+    })
+    .await;
+
+    // The manager's SessionLocked audit landed while the handle was known.
+    let audits = service
+        .audit_repo
+        .find_by_action(&AuditAction::SessionLocked)
+        .await
+        .unwrap();
+    assert!(
+        !audits.is_empty(),
+        "lock must audit SessionLocked while the handle is known"
+    );
+}
+
+/// V1-SESSION-004: `lock()` detaches the sync capture (it holds the group
+/// key) and advances the shared row exactly once — a repeated lock call is a
+/// no-op (epoch preserved), and an independent connection observes both.
+#[tokio::test]
+async fn lock_detaches_sync_capture_and_repeated_calls_stay_safe() {
+    struct RecordingCapture(Arc<Mutex<Vec<String>>>);
+
+    #[async_trait::async_trait]
+    impl crate::sync::capture::SyncCapture for RecordingCapture {
+        async fn capture(
+            &self,
+            _item_id: Uuid,
+            kind: crate::sync::oplog::ItemKind,
+            op: crate::sync::oplog::OpType,
+            _ciphertext: Option<Vec<u8>>,
+            _item_key: Option<zeroize::Zeroizing<[u8; 32]>>,
+        ) {
+            self.0.lock().unwrap().push(format!("{kind:?}:{op:?}"));
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::from_file(dir.path().join("sweep.vault"))
+        .await
+        .unwrap();
+    db.migrate().await.unwrap();
+    let mut service = PersonaService::new(db).await.unwrap();
+    let watcher_db = Database::from_file(dir.path().join("sweep.vault"))
+        .await
+        .unwrap();
+    let watcher = PersonaService::new(watcher_db).await.unwrap();
+
+    service.initialize_user("master-pin").await.unwrap();
+    assert!(matches!(
+        service.authenticate_user("master-pin").await.unwrap(),
+        crate::auth::AuthResult::Success
+    ));
+    service.advance_unlocked_session("desktop").await.unwrap();
+
+    // Identity first (capture not attached yet), then attach, then write.
+    let identity = service
+        .create_identity("Sweep".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    service
+        .attach_sync_capture(Some(Arc::new(RecordingCapture(log.clone()))))
+        .await;
+    seed_credential(&service, identity.id, "Synced", CredentialType::Password).await;
+    assert_eq!(*log.lock().unwrap(), vec!["Credential:Put".to_string()]);
+
+    // First lock: shared row advances to locked, capture detached.
+    service.lock().await;
+    let row = watcher.observe_session_state().await.unwrap();
+    assert!(row.locked);
+    assert_eq!(row.unlock_epoch, 2);
+    assert!(!service.is_unlocked());
+
+    // Repeated lock: safe no-op — epoch not bumped again.
+    service.lock().await;
+    let row = watcher.observe_session_state().await.unwrap();
+    assert!(row.locked);
+    assert_eq!(row.unlock_epoch, 2);
+
+    // Re-login and write: the capture was detached by the lock and is NOT
+    // re-attached by a mere unlock (hosts reattach on their sync paths).
+    assert!(matches!(
+        service.authenticate_user("master-pin").await.unwrap(),
+        crate::auth::AuthResult::Success
+    ));
+    seed_credential(&service, identity.id, "Unsynced", CredentialType::Password).await;
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec!["Credential:Put".to_string()],
+        "lock must detach the sync capture"
+    );
 }

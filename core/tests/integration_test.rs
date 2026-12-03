@@ -81,7 +81,7 @@ async fn test_complete_identity_workflow() -> Result<()> {
     );
 
     // Step 8: Test locking and unlocking
-    service.lock();
+    service.lock().await;
     assert!(!service.is_unlocked());
     println!("✓ Service locked successfully");
 

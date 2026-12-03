@@ -76,7 +76,7 @@ pub(crate) async fn register_auto_lock_bridge<R: tauri::Runtime>(
             tauri::async_runtime::spawn(async move {
                 let mut guard = service_arc.lock().await;
                 if let Some(service) = guard.as_mut() {
-                    service.lock();
+                    service.lock().await;
                 }
             });
         }
@@ -315,10 +315,10 @@ pub async fn lock_service(
 ) -> std::result::Result<ApiResponse<bool>, String> {
     let mut service_guard = state.service.lock().await;
     if let Some(service) = service_guard.as_mut() {
-        service.lock();
-        // The capture seam holds the group key and must not survive a lock;
-        // it is reassembled on the next sync_now
-        service.attach_sync_capture(None).await;
+        // V1-SESSION-004: core lock() owns the full sweep (keys, session
+        // handles, monitoring, sync capture, shared row); the host layer no
+        // longer compensates piece by piece.
+        service.lock().await;
         Ok(ApiResponse::success(true))
     } else {
         Ok(ApiResponse::error("Service not initialized".to_string()))

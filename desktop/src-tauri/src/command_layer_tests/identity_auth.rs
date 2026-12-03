@@ -340,7 +340,7 @@ async fn auto_lock_event_bridge_force_locks_on_locked_event() {
         // authentication time); run one lock -> authenticate to create the
         // session, matching the frontend's real "init -> lock -> unlock again"
         // chain.
-        service.lock();
+        service.lock().await;
         let result = service.authenticate_user("correct-horse").await.unwrap();
         assert!(matches!(result, persona_core::AuthResult::Success));
 

@@ -29,7 +29,7 @@ async fn test_user_lifecycle_and_auth_paths() {
     );
 
     // Locking clears the in-memory key; ops are refused until re-unlock.
-    service.lock();
+    service.lock().await;
     assert!(!service.is_unlocked());
     assert!(service.current_user.is_none());
 
@@ -361,7 +361,7 @@ async fn test_biometric_wrap_unlocks_vault_end_to_end() {
         .await
         .unwrap();
     let cred = seed_credential(&service, identity.id, "Wrapped", CredentialType::Password).await;
-    service.lock();
+    service.lock().await;
 
     let wrapper = MockKeyWrapper::default();
     let master_key = service
@@ -409,7 +409,7 @@ async fn test_authenticate_with_master_key_respects_password_path_gates() {
     // hardware already authenticated the user) but yields no data —
     // proof the key is genuinely the encryption key, not a bypass.
     let (_db, mut service) = unlocked_service().await;
-    service.lock();
+    service.lock().await;
     let wrapper = MockKeyWrapper::default();
     let good = service
         .derive_master_key_for_wrap("master-pin")
@@ -444,7 +444,7 @@ async fn test_authenticate_with_master_key_does_not_bypass_lockout() {
         .derive_master_key_for_wrap("master-pin")
         .await
         .unwrap();
-    service.lock();
+    service.lock().await;
     for _ in 0..5 {
         assert_eq!(
             service.authenticate_user("wrong").await.unwrap(),
@@ -473,7 +473,7 @@ async fn test_authenticate_with_master_key_honors_forced_rotation() {
         .derive_master_key_for_wrap("master-pin")
         .await
         .unwrap();
-    service.lock();
+    service.lock().await;
 
     assert_eq!(
         service
@@ -504,7 +504,7 @@ async fn test_derive_master_key_for_wrap_requires_a_user() {
 #[tokio::test]
 async fn test_unlock_with_master_key_touches_activity() {
     let (_db, mut service) = unlocked_service().await;
-    service.lock();
+    service.lock().await;
     assert!(!service.is_unlocked());
     service.unlock_with_master_key(&[3u8; 32]).unwrap();
     assert!(service.is_unlocked());

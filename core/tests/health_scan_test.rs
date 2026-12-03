@@ -220,7 +220,7 @@ async fn scan_health_requires_unlocked_service() -> Result<()> {
 
     let mut service = PersonaService::new(db).await?;
     service.initialize_user("master_pw_123").await?;
-    service.lock();
+    service.lock().await;
 
     let result = service.scan_health(HealthScanConfig::default()).await;
     assert!(result.is_err(), "locked service must not scan");

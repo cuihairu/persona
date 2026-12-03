@@ -186,7 +186,7 @@ async fn test_full_persona_workflow() {
     assert_eq!(stats.active_credentials, 3);
 
     // Test lock/unlock cycle
-    service.lock();
+    service.lock().await;
     assert!(!service.is_unlocked());
 
     // Should fail when locked

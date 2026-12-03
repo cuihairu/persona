@@ -63,15 +63,29 @@ impl PersonaService {
         Ok(())
     }
 
-    /// Lock the service and clear encryption keys
-    pub fn lock(&mut self) {
+    /// Lock the service — the single cleanup point hosts call into
+    /// (V1-SESSION-004). One call sweeps everything a lock must clear:
+    /// the manager-side session (Locked event + audit while the handle is
+    /// still known), background monitoring, the session handle itself, the
+    /// sync capture seam (it holds the group key), the shared cross-process
+    /// row, and the local crypto context. Idempotent: on an already-locked
+    /// service every step is a no-op (the shared row only transitions on
+    /// active→locked, so a re-lock never bumps the epoch).
+    ///
+    /// Best-effort except the last step: a storage failure while writing the
+    /// shared row is logged, never allowed to keep key material alive — the
+    /// local clears at the bottom run unconditionally.
+    pub async fn lock(&mut self) {
+        let _ = self.force_lock_session().await;
+        self.stop_auto_lock_monitoring().await;
+        *self.current_session_id.write().await = None;
+        self.attach_sync_capture(None).await;
+        if let Err(e) = self.mark_session_locked().await {
+            tracing::warn!("shared session row lock write failed: {e}");
+        }
         self.master_encryption = None;
         *self.last_activity.lock().unwrap() = None;
         self.current_user = None;
-
-        // Note: In async context, this should be handled differently
-        // For now, we just clear the session ID
-        // *self.current_session_id.write().await = None; // This requires async
     }
 
     /// Check if the service is unlocked
