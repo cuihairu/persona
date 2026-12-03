@@ -158,8 +158,19 @@ impl PersonaService {
     }
 
     /// Configure auto-lock timeout (seconds).
+    ///
+    /// Single-source discipline (V1-SESSION-005): the plain duration setter
+    /// and [`Self::configure_auto_lock`] land in the same state — the
+    /// manager-side monitor is synced here too (narrow update: only the
+    /// inactivity field, the rest of the base config preserved), and the
+    /// shared-row absolute cap derives from this same value at arm time.
+    /// `Duration::MAX` (the "never" tier hosts pass, e.g. the CLI's
+    /// 0→MAX mapping) maps to `u64::MAX`: the monitor's idle check can
+    /// never fire, matching the local window that never expires.
     pub fn set_auto_lock_timeout(&mut self, timeout: std::time::Duration) {
         self.auto_lock_timeout = timeout;
+        self.auto_lock_manager
+            .set_inactivity_timeout_secs(timeout.as_secs());
     }
 
     /// Current inactivity auto-lock timeout in seconds.
@@ -174,7 +185,18 @@ impl PersonaService {
 
     /// Configure auto-lock settings
     pub async fn configure_auto_lock(&mut self, config: crate::auth::AutoLockConfig) -> Result<()> {
-        self.auto_lock_timeout = Duration::from_secs(config.inactivity_timeout_secs);
+        // The "never" tier maps to Duration::MAX here too (V1-SESSION-005):
+        // the plain-duration path (CLI's 0→MAX) and the config path must give
+        // the same result for the same semantic value — 0 in the config means
+        // "never auto-lock" (the manager keeps 0 = disabled, the monitor gate
+        // never fires), while a 0 service-side duration would make
+        // `is_unlocked` (elapsed < timeout) false forever: disabled becoming
+        // always-locked is the trap both entry points must avoid.
+        self.auto_lock_timeout = if config.inactivity_timeout_secs == 0 {
+            Duration::MAX
+        } else {
+            Duration::from_secs(config.inactivity_timeout_secs)
+        };
         // Sync into the manager (including require_reauth_sensitive / sensitive_operation_timeout_secs):
         // the manager cannot be rebuilt — a rebuild would drop the sessions it manages, its
         // background tasks, and its callbacks. Previously only the timeout copy was updated, so
@@ -482,9 +504,15 @@ impl PersonaService {
     pub async fn advance_unlocked_session(&self, armed_by: &str) -> Result<()> {
         let now = chrono::Utc::now().to_rfc3339();
         // The "never" auto-lock tier must never expire: encode the absolute
-        // cap as i64::MAX so the deadline predicate can never fire.
+        // cap as i64::MAX so the deadline predicate can never fire. The
+        // Duration::MAX encoding hosts pass saturates here too (u64::MAX as
+        // i64 would wrap negative — an armed row that expires immediately).
         let secs = self.auto_lock_timeout.as_secs();
-        let timeout_secs = if secs == 0 { i64::MAX } else { secs as i64 };
+        let timeout_secs = if secs == 0 {
+            i64::MAX
+        } else {
+            i64::try_from(secs).unwrap_or(i64::MAX)
+        };
         sqlx::query(
             "INSERT INTO vault_sessions
                 (id, unlock_epoch, locked, armed_at, absolute_timeout_secs, armed_by, updated_at)

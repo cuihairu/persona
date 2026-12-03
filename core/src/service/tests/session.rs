@@ -824,3 +824,74 @@ async fn lock_detaches_sync_capture_and_repeated_calls_stay_safe() {
         "lock must detach the sync capture"
     );
 }
+
+/// V1-SESSION-005: the two auto-lock setters converge on one source. The
+/// plain duration setter syncs the manager's inactivity field (narrowly —
+/// the rest of the base config survives), so a host configuring the plain
+/// duration lands in the same state as a `configure_auto_lock` caller.
+#[tokio::test]
+async fn auto_lock_timeout_setters_converge_on_one_source() {
+    let (_db, mut service) = unlocked_service().await;
+    service
+        .configure_auto_lock(crate::auth::AutoLockConfig {
+            inactivity_timeout_secs: 60,
+            absolute_timeout_secs: 7200,
+            require_reauth_sensitive: true,
+            sensitive_operation_timeout_secs: 120,
+        })
+        .await
+        .unwrap();
+    assert_eq!(service.inactivity_timeout_secs(), 60);
+
+    // The plain setter updates the manager's inactivity field and nothing
+    // else: sensitive re-auth and the absolute cap are preserved.
+    service.set_auto_lock_timeout(std::time::Duration::from_secs(120));
+    assert_eq!(service.inactivity_timeout_secs(), 120);
+    let base = service.auto_lock_manager.base_config();
+    assert_eq!(base.inactivity_timeout_secs, 120);
+    assert_eq!(base.absolute_timeout_secs, 7200);
+    assert!(base.require_reauth_sensitive);
+    assert_eq!(base.sensitive_operation_timeout_secs, 120);
+}
+
+/// V1-SESSION-005: the "never" tier gives the same result through both
+/// setters — the local window never expires and the shared-row absolute cap
+/// saturates to i64::MAX (a u64::MAX duration must not wrap negative).
+#[tokio::test]
+async fn never_tier_converges_across_both_setters() {
+    let (_db, mut service) = unlocked_service().await;
+
+    // Config path: 0 = never → service-side Duration::MAX (not ZERO, which
+    // would make is_unlocked false forever), manager keeps 0 = disabled.
+    service
+        .configure_auto_lock(crate::auth::AutoLockConfig {
+            inactivity_timeout_secs: 0,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(service.auto_lock_timeout, std::time::Duration::MAX);
+    assert_eq!(
+        service
+            .auto_lock_manager
+            .base_config()
+            .inactivity_timeout_secs,
+        0
+    );
+
+    // Plain path: Duration::MAX → manager u64::MAX (idle check never fires).
+    service.set_auto_lock_timeout(std::time::Duration::MAX);
+    assert_eq!(
+        service
+            .auto_lock_manager
+            .base_config()
+            .inactivity_timeout_secs,
+        u64::MAX
+    );
+
+    // The shared-row cap saturates: u64::MAX as i64 would wrap negative and
+    // arm a row that expires immediately.
+    service.advance_unlocked_session("cli").await.unwrap();
+    let row = service.observe_session_state().await.unwrap();
+    assert_eq!(row.absolute_timeout_secs, i64::MAX);
+}

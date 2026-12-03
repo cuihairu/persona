@@ -51,6 +51,31 @@ impl AutoLockManager {
         config.base = base;
     }
 
+    /// Narrow update of only the inactivity timeout (V1-SESSION-005): hosts
+    /// that configure the plain service-level duration
+    /// ([`crate::PersonaService::set_auto_lock_timeout`]) land in the same
+    /// manager state as [`Self::update_base_config`] callers — the other base
+    /// fields (absolute cap, sensitive re-auth) are preserved, so the
+    /// background monitor never runs on a stale default while the local
+    /// window was reconfigured.
+    pub fn set_inactivity_timeout_secs(&self, secs: u64) {
+        let mut config = self
+            .config
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        config.base.inactivity_timeout_secs = secs;
+    }
+
+    /// Current base configuration (observability of the unified source; the
+    /// tests for V1-SESSION-005 assert the convergence through it).
+    pub fn base_config(&self) -> AutoLockConfig {
+        self.config
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .base
+            .clone()
+    }
+
     /// Set audit repository for logging
     pub fn with_audit_repo(mut self, audit_repo: AuditLogRepository) -> Self {
         self.audit_repo = Some(audit_repo);
