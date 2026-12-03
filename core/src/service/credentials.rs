@@ -10,6 +10,43 @@ impl PersonaService {
         security_level: SecurityLevel,
         credential_data: &CredentialData,
     ) -> Result<Credential> {
+        self.create_credential_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            identity_id,
+            name,
+            credential_type,
+            security_level,
+            credential_data,
+        )
+        .await
+    }
+
+    /// Principal-aware create (`V1-AUTHZ-004`): the concrete target
+    /// (identity + type) is judged by the unified ruling before any key
+    /// material is derived or any row is written, so a refusal leaves no
+    /// state change.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_credential_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        identity_id: Uuid,
+        name: String,
+        credential_type: CredentialType,
+        security_level: SecurityLevel,
+        credential_data: &CredentialData,
+    ) -> Result<Credential> {
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id,
+                credential_type: credential_type.clone(),
+            },
+            AuthzAction::Create,
+        )
+        .await?;
         self.ensure_unlocked()?;
         self.touch_activity();
         let master_encryption = self.get_master_encryption_service()?;
@@ -257,7 +294,43 @@ impl PersonaService {
 
     /// Update a credential
     pub async fn update_credential(&self, credential: &Credential) -> Result<Credential> {
+        self.update_credential_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            credential,
+        )
+        .await
+    }
+
+    /// Principal-aware metadata edit (`V1-AUTHZ-004`): the ruling judges the
+    /// row's concrete target before the write, so a refusal changes nothing
+    /// (no row write, no history record, no audit entry).
+    pub async fn update_credential_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential: &Credential,
+    ) -> Result<Credential> {
+        // The lock gate stays first: a locked vault refuses the operation
+        // outright, even for an id that does not exist (no existence oracle).
         self.ensure_unlocked()?;
+        let existing_row = self
+            .credential_repo
+            .find_by_id(&credential.id)
+            .await?
+            .ok_or_else(|| {
+                PersonaError::NotFound(format!("credential {} not found", credential.id))
+            })?;
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: existing_row.identity_id,
+                credential_type: existing_row.credential_type.clone(),
+            },
+            AuthzAction::Update,
+        )
+        .await?;
         self.touch_activity();
         // Item history needs the pre-change snapshot for the field-level diff
         let existing = self.credential_repo.find_by_id(&credential.id).await?;
@@ -418,14 +491,38 @@ impl PersonaService {
 
     /// Delete a credential
     pub async fn delete_credential(&self, id: &Uuid) -> Result<bool> {
+        self.delete_credential_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, id)
+            .await
+    }
+
+    /// Principal-aware delete (`V1-AUTHZ-004`): the ruling judges the row's
+    /// concrete target before any cascade starts, so a refusal leaves the
+    /// credential, its attachments and its audit references untouched.
+    pub async fn delete_credential_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        id: &Uuid,
+    ) -> Result<bool> {
+        // The lock gate stays first: a locked vault refuses the operation
+        // outright, even for an id that does not exist (no existence oracle).
         self.ensure_unlocked()?;
-        self.touch_activity();
         // Fetch the credential up-front so we can detach audit logs and keep useful context.
         let existing = self.credential_repo.find_by_id(id).await?;
-        if existing.is_none() {
+        let Some(existing) = existing else {
             return Ok(false);
-        }
-        let existing = existing.unwrap();
+        };
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: existing.identity_id,
+                credential_type: existing.credential_type.clone(),
+            },
+            AuthzAction::Delete,
+        )
+        .await?;
+        self.touch_activity();
 
         let _ = self.audit_repo.clear_credential_reference(id).await?;
 

@@ -905,3 +905,222 @@ async fn secret_disclosure_matches_the_real_resource_and_refuses_out_of_scope() 
         "a refused disclosure must not audit as decrypted"
     );
 }
+
+#[tokio::test]
+async fn write_rulings_judge_the_concrete_target_and_refusals_change_nothing() {
+    use crate::authz::{AuthzContext, AuthzPrincipal};
+
+    let (service, db) = connect_fixture().await;
+    let identity_a = service
+        .create_identity("Write A".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let identity_b = service
+        .create_identity("Write B".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let cred = service
+        .create_credential(
+            identity_a.id,
+            "Write Target".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "write-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+
+    // Generous read+use verbs across ALL identities and types: writes are
+    // still not grantable, so even an in-scope token cannot create or edit.
+    let token_all = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![],
+            item_types: vec![],
+            verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+        },
+    };
+    // Strictly out-of-scope token (different identity): resource-matched
+    // refusals, one row per probe.
+    let token_b = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity_b.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+        },
+    };
+
+    let count_rows = |label: &'static str| {
+        let db = &db;
+        async move {
+            let (rows,) = sqlx::query_as::<_, (i64,)>(
+                "SELECT COUNT(*) FROM credentials WHERE identity_id = ?",
+            )
+            .bind(identity_a.id.to_string())
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+            let (created,) = sqlx::query_as::<_, (i64,)>(
+                "SELECT COUNT(*) FROM audit_logs WHERE action = 'credential_created'",
+            )
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+            (label, rows, created)
+        }
+    };
+
+    // 1. Create is not grantable to any token, even fully in scope.
+    let err = service
+        .create_credential_as(
+            &token_all,
+            AuthzContext::CONNECT,
+            identity_a.id,
+            "Injected".to_string(),
+            CredentialType::Password,
+            SecurityLevel::Low,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "nope".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+    let (label, rows, created) = count_rows("after refused create").await;
+    assert_eq!(rows, 1, "{label}: no row may appear");
+    assert_eq!(created, 1, "{label}: no extra created audit");
+
+    // 2. Out-of-scope token cannot edit metadata: the row-matched ruling
+    // judges the credential's real identity before any write or history.
+    let mut hijacked = service.get_credential(&cred.id).await.unwrap().unwrap();
+    hijacked.name = "Hijacked".to_string();
+    let (history_before,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM change_history WHERE entity_type = 'credential' AND entity_id = ?",
+    )
+    .bind(cred.id.to_string())
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    let err = service
+        .update_credential_as(&token_b, AuthzContext::CONNECT, &hijacked)
+        .await
+        .unwrap_err();
+    // Token writes die at the verb ruling (writes are not grantable to
+    // connect tokens at all) — the row write never starts.
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+    let still = service.get_credential(&cred.id).await.unwrap().unwrap();
+    assert_eq!(still.name, "Write Target", "refused edit must not rename");
+    let (history_after,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM change_history WHERE entity_type = 'credential' AND entity_id = ?",
+    )
+    .bind(cred.id.to_string())
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        history_before, history_after,
+        "no history row for a refusal"
+    );
+
+    // 3. Out-of-scope token cannot delete: the cascade (audit detach,
+    // attachments, history, tombstone) must not even start.
+    let (audit_refs_before,) =
+        sqlx::query_as::<_, (i64,)>("SELECT COUNT(*) FROM audit_logs WHERE credential_id = ?")
+            .bind(cred.id.to_string())
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert!(audit_refs_before > 0, "the create audit references the row");
+    let err = service
+        .delete_credential_as(&token_b, AuthzContext::CONNECT, &cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+    let (audit_refs_after,) =
+        sqlx::query_as::<_, (i64,)>("SELECT COUNT(*) FROM audit_logs WHERE credential_id = ?")
+            .bind(cred.id.to_string())
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        audit_refs_before, audit_refs_after,
+        "refused delete must not detach audit references"
+    );
+    assert!(
+        service.get_credential(&cred.id).await.unwrap().is_some(),
+        "refused delete must not remove the row"
+    );
+
+    // 4. The agent key bound to this very credential is sign-only: even a
+    // perfectly row-matched principal cannot delete its own key's row.
+    let agent = AuthzPrincipal::AgentKey {
+        credential_id: cred.id,
+        identity_id: identity_a.id,
+    };
+    let err = service
+        .delete_credential_as(&agent, AuthzContext::AGENT, &cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::Forbidden(_))
+        ),
+        "{err}"
+    );
+    assert!(service.get_credential(&cred.id).await.unwrap().is_some());
+
+    // 5. The local session still creates, edits and deletes through the same
+    // principal-aware paths (delegation wiring, full success path).
+    let scratch = service
+        .create_credential_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            identity_b.id,
+            "Local Scratch".to_string(),
+            CredentialType::Password,
+            SecurityLevel::Low,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "local-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("local create must pass: {e}"));
+    let mut renamed = service.get_credential(&scratch.id).await.unwrap().unwrap();
+    renamed.name = "Local Renamed".to_string();
+    let updated = service
+        .update_credential_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, &renamed)
+        .await
+        .unwrap_or_else(|e| panic!("local edit must pass: {e}"));
+    assert_eq!(updated.name, "Local Renamed");
+    assert!(
+        service
+            .delete_credential_as(
+                &AuthzPrincipal::LocalSession,
+                AuthzContext::LOCAL,
+                &scratch.id
+            )
+            .await
+            .unwrap_or_else(|e| panic!("local delete must pass: {e}")),
+        "local delete must report the row removed"
+    );
+    let (label, rows, created) = count_rows("after local paths").await;
+    assert_eq!(rows, 1, "{label}: identity_a keeps exactly its own row");
+    assert_eq!(created, 2, "{label}: only the local create audited");
+}
