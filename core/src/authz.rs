@@ -192,8 +192,8 @@ impl Default for TierProtectionPolicy {
 impl TierProtectionPolicy {
     /// The shipped default for a tier (`V1-SEC-003`): every knob granted,
     /// and only the Sensitive tier carries an operation re-auth window.
-    /// RootSecret stays on the plain baseline until its independent unlock
-    /// lands (`V1-SEC-005`).
+    /// RootSecret's protection is the independent unlock layer itself
+    /// (`V1-SEC-005` — the service-level root gate), not a policy knob.
     pub fn for_tier(tier: ProtectionTier) -> Self {
         match tier {
             ProtectionTier::Normal | ProtectionTier::RootSecret => Self::default(),
