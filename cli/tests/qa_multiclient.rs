@@ -621,7 +621,9 @@ async fn qa003_desktop_unlock_coordinates_env_cli_and_leaves_sourceless_cli_lock
     let db = Database::from_file(&rig.db_path)
         .await
         .expect("reopen vault");
-    let service = PersonaService::new(db).await.expect("reopen service");
+    let service = PersonaService::new(db.clone())
+        .await
+        .expect("reopen service");
     let row = service
         .observe_session_state()
         .await
@@ -1157,4 +1159,357 @@ fn read_serve_port(serve: &mut std::process::Child, rig: &Rig) -> u16 {
             db.display()
         )
     })
+}
+
+// ------------------------------------------------------------------ V1-QA-006
+
+/// Restart recovery per the session contract (todo V1-QA-006): a process
+/// dying mid-life is not a lock (ruling 4) — the shared row keeps its state
+/// and every NEW process must authenticate with its own key material; a
+/// locked row stays locked across restarts and only a fresh authentication
+/// moves it.
+#[tokio::test]
+// ENV_LOCK deliberately spans the async body (see qa001).
+#[allow(clippy::await_holding_lock)]
+async fn qa006_restart_requires_reauthentication_per_the_session_contract() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = seed_rig("qa006").await;
+
+    // ---- scenario B: abnormal termination while unlocked ----
+    // A bridge subprocess unlocks the row (its status poll authenticates and
+    // arms it tagged bridge), then it is killed mid-life with SIGKILL.
+    let mut bridge = spawn_bridge(&rig);
+    let status = bridge_exchange(&mut bridge, "status", json!({}), &rig);
+    assert!(
+        status["ok"].as_bool() == Some(true),
+        "bridge client status must arm the row on {}: {:?}",
+        rig.db_path.display(),
+        status["error"]
+    );
+    let _ = bridge.kill();
+    let _ = bridge.wait();
+
+    // Ruling 4: the death is not a lock. The row survives active, still
+    // tagged with its (now dead) armer.
+    let db = Database::from_file(&rig.db_path)
+        .await
+        .expect("reopen vault");
+    let service = PersonaService::new(db.clone())
+        .await
+        .expect("reopen service");
+    let row = service
+        .observe_session_state()
+        .await
+        .expect("read session row after the abnormal exit");
+    assert!(
+        !row.locked,
+        "an abnormal exit must NOT lock the shared row on {}",
+        rig.db_path.display()
+    );
+    assert_eq!(
+        row.armed_by.as_deref(),
+        Some("bridge"),
+        "the row on {} must keep the dead armer's tag after an abnormal exit",
+        rig.db_path.display()
+    );
+    drop(service);
+    drop(db);
+
+    // A fresh CLI process (the "restart") holds no key material: without a
+    // source it stays on the prompt path — the active row does not transfer
+    // keys to a new process.
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        !out.status.success(),
+        "a restarted CLI without a source must not inherit the unlocked row on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+    assert!(
+        !output_text(&out).contains("The vault is locked"),
+        "a restarted CLI without a source must hit the prompt path, not the lock gate, on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+
+    // With its own env source the restarted CLI re-authenticates itself (A1's
+    // lawful source holder), which is exactly the required re-authentication.
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        out.status.success(),
+        "a restarted CLI with its own env source must re-authenticate successfully on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+    let db = Database::from_file(&rig.db_path)
+        .await
+        .expect("reopen vault");
+    let service = PersonaService::new(db.clone())
+        .await
+        .expect("reopen service");
+    let row = service
+        .observe_session_state()
+        .await
+        .expect("read session row");
+    assert_eq!(
+        row.armed_by.as_deref(),
+        Some("cli"),
+        "the restarted CLI's re-authentication must be the last armer on {}",
+        rig.db_path.display()
+    );
+    drop(service);
+    drop(db);
+
+    // ---- scenario A: locked, then restart ----
+    let mut desktop = desktop_host(&rig).await;
+    desktop.lock().await;
+    drop(desktop);
+
+    // The lock persists across the restart. A restarted CLI is refused by
+    // the gate BEFORE any password is read — so a WRONG password and the
+    // CORRECT password get the identical refusal (a locked row gives no
+    // password oracle). Re-unlocking is a deliberate unlock client's action
+    // (the desktop unlock screen / agent key load construct the service
+    // ungated), not something an ordinary protected command can do.
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", "not-the-password")
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        !out.status.success() && output_text(&out).contains("The vault is locked"),
+        "a restarted CLI with a wrong password must get the lock verdict on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        !out.status.success() && output_text(&out).contains("The vault is locked"),
+        "a restarted CLI must stay refused after the lock even with the correct password on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+
+    // The deliberate unlock client (the same ungated-construct +
+    // authenticate entry the desktop unlock screen drives) re-arms the row.
+    let _desktop = desktop_host(&rig).await;
+
+    // Now the restarted CLI's protected request behaves per A1 again.
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        out.status.success(),
+        "after the deliberate re-unlock the restarted CLI must work again on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+    let db = Database::from_file(&rig.db_path)
+        .await
+        .expect("reopen vault");
+    let service = PersonaService::new(db.clone())
+        .await
+        .expect("reopen service");
+    let row = service
+        .observe_session_state()
+        .await
+        .expect("read session row after the restarted unlock");
+    assert!(
+        !row.locked,
+        "the deliberate re-unlock must have re-armed the row on {}",
+        rig.db_path.display()
+    );
+    assert!(
+        row.unlock_epoch >= 3,
+        "the restart scenarios must have advanced the unlock epoch on {} (got {})",
+        rig.db_path.display(),
+        row.unlock_epoch
+    );
+}
+
+// ------------------------------------------------------------------ V1-QA-009
+
+/// Same-vault concurrent writes (todo V1-QA-009): two independent clients
+/// (separate connections, both unlocked) add credentials at the same moment
+/// and edit the same record at the same moment. Every outcome must be the
+/// predicted one — SQLite serializes the writers, so both adds land and the
+/// concurrent edit converges to a single last-writer state — and the read
+/// back plus the audit trail must agree with what the clients did.
+#[tokio::test]
+// ENV_LOCK deliberately spans the async body (see qa001).
+#[allow(clippy::await_holding_lock)]
+async fn qa009_same_vault_concurrent_writes_converge_with_consistent_audit() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = seed_rig("qa009").await;
+    let identity = identity_a_id(&rig);
+
+    // Two independent unlocked clients on the same vault.
+    let client1 = desktop_host(&rig).await;
+    let client2 = desktop_host(&rig).await;
+
+    let make_data = |name: &str| {
+        CredentialData::Password(persona_core::models::PasswordCredentialData {
+            password: format!("pw-{name}"),
+            email: Some("alice@example.com".to_string()),
+            security_questions: vec![],
+        })
+    };
+    let id1 = identity;
+    let id2 = identity;
+    let data_one = make_data("one");
+    let data_two = make_data("two");
+    let (r1, r2) = tokio::join!(
+        client1.create_credential(
+            id1,
+            "Concurrent One".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &data_one,
+        ),
+        client2.create_credential(
+            id2,
+            "Concurrent Two".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &data_two,
+        ),
+    );
+    let cred1 = r1.unwrap_or_else(|e| {
+        panic!(
+            "client1 concurrent add on {} failed: {e}",
+            rig.db_path.display()
+        )
+    });
+    let cred2 = r2.unwrap_or_else(|e| {
+        panic!(
+            "client2 concurrent add on {} failed: {e}",
+            rig.db_path.display()
+        )
+    });
+    assert_ne!(
+        cred1.id,
+        cred2.id,
+        "concurrent adds must create distinct records on {}",
+        rig.db_path.display()
+    );
+
+    // Read back from a third connection: both records exist exactly once.
+    {
+        let db = Database::from_file(&rig.db_path)
+            .await
+            .expect("reopen vault");
+        use persona_core::storage::CredentialRepository;
+        use persona_core::Repository as _;
+        let repo = CredentialRepository::new(db);
+        let back1 = repo
+            .find_by_id(&cred1.id)
+            .await
+            .expect("read back cred1")
+            .unwrap_or_else(|| panic!("cred1 {} missing on {}", cred1.id, rig.db_path.display()));
+        let back2 = repo
+            .find_by_id(&cred2.id)
+            .await
+            .expect("read back cred2")
+            .unwrap_or_else(|| panic!("cred2 {} missing on {}", cred2.id, rig.db_path.display()));
+        assert_eq!(back1.name, "Concurrent One");
+        assert_eq!(back2.name, "Concurrent Two");
+    }
+
+    // Concurrent edit of the SAME record: both writers submit a different
+    // url; the record must converge to exactly one of them (last writer
+    // wins), never a torn mixture.
+    let mut edit1 = cred1.clone();
+    edit1.url = Some("https://one.example.com/login".to_string());
+    let mut edit2 = cred1.clone();
+    edit2.url = Some("https://two.example.com/login".to_string());
+    let idc = cred1.id;
+    let (e1, e2) = tokio::join!(
+        client1.update_credential(&edit1),
+        client2.update_credential(&edit2),
+    );
+    let out1 = e1.map(|_| ());
+    let out2 = e2.map(|_| ());
+    // Every outcome must be success (serialized) — a busy/conflict error
+    // would also be a *predictable* outcome, but SQLite's write lock makes
+    // pure success the expected shape here.
+    match (&out1, &out2) {
+        (Ok(()), Ok(())) => {}
+        (other1, other2) => panic!(
+            "concurrent edit on {} produced an unpredictable outcome: client1={other1:?} client2={other2:?}",
+            rig.db_path.display()
+        ),
+    }
+    {
+        let db = Database::from_file(&rig.db_path)
+            .await
+            .expect("reopen vault");
+        use persona_core::storage::CredentialRepository;
+        use persona_core::Repository as _;
+        let repo = CredentialRepository::new(db);
+        let back = repo
+            .find_by_id(&idc)
+            .await
+            .expect("read back the edited record")
+            .unwrap_or_else(|| {
+                panic!("edited record {} missing on {}", idc, rig.db_path.display())
+            });
+        assert!(
+            back.url == Some("https://one.example.com/login".to_string())
+                || back.url == Some("https://two.example.com/login".to_string()),
+            "the edited record on {} must converge to exactly one writer's url (got {:?})",
+            rig.db_path.display(),
+            back.url
+        );
+    }
+
+    // The audit trail must show both adds as successful events with the
+    // right credential ids.
+    {
+        let db = Database::from_file(&rig.db_path)
+            .await
+            .expect("reopen vault");
+        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT action, credential_id FROM audit_logs
+             WHERE action IN ('credential_created', 'credential_updated')
+               AND credential_id IN (?, ?)
+             ORDER BY action",
+        )
+        .bind(cred1.id.to_string())
+        .bind(cred2.id.to_string())
+        .fetch_all(db.pool())
+        .await
+        .expect("read the audit trail");
+        let created = rows
+            .iter()
+            .filter(|(action, _)| action == "credential_created")
+            .count();
+        assert_eq!(
+            created,
+            2,
+            "both concurrent adds must be audited on {} (got {created:?} created rows: {rows:?})",
+            rig.db_path.display()
+        );
+        let updated = rows
+            .iter()
+            .filter(|(action, _)| action == "credential_updated")
+            .count();
+        assert!(
+            updated >= 1,
+            "the concurrent edits must leave at least one audit event on {} (rows: {rows:?})",
+            rig.db_path.display()
+        );
+    }
 }
