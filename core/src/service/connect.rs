@@ -53,8 +53,10 @@ impl PersonaService {
     /// only this once; the caller (desktop settings page/CLI) owns the "cannot be viewed again
     /// after closing" semantics.
     /// `principal` binds the caller identity (empty/whitespace normalized to `None`); `expires_at`
-    /// = `None` means never expires (legacy data semantics). Management operations go through the
-    /// sensitive gate (reauth) + unlocked session (DR-5).
+    /// = `None` means never expires (legacy data semantics). Management goes through the unified
+    /// ruling (`V1-AUTHZ-012`: Create on the vault, refused outright for token/agent principals)
+    /// and then the local sensitive gate (reauth) + unlocked session (DR-5) — an unauthorized
+    /// request never reaches the token table.
     pub async fn create_connect_token(
         &self,
         label: String,
@@ -62,7 +64,30 @@ impl PersonaService {
         principal: Option<String>,
         expires_at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> Result<(String, ConnectTokenRow)> {
-        self.ensure_sensitive_operation_allowed().await?;
+        self.create_connect_token_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            label,
+            scope,
+            principal,
+            expires_at,
+        )
+        .await
+    }
+
+    /// The principal-carrying form of [`Self::create_connect_token`] (`V1-AUTHZ-012`): the
+    /// management ruling judges the caller before any state changes.
+    pub async fn create_connect_token_as(
+        &self,
+        caller: &AuthzPrincipal,
+        ctx: AuthzContext,
+        label: String,
+        scope: ConnectTokenScope,
+        principal: Option<String>,
+        expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<(String, ConnectTokenRow)> {
+        self.ensure_authorized_as(caller, ctx, &AuthzResource::Vault, AuthzAction::Create)
+            .await?;
         self.connect_gate()?;
         scope
             .validate()
@@ -138,10 +163,23 @@ impl PersonaService {
     }
 
     /// Revoke (idempotent: repeated revocation returns false). Takes effect immediately — auth
-    /// looks up the table on every request, with no cache window (DR-2). Management operations go
-    /// through the sensitive gate (reauth) + unlocked session.
+    /// looks up the table on every request, with no cache window (DR-2). Management goes through
+    /// the unified ruling (`V1-AUTHZ-012`: Delete on the vault) and then the local sensitive gate
+    /// (reauth) + unlocked session — an unauthorized request never changes token state.
     pub async fn revoke_connect_token(&self, id: &Uuid) -> Result<bool> {
-        self.ensure_sensitive_operation_allowed().await?;
+        self.revoke_connect_token_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, id)
+            .await
+    }
+
+    /// The principal-carrying form of [`Self::revoke_connect_token`] (`V1-AUTHZ-012`).
+    pub async fn revoke_connect_token_as(
+        &self,
+        caller: &AuthzPrincipal,
+        ctx: AuthzContext,
+        id: &Uuid,
+    ) -> Result<bool> {
+        self.ensure_authorized_as(caller, ctx, &AuthzResource::Vault, AuthzAction::Delete)
+            .await?;
         self.connect_gate()?;
         let revoked = ConnectTokenRepository::new(self.db.clone())
             .revoke(id, chrono::Utc::now())

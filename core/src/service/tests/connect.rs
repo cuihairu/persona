@@ -808,3 +808,75 @@ async fn connect_read_scope_is_independent_of_active_identity() {
         .unwrap();
     assert_eq!(listed.len(), 2);
 }
+
+/// The token-management ruling (`V1-AUTHZ-012`): issuing and revoking are
+/// vault-level management writes judged through the unified gate — the local
+/// face keeps issuing and revoking (its sensitive gate still fires behind the
+/// ruling), while a connect token or an agent key is refused outright and the
+/// token table stays untouched.
+#[tokio::test]
+async fn token_management_rulings_keep_issuance_local_only() {
+    let (_db, service) = unlocked_service().await;
+
+    // The local face: create still works end to end.
+    let (presented, row) = service
+        .create_connect_token("admin".into(), connect_read_scope(), None, None)
+        .await
+        .unwrap();
+    assert!(!presented.is_empty());
+
+    // A connect token can never issue a token — not even a wide scope —
+    // and the table gains no row.
+    let token = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+        },
+    };
+    let err = service
+        .create_connect_token_as(
+            &token,
+            AuthzContext::CONNECT,
+            "laundered".into(),
+            connect_read_scope(),
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+    assert_eq!(service.list_connect_tokens().await.unwrap().len(), 1);
+
+    // Nor can it revoke: the row stays active, proven by the local revoke
+    // succeeding afterwards.
+    let err = service
+        .revoke_connect_token_as(&token, AuthzContext::CONNECT, &row.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+    assert!(service.revoke_connect_token(&row.id).await.unwrap());
+
+    // An agent key has no management face either (sign-only principal).
+    let agent = AuthzPrincipal::AgentKey {
+        credential_id: Uuid::new_v4(),
+        identity_id: Uuid::new_v4(),
+    };
+    let err = service
+        .revoke_connect_token_as(&agent, AuthzContext::AGENT, &row.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("only support signing")),
+        "{err}"
+    );
+
+    // The local face already saw the revocation; idempotence is unchanged.
+    assert!(!service.revoke_connect_token(&row.id).await.unwrap());
+}
