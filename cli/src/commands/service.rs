@@ -160,6 +160,34 @@ pub(crate) fn prompt_master_password(ui: &dyn PromptUi) -> Result<String> {
     }
 }
 
+/// Whether the error is the root-secret independent-unlock refusal
+/// (`V1-SEC-005`). Survives anyhow context wrapping (the chain is walked,
+/// the same way the desktop error mapper works).
+pub(crate) fn is_root_secret_locked(err: &anyhow::Error) -> bool {
+    err.chain().any(|c| {
+        c.downcast_ref::<persona_core::PersonaError>()
+            .is_some_and(|p| matches!(p, persona_core::PersonaError::RootSecretLocked(_)))
+    })
+}
+
+/// Lift the root-secret layer through an interactive master-password
+/// verification (`V1-SEC-005`). A no-op when the layer is already open.
+/// The main unlock path never calls this — an ordinary vault session
+/// cannot unlock root-secret material.
+pub(crate) async fn ensure_root_secrets_interactive(
+    service: &mut PersonaService,
+    ui: &dyn PromptUi,
+) -> Result<()> {
+    if service.root_secrets_unlocked() {
+        return Ok(());
+    }
+    let password = prompt_master_password(ui)?;
+    service
+        .unlock_root_secrets(&password)
+        .await
+        .map_err(|e| anyhow::anyhow!("Root-secret verification failed: {}", e))
+}
+
 /// Prompt for an arbitrary passphrase (import/export payloads).
 ///
 /// Resolved in this order:

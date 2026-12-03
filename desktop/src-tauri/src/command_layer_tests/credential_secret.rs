@@ -521,3 +521,61 @@ async fn copy_credential_secret_gates_before_disclosure_and_returns_the_value() 
     .unwrap();
     assert!(!resp.success, "unknown credential must not copy");
 }
+
+/// The root-secret independent unlock (`V1-SEC-005`): a Critical-tier
+/// credential refuses disclosure until the re-auth edge lifts the layer —
+/// the refusal rides the same REAUTH_REQUIRED code, and the verification
+/// (no action grant needed: the root tier carries no re-auth window)
+/// lets the retry through.
+#[tokio::test]
+async fn critical_credential_copy_demands_the_independent_root_verification() {
+    let (app, identity_id) = app_with_identity().await;
+    let mut request = password_credential_request(&identity_id);
+    request.security_level = "Critical".to_string();
+    let resp = create_credential(request, app.state::<AppState>())
+        .await
+        .unwrap();
+    let cred = resp.data.expect("credential created");
+
+    // The open session alone cannot reach the material: no value.
+    let resp = copy_credential_secret(
+        RevealSecretRequest {
+            credential_id: cred.id.clone(),
+            field: "password".to_string(),
+            item_password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resp.error_code.as_deref(), Some("REAUTH_REQUIRED"));
+    assert!(resp.data.is_none(), "sealed copy returns no value");
+
+    // The independent verification lifts the layer (reauth_verify records
+    // it; the main login path never does).
+    let resp = reauth_verify(
+        ReauthRequest {
+            action: None,
+            master_password: "correct-horse".to_string(),
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
+
+    // The retry passes and the value comes back.
+    let resp = copy_credential_secret(
+        RevealSecretRequest {
+            credential_id: cred.id.clone(),
+            field: "password".to_string(),
+            item_password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
+    let copied = resp.data.expect("copy returned");
+    assert_eq!(copied.value, "s3cret-password");
+}

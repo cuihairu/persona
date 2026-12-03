@@ -35,6 +35,7 @@ impl PersonaService {
             session_armer: String::from("unknown"),
             tier_policies: std::sync::Mutex::new(std::collections::HashMap::new()),
             operation_verifications: std::sync::Mutex::new(std::collections::HashMap::new()),
+            root_secrets_unlocked: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -95,6 +96,52 @@ impl PersonaService {
         self.tier_policies.lock().unwrap().remove(&tier);
     }
 
+    /// Whether the root-secret layer is lifted (`V1-SEC-005`). `false` until
+    /// an independent master-password verification lifts it; a full vault
+    /// lock sweeps it back down.
+    pub fn root_secrets_unlocked(&self) -> bool {
+        self.root_secrets_unlocked
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Lift the root-secret layer (`V1-SEC-005`). The calling edge invokes
+    /// this right after a successful master-password verification at a
+    /// re-auth surface — the main login path never calls it, so an ordinary
+    /// vault session cannot unlock root-secret material.
+    pub fn record_root_secret_unlock(&self) {
+        self.root_secrets_unlocked
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Re-seal the root-secret layer (`V1-SEC-005`): the explicit re-lock
+    /// edge. After it, the plaintext faces refuse again until the next
+    /// independent verification.
+    pub fn lock_root_secrets(&self) {
+        self.root_secrets_unlocked
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Root-secret tier gate (`V1-SEC-005`): Critical-tier material stays
+    /// sealed even in an open session until the independent verification
+    /// lifted the layer. Fail-closed for every principal — a locked root
+    /// layer denies the plaintext faces outright, so no token or agent can
+    /// bypass through an automation face. `action` names the refused face
+    /// ("reveal" / "copy" / "fill" / "export") for the error message.
+    pub(crate) fn ensure_root_secret_tier_open(
+        &self,
+        tier: ProtectionTier,
+        action: &str,
+    ) -> Result<()> {
+        if matches!(tier, ProtectionTier::RootSecret) && !self.root_secrets_unlocked() {
+            return Err(PersonaError::RootSecretLocked(format!(
+                "{action} on {} material requires the independent root-secret verification",
+                tier.label()
+            ))
+            .into());
+        }
+        Ok(())
+    }
+
     /// Initialize attachment storage
     pub async fn init_attachment_storage<P: AsRef<Path>>(
         &mut self,
@@ -147,6 +194,10 @@ impl PersonaService {
         *self.last_activity.lock().unwrap() = None;
         self.current_user = None;
         self.clear_operation_verifications();
+        // A locked vault re-seals the root-secret layer (`V1-SEC-005`):
+        // after the next unlock the material stays refused until the
+        // independent verification happens again.
+        self.lock_root_secrets();
     }
 
     /// Check if the service is unlocked

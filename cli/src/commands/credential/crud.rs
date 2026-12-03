@@ -274,7 +274,7 @@ pub(crate) async fn show_credential(
     id: Uuid,
     reveal: bool,
 ) -> Result<()> {
-    let service = init_service(config, ui).await?;
+    let mut service = init_service(config, ui).await?;
     let credential = service
         .get_credential(&id)
         .await
@@ -299,7 +299,18 @@ pub(crate) async fn show_credential(
     if reveal {
         let confirm = ui.confirm("Reveal secret value? (visible on screen)", false)?;
         if confirm {
-            if let Some(data) = service.get_credential_data(&id).await.into_anyhow()? {
+            // Root-secret independent unlock (`V1-SEC-005`): a sealed-tier
+            // credential prompts for the master password once and retries.
+            let data = match service.get_credential_data(&id).await.into_anyhow() {
+                Ok(data) => data,
+                Err(e) if crate::commands::service::is_root_secret_locked(&e) => {
+                    crate::commands::service::ensure_root_secrets_interactive(&mut service, ui)
+                        .await?;
+                    service.get_credential_data(&id).await.into_anyhow()?
+                }
+                Err(e) => return Err(e),
+            };
+            if let Some(data) = data {
                 match data {
                     CredentialData::Password(password) => {
                         println!("  Password: {}", password.password.blue());

@@ -237,6 +237,44 @@ impl PersonaService {
         Ok(auth_result)
     }
 
+    /// Independent root-secret verification (`V1-SEC-005`): re-verify the
+    /// master password through the same Argon2id check the login uses and
+    /// lift the root-secret layer. This is a deliberate second presentation
+    /// of the credential — the main login path never calls it, so an
+    /// ordinary vault session cannot unlock root-secret material. The vault
+    /// session must already be open (the root layer is a second gate on top
+    /// of a session, not an alternative way in). Failed attempts feed the
+    /// same lockout counter as the login.
+    pub async fn unlock_root_secrets(&mut self, master_password: &str) -> Result<()> {
+        self.ensure_unlocked()?;
+        let mut user_auth = self
+            .user_auth_repo
+            .get_first()
+            .await?
+            .ok_or_else(|| PersonaError::NotFound("no user initialized".to_string()))?;
+        let auth_result = self
+            .auth_service
+            .authenticate_password(&mut user_auth, master_password)?;
+        // Persist updated auth state (failed attempts/lockout).
+        self.user_auth_repo.update(&user_auth).await?;
+        if auth_result != AuthResult::Success {
+            return Err(
+                PersonaError::AuthenticationFailed("invalid master password".to_string()).into(),
+            );
+        }
+        self.record_root_secret_unlock();
+        self.log_audit(
+            AuditAction::Login,
+            ResourceType::User,
+            true,
+            None,
+            None,
+            Some("root_secret_verification".to_string()),
+        )
+        .await;
+        Ok(())
+    }
+
     /// Low-level primitive: establish the session encryption service directly from a master key
     /// (skipping password derivation).
     ///

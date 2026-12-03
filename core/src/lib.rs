@@ -132,6 +132,14 @@ pub enum PersonaError {
     /// here the identity passed but the action is not permitted.
     #[error("Operation not allowed: {0}")]
     Forbidden(String),
+
+    /// The root-secret tier is sealed behind its independent verification
+    /// (`V1-SEC-005`): an open vault session alone cannot reach this
+    /// material. Clients ride the usual re-auth flow — a successful
+    /// master-password verification lifts the layer (the desktop maps this
+    /// to the re-auth code; the CLI prompts on the variant).
+    #[error("Root secrets are locked: {0}")]
+    RootSecretLocked(String),
 }
 
 // Implement From conversions for common error types

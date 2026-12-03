@@ -3,7 +3,7 @@
 // -----------------------------------------------------------------------
 
 use super::fields::{data_fields_of, extract_data_field, primary_secret_field};
-use super::refs::{parse_env_assignments, parse_kv_pairs, valid_key};
+use super::refs::{parse_env_assignments, parse_kv_pairs, resolve_ref, valid_key};
 use super::render::{resolve_external_map, K8sObjectMeta, K8sSecretManifest};
 use super::run::spawn_with_env;
 use super::*;

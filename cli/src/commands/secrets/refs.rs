@@ -131,6 +131,28 @@ pub(crate) async fn resolve_ref(
     })
 }
 
+/// Interactive resolution (`V1-SEC-005`): a root-secret-tier credential
+/// refuses while the independent verification has not happened; the CLI
+/// prompts for the master password once and retries. The plain
+/// [`resolve_ref`] stays non-interactive (the automation path keeps
+/// failing closed).
+pub(crate) async fn resolve_ref_interactive(
+    service: &mut PersonaService,
+    secret_ref: &SecretRef,
+    ui: &dyn crate::utils::prompt::PromptUi,
+) -> Result<String> {
+    match resolve_ref(service, secret_ref).await {
+        Ok(value) => Ok(value),
+        Err(e) if crate::commands::service::is_root_secret_locked(&e) => {
+            crate::commands::service::ensure_root_secrets_interactive(service, ui).await?;
+            resolve_ref(service, secret_ref)
+                .await
+                .with_context(|| format!("failed to resolve {secret_ref}"))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Parse a `NAME=REF` injection item.
 pub(super) fn parse_env_assignments(specs: &[String]) -> Result<Vec<(String, SecretRef)>> {
     specs

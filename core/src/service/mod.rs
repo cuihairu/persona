@@ -127,6 +127,15 @@ pub struct PersonaService {
     /// operations (same shape as `tier_policies`).
     operation_verifications:
         std::sync::Mutex<std::collections::HashMap<&'static str, std::time::Instant>>,
+    /// Root-secret independent unlock state (`V1-SEC-005`): `false` until
+    /// an independent master-password verification lifts the layer. An
+    /// ordinary vault session never sets it — the main login path and the
+    /// shared-row arm do not touch this flag; only
+    /// [`PersonaService::unlock_root_secrets`] and the re-auth edges
+    /// (verified password presentations after the session exists) do.
+    /// Atomic: the accessors are sync single-flag operations, the same
+    /// shape as the policy mutexes.
+    root_secrets_unlocked: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]

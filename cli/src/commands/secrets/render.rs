@@ -7,7 +7,7 @@ use crate::config::CliConfig;
 use crate::utils::prompt::PromptUi;
 
 use super::open_unlocked;
-use super::refs::{parse_kv_pairs, resolve_ref, valid_key, SecretRef};
+use super::refs::{parse_kv_pairs, resolve_ref, resolve_ref_interactive, valid_key, SecretRef};
 
 // -----------------------------------------------------------------------
 // k8s (Secret manifest rendering; JSON values base64-encoded, kubectl applies them on demand)
@@ -69,11 +69,11 @@ pub(super) async fn render_k8s(
     let labels = parse_kv_pairs(label_specs, "labels")?;
     let annotations = parse_kv_pairs(annotation_specs, "annotation")?;
 
-    let service = open_unlocked(config, ui).await?;
+    let mut service = open_unlocked(config, ui).await?;
     use base64::Engine;
     let mut data = BTreeMap::new();
     for (key, secret_ref) in &key_refs {
-        let value = resolve_ref(&service, secret_ref)
+        let value = resolve_ref_interactive(&mut service, secret_ref, ui)
             .await
             .with_context(|| format!("failed to resolve {secret_ref}"))?;
         data.insert(
@@ -136,11 +136,24 @@ pub(super) async fn render_external(config: &CliConfig, ui: &dyn PromptUi) -> Re
         .read_to_string(&mut input)
         .await
         .context("failed to read stdin")?;
-    let service = open_unlocked(config, ui).await?;
-    let out = resolve_external_map(&service, &input).await.map_err(|e| {
-        eprintln!("{e:#}");
-        e
-    })?;
+    let mut service = open_unlocked(config, ui).await?;
+    // Root-secret independent unlock (`V1-SEC-005`): the pure core stays
+    // non-interactive; the edge catches the sealed-tier refusal, verifies
+    // once, and re-runs.
+    let out = match resolve_external_map(&service, &input).await {
+        Ok(out) => out,
+        Err(e) if crate::commands::service::is_root_secret_locked(&e) => {
+            crate::commands::service::ensure_root_secrets_interactive(&mut service, ui).await?;
+            resolve_external_map(&service, &input).await.map_err(|e| {
+                eprintln!("{e:#}");
+                e
+            })?
+        }
+        Err(e) => {
+            eprintln!("{e:#}");
+            return Err(e);
+        }
+    };
     println!("{out}");
     Ok(())
 }

@@ -357,6 +357,23 @@ async fn update_credential_metadata_and_payload_round_trip() {
     // in a dedicated core-layer test; SerializableCredential does not send back
     // key material, so the command layer does not duplicate that coverage.
 
+    // The Critical bump engaged the independent root-secret verification
+    // (`V1-SEC-005`): the read-back is sealed until the re-auth edge lifts it.
+    let resp = get_credential_data(created.id.clone(), app.state::<AppState>())
+        .await
+        .unwrap();
+    assert_eq!(resp.error_code.as_deref(), Some("REAUTH_REQUIRED"));
+    let resp = reauth_verify(
+        ReauthRequest {
+            action: None,
+            master_password: "correct-horse".to_string(),
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
+
     // Read back: the new password is kept verbatim and the metadata edits are all present.
     let resp = get_credential_data(created.id.clone(), app.state::<AppState>())
         .await

@@ -44,6 +44,13 @@ pub fn map_persona_error(err: &anyhow::Error) -> (Option<String>, String) {
                 PersonaError::ReauthRequired(_) => {
                     return (Some(CODE_REAUTH_REQUIRED.to_string()), pe.to_string());
                 }
+                // Root-secret independent unlock (`V1-SEC-005`): the sealed
+                // tier rides the same re-auth modal — a successful
+                // master-password verification lifts the layer (reauth_verify
+                // records it), so the existing retry loop converges.
+                PersonaError::RootSecretLocked(_) => {
+                    return (Some(CODE_REAUTH_REQUIRED.to_string()), pe.to_string());
+                }
                 PersonaError::TravelModeActive(_) => {
                     return (Some(CODE_TRAVEL_MODE_ACTIVE.to_string()), pe.to_string());
                 }

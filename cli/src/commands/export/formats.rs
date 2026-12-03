@@ -138,11 +138,26 @@ async fn export_json(
                         .ensure_credential_export_allowed(&cred.id)
                         .await
                         .map_err(|e| anyhow!("Export refused: {}", e))?;
-                    if let Some(data) = service
-                        .get_credential_data(&cred.id)
-                        .await
-                        .map_err(|e| anyhow!("Failed to load credential data: {}", e))?
-                    {
+                    // Root-secret independent unlock (`V1-SEC-005`): a
+                    // sealed-tier credential prompts once and retries.
+                    let cred_data = match service.get_credential_data(&cred.id).await {
+                        Ok(data) => data,
+                        Err(e) if crate::commands::service::is_root_secret_locked(&e) => {
+                            crate::commands::service::ensure_root_secrets_interactive(
+                                &mut service,
+                                ui,
+                            )
+                            .await?;
+                            service
+                                .get_credential_data(&cred.id)
+                                .await
+                                .map_err(|e| anyhow!("Failed to load credential data: {}", e))?
+                        }
+                        Err(e) => {
+                            return Err(anyhow!("Failed to load credential data: {}", e));
+                        }
+                    };
+                    if let Some(data) = cred_data {
                         let json_data = serde_json::to_value(&data)
                             .unwrap_or(serde_json::json!({"raw": "unserializable"}));
                         entry

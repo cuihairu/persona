@@ -3,7 +3,7 @@ use crate::utils::prompt::PromptUi;
 use anyhow::{bail, Context, Result};
 
 use super::open_unlocked;
-use super::refs::{parse_env_assignments, resolve_ref};
+use super::refs::{parse_env_assignments, resolve_ref_interactive};
 
 // -----------------------------------------------------------------------
 // run (the generic shell plugins mechanism: env injection + foreground forwarding)
@@ -39,11 +39,11 @@ pub(super) async fn run_command(
         bail!("run requires a command after `--`");
     }
     let parsed = parse_env_assignments(env_specs)?;
-    let service = open_unlocked(config, ui).await?;
+    let mut service = open_unlocked(config, ui).await?;
     // Resolve everything before spawning: a bad reference must not launch a child with a half-injected environment
     let mut assignments = Vec::with_capacity(parsed.len());
     for (name, secret_ref) in &parsed {
-        let value = resolve_ref(&service, secret_ref)
+        let value = resolve_ref_interactive(&mut service, secret_ref, ui)
             .await
             .with_context(|| format!("failed to resolve {secret_ref}"))?;
         assignments.push((name.clone(), value));

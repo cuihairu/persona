@@ -85,6 +85,10 @@ impl PersonaService {
         level: &crate::models::wallet::WalletSecurityLevel,
     ) -> Result<()> {
         let tier = ProtectionTier::for_wallet_level(level);
+        // Root-secret independent unlock (`V1-SEC-005`): a
+        // maximum-protection wallet maps to the root-secret tier, so its
+        // plaintext export stays sealed until the layer is lifted.
+        self.ensure_root_secret_tier_open(tier, "export")?;
         if !self.tier_protection_policy(tier).allow_export {
             return Err(PersonaError::Forbidden(format!(
                 "export is not granted for {} wallets by the protection policy",

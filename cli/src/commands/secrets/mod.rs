@@ -25,7 +25,7 @@ use crate::utils::prompt::{PromptUi, TerminalUi};
 use persona_core::storage::Database;
 use persona_core::PersonaService;
 
-use refs::{resolve_ref, SecretRef};
+use refs::{resolve_ref_interactive, SecretRef};
 use render::{render_external, render_k8s};
 use run::run_command;
 
@@ -94,7 +94,7 @@ pub(crate) async fn execute_with(
 ) -> Result<()> {
     match args.command {
         SecretsCommand::Resolve { refs } => {
-            let service = open_unlocked(config, ui).await?;
+            let mut service = open_unlocked(config, ui).await?;
             let parsed = refs
                 .iter()
                 .map(|raw| SecretRef::parse(raw))
@@ -102,7 +102,7 @@ pub(crate) async fn execute_with(
             for secret_ref in &parsed {
                 println!(
                     "{}",
-                    resolve_ref(&service, secret_ref)
+                    resolve_ref_interactive(&mut service, secret_ref, ui)
                         .await
                         .with_context(|| format!("failed to resolve {secret_ref}"))?
                 );

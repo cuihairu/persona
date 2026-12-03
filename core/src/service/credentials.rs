@@ -232,6 +232,13 @@ impl PersonaService {
             Some(cred) => cred,
             None => return Ok(None),
         };
+        // Root-secret independent unlock (`V1-SEC-005`): Critical-tier
+        // material stays sealed until the layer is lifted — fail-closed for
+        // every principal, before the ruling and any decryption.
+        self.ensure_root_secret_tier_open(
+            ProtectionTier::for_level(&credential.security_level),
+            "reveal",
+        )?;
         self.ensure_authorized_as(
             principal,
             ctx,
@@ -287,6 +294,9 @@ impl PersonaService {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
         let tier = ProtectionTier::for_level(&credential.security_level);
+        // Root-secret independent unlock (`V1-SEC-005`): the layer gate
+        // fires before the policy knobs and the ruling.
+        self.ensure_root_secret_tier_open(tier, AuthzAction::Copy.label())?;
         if !self.tier_protection_policy(tier).allow_copy {
             return Err(PersonaError::Forbidden(format!(
                 "copy is not granted for {} credentials by the protection policy",
@@ -355,6 +365,9 @@ impl PersonaService {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
         let tier = ProtectionTier::for_level(&credential.security_level);
+        // Root-secret independent unlock (`V1-SEC-005`): the layer gate
+        // fires before the policy knobs and the ruling.
+        self.ensure_root_secret_tier_open(tier, AuthzAction::Use.label())?;
         if !self.tier_protection_policy(tier).allow_fill {
             return Err(PersonaError::Forbidden(format!(
                 "fill is not granted for {} credentials by the protection policy",
@@ -439,6 +452,9 @@ impl PersonaService {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
         let tier = ProtectionTier::for_level(&credential.security_level);
+        // Root-secret independent unlock (`V1-SEC-005`): the layer gate
+        // fires before the policy knob and the ruling.
+        self.ensure_root_secret_tier_open(tier, AuthzAction::Export.label())?;
         if !self.tier_protection_policy(tier).allow_export {
             return Err(PersonaError::Forbidden(format!(
                 "export is not granted for {} credentials by the protection policy",

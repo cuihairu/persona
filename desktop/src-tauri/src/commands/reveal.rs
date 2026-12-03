@@ -355,6 +355,12 @@ pub async fn reauth_verify(
                     tracing::warn!("unlock_session after re-auth failed: {}", e);
                 }
                 service.touch_activity();
+                // Root-secret independent unlock (`V1-SEC-005`): this edge
+                // is a deliberate second password presentation after the
+                // session exists, so it lifts the root-secret layer — the
+                // main login path never does. The existing retry loop then
+                // converges on the previously refused face.
+                service.record_root_secret_unlock();
                 // Tier re-auth window (`V1-SEC-003`): a successful
                 // master-password verification doubles as the fresh
                 // operation verification for the action the caller is

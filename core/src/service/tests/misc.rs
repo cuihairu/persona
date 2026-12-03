@@ -448,7 +448,10 @@ async fn wallet_export_tier_knob_maps_wallet_levels_and_refuses_when_denied() {
         ProtectionTier::Normal
     );
 
-    let (_db, service) = unlocked_service().await;
+    let (_db, mut service) = unlocked_service().await;
+    // The root-secret layer opens first (`V1-SEC-005`): this test judges
+    // the tier knob, and the Maximum wallet sits on the sealed root tier.
+    service.unlock_root_secrets("master-pin").await.unwrap();
 
     // v1 default: the plaintext wallet face stays open for every tier.
     service
@@ -499,4 +502,32 @@ async fn wallet_export_tier_knob_maps_wallet_levels_and_refuses_when_denied() {
     service
         .ensure_wallet_export_allowed(&W::Maximum)
         .unwrap_or_else(|e| panic!("reset must restore export: {e}"));
+}
+
+/// A maximum-protection wallet sits on the root-secret tier
+/// (`V1-SEC-005`): its plaintext export stays sealed until the independent
+/// verification lifts the layer.
+#[tokio::test]
+async fn maximum_wallet_export_stays_sealed_until_the_root_verification() {
+    use crate::models::wallet::WalletSecurityLevel as W;
+
+    let (_db, mut service) = unlocked_service().await;
+
+    let err = service
+        .ensure_wallet_export_allowed(&W::Maximum)
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::RootSecretLocked(msg)) if msg.contains("independent root-secret verification")),
+        "{err}"
+    );
+
+    // The independent verification lifts the layer; the knob then judges.
+    service.unlock_root_secrets("master-pin").await.unwrap();
+    service
+        .ensure_wallet_export_allowed(&W::Maximum)
+        .unwrap_or_else(|e| panic!("export must open after the verification: {e}"));
+
+    // The explicit re-lock edge re-seals.
+    service.lock_root_secrets();
+    assert!(service.ensure_wallet_export_allowed(&W::Maximum).is_err());
 }
