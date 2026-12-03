@@ -11,11 +11,11 @@ URI（base32 密钥）；可选的服务器时钟校准是整个功能唯一一�
 
 骨架与 RFC 6238 完全一致（HMAC-SHA1、30 秒窗口、BE64 计数器、动态截断），三处偏差：
 
-| 步骤 | RFC 6238 | Steam Guard |
-| --- | --- | --- |
-| 密钥编码 | base32 | **标准 base64**（`shared_secret`，通常 20 字节） |
-| 截断输出 | 十进制数字 | 31 位值（`& 0x7fffffff`）对 26 取模，共五次 |
-| 码形态 | N 位数字 | 26 字母表 `23456789BCDFGHJKMNPQRTVWXY` 上取 5 字符（剔除易混数字与元音） |
+| 步骤     | RFC 6238   | Steam Guard                                                              |
+| -------- | ---------- | ------------------------------------------------------------------------ |
+| 密钥编码 | base32     | **标准 base64**（`shared_secret`，通常 20 字节）                         |
+| 截断输出 | 十进制数字 | 31 位值（`& 0x7fffffff`）对 26 取模，共五次                              |
+| 码形态   | N 位数字   | 26 字母表 `23456789BCDFGHJKMNPQRTVWXY` 上取 5 字符（剔除易混数字与元音） |
 
 Valve 从未发布官方测试向量，因此正确性用三层互相独立的证据钉死
 （`core/src/crypto/steam.rs`）：
@@ -34,15 +34,15 @@ Valve 从未发布官方测试向量，因此正确性用三层互相独立的�
 SDA `.maFile` 是把认证器字段与**高危会话凭据**混在一处的单个 JSON。导入器
 （`core/src/import_mafile.rs`）把两类硬性分开：
 
-| maFile 字段 | 处置 |
-| --- | --- |
-| `shared_secret` | 存储（加密载荷，标准 base64） |
-| `account_name` | 存储（标签 + username） |
-| `serial_number` | 存储（设备标识；非机密） |
-| `device_id`、`identity_secret` | 存储（SDA 设备 id / 交易确认 HMAC 密钥） |
-| `revocation_code` | **永不存储**——导入时醒目展示，并要求用户确认已另行保存（一次性紧急重置码属于离线记录，不属于会同步的 vault） |
-| `uri` | 不存储——只用来与 `shared_secret` 做 base32 交叉核验（不一致 = 醒目警告，以 `shared_secret` 为准） |
-| `Session` 对象、`access_token`、`refresh_token`、`OAuthToken`、`SteamLoginSecure`、`WebCookie` | **永不存储、永不落日志**——持有任意一个等于接管 Steam 会话；导入时列入「NOT stored」清单，被一切存储面拒绝 |
+| maFile 字段                                                                                    | 处置                                                                                                         |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `shared_secret`                                                                                | 存储（加密载荷，标准 base64）                                                                                |
+| `account_name`                                                                                 | 存储（标签 + username）                                                                                      |
+| `serial_number`                                                                                | 存储（设备标识；非机密）                                                                                     |
+| `device_id`、`identity_secret`                                                                 | 存储（SDA 设备 id / 交易确认 HMAC 密钥）                                                                     |
+| `revocation_code`                                                                              | **永不存储**——导入时醒目展示，并要求用户确认已另行保存（一次性紧急重置码属于离线记录，不属于会同步的 vault） |
+| `uri`                                                                                          | 不存储——只用来与 `shared_secret` 做 base32 交叉核验（不一致 = 醒目警告，以 `shared_secret` 为准）            |
+| `Session` 对象、`access_token`、`refresh_token`、`OAuthToken`、`SteamLoginSecure`、`WebCookie` | **永不存储、永不落日志**——持有任意一个等于接管 Steam 会话；导入时列入「NOT stored」清单，被一切存储面拒绝    |
 
 出码只读加密载荷：不存在任何让会话凭据或重置码进入出码、日志或同步的代码路径。
 
@@ -69,11 +69,11 @@ SDA `.maFile` 是把认证器字段与**高危会话凭据**混在一处的单�
 追加在尾部，旧密文形态经 `CredentialData::from_bytes` 的容错读保持可读
 （bit-for-bit 回写比对）：
 
-| 形态 | 字段数 | 读作 |
-| --- | --- | --- |
-| v1 | 5（`identity_secret` 之前） | `identity_secret`/`device_id`/`serial_number` = None |
-| v2 | 7（`serial_number` 之前） | `serial_number` = None |
-| 当前 | 8 | — |
+| 形态 | 字段数                      | 读作                                                 |
+| ---- | --------------------------- | ---------------------------------------------------- |
+| v1   | 5（`identity_secret` 之前） | `identity_secret`/`device_id`/`serial_number` = None |
+| v2   | 7（`serial_number` 之前）   | `serial_number` = None                               |
+| 当前 | 8                           | —                                                    |
 
 ## CLI 面
 

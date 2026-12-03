@@ -15,11 +15,11 @@ in the whole feature.
 Identical skeleton to RFC 6238 (HMAC-SHA1, 30 s period, BE64 counter, dynamic
 truncation), with three deviations:
 
-| Step | RFC 6238 | Steam Guard |
-| --- | --- | --- |
-| Secret encoding | base32 | **standard base64** (`shared_secret`, usually 20 bytes) |
-| Truncation output | decimal digits | 31-bit value (`& 0x7fffffff`) reduced mod 26, five times |
-| Code | N digits | 5 chars over the 26-letter alphabet `23456789BCDFGHJKMNPQRTVWXY` (confusable digits and vowels excluded) |
+| Step              | RFC 6238       | Steam Guard                                                                                              |
+| ----------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
+| Secret encoding   | base32         | **standard base64** (`shared_secret`, usually 20 bytes)                                                  |
+| Truncation output | decimal digits | 31-bit value (`& 0x7fffffff`) reduced mod 26, five times                                                 |
+| Code              | N digits       | 5 chars over the 26-letter alphabet `23456789BCDFGHJKMNPQRTVWXY` (confusable digits and vowels excluded) |
 
 Valve has published **no official test vectors**, so correctness is pinned in
 three independent layers (`core/src/crypto/steam.rs`):
@@ -42,15 +42,15 @@ An SDA `.maFile` is a single JSON file that mixes authenticator fields with
 **high-risk session credentials**. The importer (`core/src/import_mafile.rs`)
 splits them hard:
 
-| maFile field | Disposition |
-| --- | --- |
-| `shared_secret` | stored (encrypted payload, standard base64) |
-| `account_name` | stored (label + username) |
-| `serial_number` | stored (device identifier; not a secret) |
-| `device_id`, `identity_secret` | stored (SDA device id / trade-confirmation HMAC key) |
-| `revocation_code` | **never stored** — displayed prominently at import; the importer asks the user to confirm it was saved separately (a single-use emergency reset code belongs in offline records, not in a synced vault) |
-| `uri` | not stored — parsed only to cross-check the base32 secret against `shared_secret` (mismatch = loud warning, `shared_secret` wins) |
-| `Session` object, `access_token`, `refresh_token`, `OAuthToken`, `SteamLoginSecure`, `WebCookie` | **never stored, never logged** — holding any of these means taking over the Steam session; they are listed at import as "NOT stored" and rejected from every storage surface |
+| maFile field                                                                                     | Disposition                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shared_secret`                                                                                  | stored (encrypted payload, standard base64)                                                                                                                                                             |
+| `account_name`                                                                                   | stored (label + username)                                                                                                                                                                               |
+| `serial_number`                                                                                  | stored (device identifier; not a secret)                                                                                                                                                                |
+| `device_id`, `identity_secret`                                                                   | stored (SDA device id / trade-confirmation HMAC key)                                                                                                                                                    |
+| `revocation_code`                                                                                | **never stored** — displayed prominently at import; the importer asks the user to confirm it was saved separately (a single-use emergency reset code belongs in offline records, not in a synced vault) |
+| `uri`                                                                                            | not stored — parsed only to cross-check the base32 secret against `shared_secret` (mismatch = loud warning, `shared_secret` wins)                                                                       |
+| `Session` object, `access_token`, `refresh_token`, `OAuthToken`, `SteamLoginSecure`, `WebCookie` | **never stored, never logged** — holding any of these means taking over the Steam session; they are listed at import as "NOT stored" and rejected from every storage surface                            |
 
 Code generation reads only the encrypted payload: there is no code path where a
 session credential or the revocation code reaches code generation, logs, or
@@ -85,11 +85,11 @@ fields are appended at the end as `#[serde(default)] Option`, and older
 ciphertext shapes stay readable through `CredentialData::from_bytes`'s
 legacy-tolerant reads (bit-for-bit round-trip verified):
 
-| Shape | Fields | Read as |
-| --- | --- | --- |
-| v1 | 5 (pre-`identity_secret`) | `identity_secret`/`device_id`/`serial_number` = None |
-| v2 | 7 (pre-`serial_number`) | `serial_number` = None |
-| current | 8 | — |
+| Shape   | Fields                    | Read as                                              |
+| ------- | ------------------------- | ---------------------------------------------------- |
+| v1      | 5 (pre-`identity_secret`) | `identity_secret`/`device_id`/`serial_number` = None |
+| v2      | 7 (pre-`serial_number`)   | `serial_number` = None                               |
+| current | 8                         | —                                                    |
 
 ## CLI surface
 
