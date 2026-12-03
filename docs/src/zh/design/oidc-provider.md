@@ -20,33 +20,33 @@ RP 的注册名与请求源 IP 绑定进签名上下文。
 
 ## 配置（fail-closed）
 
-| 环境变量                    | 作用                                                                                    |
+| 环境变量                    | 作用                                                                                     |
 | --------------------------- | ---------------------------------------------------------------------------------------- |
 | `PERSONA_OIDC_ISSUER`       | 启用本面；值为 issuer 基 URL（如 `https://id.example.com`）。未设置 = 所有 OIDC 路由 503 |
-| `PERSONA_OIDC_AUTO_APPROVE` | `true` 时动态注册立即激活（单人运维场景）。默认：注册落为 `pending`                       |
+| `PERSONA_OIDC_AUTO_APPROVE` | `true` 时动态注册立即激活（单人运维场景）。默认：注册落为 `pending`                      |
 
 ## 面与路由
 
 **浏览器面**（无 Bearer；RP 的用户代理访问）：
 
-| 路由                                    | 语义                                                                   |
-| --------------------------------------- | ----------------------------------------------------------------------- |
-| `GET /.well-known/openid-configuration` | discovery 文档                                                          |
-| `GET /.well-known/jwks.json`            | 签名公钥 JWK（EdDSA）                                                   |
-| `GET /oidc/authorize`                   | 授权请求（RP 用 JSON；纯浏览器落 HTML 轮询页）                          |
-| `POST /oidc/token`                      | authorization_code 授予（强制 PKCE S256；三种客户端认证形态）           |
-| `GET /oidc/userinfo`                    | Bearer 访问令牌 → `{ "sub": … }`，**仅此而已**                          |
-| `POST /oidc/register`                   | 动态客户端注册（RFC 7591）→ 默认 `pending`                              |
+| 路由                                    | 语义                                                          |
+| --------------------------------------- | ------------------------------------------------------------- |
+| `GET /.well-known/openid-configuration` | discovery 文档                                                |
+| `GET /.well-known/jwks.json`            | 签名公钥 JWK（EdDSA）                                         |
+| `GET /oidc/authorize`                   | 授权请求（RP 用 JSON；纯浏览器落 HTML 轮询页）                |
+| `POST /oidc/token`                      | authorization_code 授予（强制 PKCE S256；三种客户端认证形态） |
+| `GET /oidc/userinfo`                    | Bearer 访问令牌 → `{ "sub": … }`，**仅此而已**                |
+| `POST /oidc/register`                   | 动态客户端注册（RFC 7591）→ 默认 `pending`                    |
 
 **管理面**（`/api/v1/oidc/*`，由既有设备 Bearer 令牌把门——桌面即运维台；core 提供
 `OidcManagementClient`）：
 
-| 路由                                              | 语义                                                    |
-| ------------------------------------------------- | --------------------------------------------------------- |
-| `GET /api/v1/oidc/clients`                        | 列出已注册 RP 与状态                                      |
-| `POST /api/v1/oidc/clients/{id}/status`           | 激活 / 停用某 RP（注册审核开关）                          |
-| `GET /api/v1/oidc/authorizations/pending`         | 批准队列（可选 `account_id` 过滤）                        |
-| `POST /api/v1/oidc/authorizations/{id}/decision`  | 批准 / 拒绝；**批准必须携带 NM 证据**（见下）             |
+| 路由                                             | 语义                                          |
+| ------------------------------------------------ | --------------------------------------------- |
+| `GET /api/v1/oidc/clients`                       | 列出已注册 RP 与状态                          |
+| `POST /api/v1/oidc/clients/{id}/status`          | 激活 / 停用某 RP（注册审核开关）              |
+| `GET /api/v1/oidc/authorizations/pending`        | 批准队列（可选 `account_id` 过滤）            |
+| `POST /api/v1/oidc/authorizations/{id}/decision` | 批准 / 拒绝；**批准必须携带 NM 证据**（见下） |
 
 ## 登录流程（RP ⇄ Provider ⇄ 运维设备）
 
@@ -88,12 +88,12 @@ RP 的注册名与请求源 IP 绑定进签名上下文。
 
 ## TTL
 
-| 对象          | TTL    | 说明                              |
-| ------------- | -------- | ----------------------------------- |
-| pending 授权  | 300 秒   | 每次轮询清扫过期行                  |
-| 授权码        | 120 秒   | 一次性，存哈希                      |
-| 访问令牌      | 600 秒   | 存哈希；userinfo 查过期             |
-| id_token      | 600 秒   | EdDSA compact JWS，`kid` 钉在 JWKS  |
+| 对象         | TTL    | 说明                               |
+| ------------ | ------ | ---------------------------------- |
+| pending 授权 | 300 秒 | 每次轮询清扫过期行                 |
+| 授权码       | 120 秒 | 一次性，存哈希                     |
+| 访问令牌     | 600 秒 | 存哈希；userinfo 查过期            |
+| id_token     | 600 秒 | EdDSA compact JWS，`kid` 钉在 JWKS |
 
 ## 与数字匹配及 passkey 终局的关系
 

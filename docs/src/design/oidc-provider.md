@@ -21,33 +21,33 @@ with the RP's registered name and source IP bound into the signed context.
 
 ## Configuration (fail-closed)
 
-| Env var                    | Effect                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `PERSONA_OIDC_ISSUER`      | Enables the face; value is the issuer base URL (e.g. `https://id.example.com`). Unset = 503 on every OIDC route |
-| `PERSONA_OIDC_AUTO_APPROVE`| `true` activates dynamic registrations immediately (single-operator setups). Default: land as `pending`        |
+| Env var                     | Effect                                                                                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `PERSONA_OIDC_ISSUER`       | Enables the face; value is the issuer base URL (e.g. `https://id.example.com`). Unset = 503 on every OIDC route |
+| `PERSONA_OIDC_AUTO_APPROVE` | `true` activates dynamic registrations immediately (single-operator setups). Default: land as `pending`         |
 
 ## Faces and routes
 
 **Browser face** (no bearer; the RP's user-agent talks to these):
 
-| Route                                  | Semantics                                                                     |
-| -------------------------------------- | ----------------------------------------------------------------------------- |
-| `GET /.well-known/openid-configuration`| discovery document                                                            |
-| `GET /.well-known/jwks.json`           | the signing key's public JWK (EdDSA)                                          |
-| `GET /oidc/authorize`                  | authorization request (JSON for RPs; HTML polling page for plain browsers)    |
-| `POST /oidc/token`                     | authorization_code grant (PKCE S256 mandatory, three client-auth flavors)     |
-| `GET /oidc/userinfo`                   | Bearer access token → `{ "sub": … }` and **nothing else**                     |
-| `POST /oidc/register`                  | dynamic client registration (RFC 7591) → `pending` by default                 |
+| Route                                   | Semantics                                                                  |
+| --------------------------------------- | -------------------------------------------------------------------------- |
+| `GET /.well-known/openid-configuration` | discovery document                                                         |
+| `GET /.well-known/jwks.json`            | the signing key's public JWK (EdDSA)                                       |
+| `GET /oidc/authorize`                   | authorization request (JSON for RPs; HTML polling page for plain browsers) |
+| `POST /oidc/token`                      | authorization_code grant (PKCE S256 mandatory, three client-auth flavors)  |
+| `GET /oidc/userinfo`                    | Bearer access token → `{ "sub": … }` and **nothing else**                  |
+| `POST /oidc/register`                   | dynamic client registration (RFC 7591) → `pending` by default              |
 
 **Management face** (`/api/v1/oidc/*`, Bearer-gated by the existing device tokens —
 the desktop is the operator's console; core ships `OidcManagementClient`):
 
-| Route                                            | Semantics                                                                     |
-| ------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `GET /api/v1/oidc/clients`                       | list registered RPs + status                                                    |
-| `POST /api/v1/oidc/clients/{id}/status`          | activate / suspend an RP (the registration review toggle)                       |
-| `GET /api/v1/oidc/authorizations/pending`        | the approval queue (optional `account_id` filter)                               |
-| `POST /api/v1/oidc/authorizations/{id}/decision` | approve / deny; **approve requires the NM evidence** (see below)                |
+| Route                                            | Semantics                                                        |
+| ------------------------------------------------ | ---------------------------------------------------------------- |
+| `GET /api/v1/oidc/clients`                       | list registered RPs + status                                     |
+| `POST /api/v1/oidc/clients/{id}/status`          | activate / suspend an RP (the registration review toggle)        |
+| `GET /api/v1/oidc/authorizations/pending`        | the approval queue (optional `account_id` filter)                |
+| `POST /api/v1/oidc/authorizations/{id}/decision` | approve / deny; **approve requires the NM evidence** (see below) |
 
 ## The login flow (RP ⇄ provider ⇄ operator's devices)
 
@@ -99,12 +99,12 @@ the desktop is the operator's console; core ships `OidcManagementClient`):
 
 ## TTLs
 
-| Object            | TTL    | Note                                     |
-| ----------------- | ------ | ----------------------------------------- |
-| Pending authorize | 300 s  | expired rows are swept on every poll      |
-| Authorization code| 120 s  | single use, hash-stored                   |
-| Access token      | 600 s  | hash-stored; userinfo checks expiry       |
-| id_token          | 600 s  | EdDSA compact JWS, `kid` pinned in JWKS   |
+| Object             | TTL   | Note                                    |
+| ------------------ | ----- | --------------------------------------- |
+| Pending authorize  | 300 s | expired rows are swept on every poll    |
+| Authorization code | 120 s | single use, hash-stored                 |
+| Access token       | 600 s | hash-stored; userinfo checks expiry     |
+| id_token           | 600 s | EdDSA compact JWS, `kid` pinned in JWKS |
 
 ## Relationship to number matching and the passkey endgame
 
