@@ -115,6 +115,22 @@ AES-256-GCM); server-side backup custody likewise stores ciphertext only,
 and restore needs **both the backup passphrase and the master password** —
 losing either loses the backup (no custody, no reset).
 
+The v1 backup/restore promise:
+
+- **Scope**: a backup captures the whole database (identities, credentials,
+  attachment *metadata*, audit and change-history rows) as a physical SQLite
+  snapshot. Attachment **file bodies live outside the database and are not
+  part of v1 backups** — after a restore, credentials that had attachments
+  are present, but their files must be re-added.
+- **Old backups**: restore accepts both current (gzip-compressed) backups
+  and legacy uncompressed encrypted exports; the PERSENC1 container is the
+  same one the CLI `--encrypt` export writes.
+- **Corruption and wrong passphrase**: restore verifies the full chain
+  (decrypt, decompress with CRC check, SQLite header check) into a staged
+  file before touching anything; a corrupt input or a wrong backup
+  passphrase fails with **no partial file left and the existing vault
+  untouched**. A successful restore keeps a `.bak` of the previous vault.
+
 ## Supply chain security
 
 persona continuously checks its own dependency chain — tools and runbooks in

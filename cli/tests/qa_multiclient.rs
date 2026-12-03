@@ -1958,3 +1958,259 @@ async fn qa008_soak_trends_memory_handles_and_lock_state_stay_bounded() {
     let _ = agent_child.kill();
     let _ = agent_child.wait();
 }
+
+// --------------------------------------------------- V1-BACKUP-001/002
+
+/// The v1 backup/restore promise, pinned end to end (todo V1-BACKUP-001
+/// defines it in docs/src/{zh/,}user/security.md; this test is its
+/// executable form, todo V1-BACKUP-002): a real `persona backup restore
+/// --file` subprocess swaps the vault; the promised material (identities,
+/// credentials, attachment metadata) reads back from the restored database
+/// both in place and at a brand-new path; a snapshot's plaintext never
+/// contains the attachment body (bodies live outside the database and are
+/// not part of v1 backups); wrong passphrase and corrupted input fail with
+/// the original vault byte-identical and no partial file left behind.
+#[tokio::test]
+async fn qa010_backup_restore_round_trip_and_failures_keep_the_original_vault() {
+    use persona_core::backup::{
+        create_backup_bytes, encrypt_bytes, restore_backup_bytes, KdfParams,
+    };
+    use persona_core::storage::blob::{AttachmentManager, BlobStore};
+    use persona_core::storage::AttachmentRepository;
+    use persona_core::Repository as _;
+
+    let fast_kdf = || KdfParams {
+        mem_kib: 8 * 1024,
+        iterations: 3,
+        parallelism: 1,
+    };
+    let rig = seed_rig("qa010").await;
+    let vault = rig.db_path.clone();
+
+    // An attachment whose body lives outside the database (the blob root):
+    // its metadata row rides every backup; its bytes must never appear in a
+    // snapshot's plaintext.
+    let body = b"attachment body bytes that must not enter the vault".to_vec();
+    let body_file = rig._dir.path().join("attachment-body.bin");
+    std::fs::write(&body_file, &body).expect("write the attachment body");
+    let blob_root = rig._dir.path().join("blobs");
+    {
+        let db = Database::from_file(&vault).await.expect("open vault");
+        let manager = AttachmentManager::new(
+            AttachmentRepository::new(db.clone()),
+            BlobStore::new(&blob_root),
+        );
+        manager.init().await.expect("init blob store");
+        let desktop = desktop_host(&rig).await;
+        let identity = identity_a_id(&rig);
+        let cred = desktop
+            .create_credential(
+                identity,
+                "Attach Host".to_string(),
+                CredentialType::Password,
+                SecurityLevel::High,
+                &CredentialData::Password(persona_core::models::PasswordCredentialData {
+                    password: "pw-attach".to_string(),
+                    email: Some("alice@example.com".to_string()),
+                    security_questions: vec![],
+                }),
+            )
+            .await
+            .expect("desktop host face must create the attachment host");
+        manager
+            .store(&body_file, cred.id, false, None)
+            .await
+            .expect("store the attachment body");
+    }
+
+    // The physical snapshot must not contain the body bytes (metadata only).
+    {
+        let db = Database::from_file(&vault).await.expect("reopen vault");
+        let snapshot = rig._dir.path().join("probe-snapshot.db");
+        persona_core::backup::snapshot::vault_snapshot(db.pool(), &snapshot)
+            .await
+            .expect("snapshot the vault");
+        let raw = std::fs::read(&snapshot).expect("read the snapshot");
+        assert!(
+            !raw.windows(body.len()).any(|w| w == body.as_slice()),
+            "attachment body bytes leaked into the physical snapshot on {}",
+            rig.db_path.display()
+        );
+    }
+
+    let backup_pass = "qa-rig-backup-pin";
+    let ciphertext = rig._dir.path().join("qa010-backup.bin");
+    {
+        let db = Database::from_file(&vault).await.expect("open vault");
+        let blob = create_backup_bytes(db.pool(), backup_pass, Some(fast_kdf()))
+            .await
+            .expect("create the backup");
+        std::fs::write(&ciphertext, &blob.bytes).expect("write the backup ciphertext");
+    }
+
+    // 1) Real CLI restore over the live vault path (verify-then-swap, .bak).
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .args(["backup", "restore", "--file"])
+        .arg(&ciphertext)
+        .arg("--yes")
+        .args(["--passphrase-env", "PERSONA_QA_BACKUP_PW"])
+        .env("PERSONA_QA_BACKUP_PW", backup_pass)
+        .env_remove("PERSONA_SERVER_URL")
+        .env_remove("PERSONA_SERVER_TOKEN")
+        .output()
+        .expect("spawn persona backup restore");
+    assert!(
+        out.status.success(),
+        "cli client (backup restore) failed on {}: {} {}",
+        rig.db_path.display(),
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bak = vault.with_extension("bak");
+    assert!(
+        bak.exists(),
+        "a successful restore must keep a .bak of the previous vault on {}",
+        rig.db_path.display()
+    );
+    assert!(
+        !vault.with_extension("restore.tmp").exists(),
+        "the staged restore file must not survive the swap on {}",
+        rig.db_path.display()
+    );
+
+    // 2) The restored vault reads back in place: identities, credentials and
+    //    attachment metadata (the promised material).
+    {
+        let db = Database::from_file(&vault)
+            .await
+            .expect("reopen restored vault");
+        let identity = identity_a_id(&rig);
+        let attachments = sqlx::query_as::<_, (String, String, i64)>(
+            "SELECT filename, mime_type, size FROM attachments WHERE credential_id = ?",
+        )
+        .bind(
+            sqlx::query_scalar::<_, String>(
+                "SELECT id FROM credentials WHERE name = 'Attach Host' LIMIT 1",
+            )
+            .fetch_one(db.pool())
+            .await
+            .expect("the attachment host credential must survive the restore"),
+        )
+        .fetch_all(db.pool())
+        .await
+        .expect("read attachment metadata from the restored vault");
+        assert_eq!(attachments.len(), 1, "attachment metadata must survive");
+        assert_eq!(
+            attachments[0].2,
+            body.len() as i64,
+            "metadata size must match"
+        );
+        let _ = persona_core::storage::IdentityRepository::new(db.clone())
+            .find_by_id(&identity)
+            .await
+            .expect("read identity from the restored vault")
+            .unwrap_or_else(|| {
+                panic!(
+                    "identity {} missing from the restored vault on {}",
+                    identity,
+                    rig.db_path.display()
+                )
+            });
+    }
+
+    // 3) A brand-new path opens the same backup and reads the same material.
+    {
+        let fresh = rig._dir.path().join("fresh-restore.db");
+        let blob = std::fs::read(&ciphertext).expect("read the ciphertext");
+        restore_backup_bytes(&blob, backup_pass, &fresh).expect("restore to the new path");
+        let db = Database::from_file(&fresh)
+            .await
+            .expect("open the new-path vault");
+        let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM credentials")
+            .fetch_one(db.pool())
+            .await
+            .expect("count credentials in the new-path vault");
+        assert!(
+            count >= 2,
+            "the new-path restore must carry the seeded credentials, got {count}"
+        );
+    }
+
+    // 4) Wrong backup passphrase: the CLI fails and the vault is untouched.
+    //    Baseline = the bytes the successful restore left in place.
+    let vault_before = std::fs::read(&vault).expect("read the vault");
+    let wrong_out = persona_cmd(&rig.ws, &rig.home)
+        .args(["backup", "restore", "--file"])
+        .arg(&ciphertext)
+        .arg("--yes")
+        .args(["--passphrase-env", "PERSONA_QA_BACKUP_PW"])
+        .env("PERSONA_QA_BACKUP_PW", "definitely-wrong")
+        .env_remove("PERSONA_SERVER_URL")
+        .env_remove("PERSONA_SERVER_TOKEN")
+        .output()
+        .expect("spawn persona backup restore with a wrong passphrase");
+    assert!(
+        !wrong_out.status.success(),
+        "a wrong backup passphrase must fail the restore on {}",
+        rig.db_path.display()
+    );
+    assert!(
+        std::fs::read(&vault).expect("read the vault").as_slice() == vault_before,
+        "a failed restore must leave the vault byte-identical on {}",
+        rig.db_path.display()
+    );
+
+    // 5) Corrupted input: truncated ciphertext fails the same way.
+    let truncated = rig._dir.path().join("qa010-truncated.bin");
+    let full = std::fs::read(&ciphertext).expect("read the ciphertext");
+    std::fs::write(&truncated, &full[..full.len() / 2]).expect("write the truncated copy");
+    let corrupt_out = persona_cmd(&rig.ws, &rig.home)
+        .args(["backup", "restore", "--file"])
+        .arg(&truncated)
+        .arg("--yes")
+        .args(["--passphrase-env", "PERSONA_QA_BACKUP_PW"])
+        .env("PERSONA_QA_BACKUP_PW", backup_pass)
+        .env_remove("PERSONA_SERVER_URL")
+        .env_remove("PERSONA_SERVER_TOKEN")
+        .output()
+        .expect("spawn persona backup restore with corrupted input");
+    assert!(
+        !corrupt_out.status.success(),
+        "corrupted backup input must fail the restore on {}",
+        rig.db_path.display()
+    );
+    assert!(
+        std::fs::read(&vault).expect("read the vault").as_slice() == vault_before,
+        "a corrupted restore must leave the vault byte-identical on {}",
+        rig.db_path.display()
+    );
+    assert!(
+        !vault.with_extension("restore.tmp").exists(),
+        "a failed restore must not leave a staged file on {}",
+        rig.db_path.display()
+    );
+
+    // 6) Legacy backups: an uncompressed encrypted export (no gzip) restores
+    //    through the same magic-adaptive path.
+    {
+        let legacy = rig._dir.path().join("qa010-legacy.bin");
+        let raw = b"SQLite format 3\0 legacy plain database bytes".to_vec();
+        std::fs::write(
+            &legacy,
+            encrypt_bytes(&raw, backup_pass, Some(fast_kdf())).expect("encrypt legacy"),
+        )
+        .expect("write the legacy ciphertext");
+        let dest = rig._dir.path().join("legacy-restore.db");
+        restore_backup_bytes(
+            &std::fs::read(&legacy).expect("read legacy"),
+            backup_pass,
+            &dest,
+        )
+        .expect("restore the legacy export");
+        assert_eq!(
+            std::fs::read(&dest).expect("read legacy restore"),
+            raw,
+            "the legacy export must restore byte-identical"
+        );
+    }
+}
