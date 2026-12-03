@@ -289,7 +289,7 @@ pub extern "C" fn persona_service_lock() -> PersonaResult {
             let mut guard = state::service_slot().lock().await;
             match guard.as_mut() {
                 Some(service) => {
-                    service.lock();
+                    service.lock().await;
                     PersonaResult::success()
                 }
                 None => PersonaResult::error("Service not initialized"),
@@ -398,7 +398,7 @@ pub extern "C" fn persona_shutdown() -> PersonaResult {
             {
                 let mut guard = state::service_slot().lock().await;
                 if let Some(service) = guard.as_mut() {
-                    service.lock();
+                    service.lock().await;
                 }
                 *guard = None;
             }

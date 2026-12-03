@@ -251,7 +251,7 @@ async fn locked_vault_is_503_and_does_not_consume_rate() {
     let fx = fixture().await;
     {
         let mut guard = fx.state.service.lock().await;
-        guard.as_mut().unwrap().lock();
+        guard.as_mut().unwrap().lock().await;
     }
     let auth = auth_header(&fx.token);
     // While locked, repeated requests all get 503 vault_locked
