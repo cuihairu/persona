@@ -177,7 +177,7 @@ grant，由 `authz::authorize` 裁决。
 | A2  | 桌面锁后，CLI / agent / Bridge 下一个请求失败 | 模拟测试 | 不可达     | **按[会话契约](./session-contract)修订加强**：锁后所有进程下一请求返回 `vault_locked`——包括仍持 env 来源的进程；Connect 继续 503（已有）；重复锁定安全                                              |
 | A3  | 桌面切身份后，Connect 端行为明确              | 模拟测试 | 已裁决     | 已文档化"Connect 不跟随活动身份"（session-contract 裁决五）；token 边界=创建时固化的自身 scope，执行测试 `connect_read_scope_is_independent_of_active_identity`                                     |
 | A4  | 撤销 Connect token 跨进程即时生效             | 模拟测试 | **已覆盖** | 保留为回归项；新增"锁定时不能撤销"的行为显式化或修正                                                                                                                                                |
-| A5  | CLI 启动的 SSH agent 能弹到桌面确认           | 真实交互 | 不可达     | 由 `persona ssh agent` 启动、桌面解锁、签名请求弹出桌面审批框并可用 Allow/Deny 应答；超时 120s 拒绝                                                                                                 |
+| A5  | CLI 启动的 SSH agent 能弹到桌面确认           | 真实交互 | **已实现**（2026-12-04） | 由 `persona ssh agent` 启动、桌面解锁、签名请求弹出桌面审批框并可用 Allow/Deny 应答；超时 120s 拒绝                                                                                                 |
 
 这些场景与 [验收场景清单与跨平台能力矩阵](/zh/development/acceptance-matrix) 对齐编号。
 

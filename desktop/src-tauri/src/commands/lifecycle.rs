@@ -215,6 +215,7 @@ pub(crate) async fn init_service_inner<R: tauri::Runtime>(
                                 *state.service.lock().await = Some(service);
                                 register_auto_lock_bridge(&state, &app).await;
                                 maybe_start_passkey_server(&db_path, &state, &app).await;
+                                maybe_start_ssh_approval_server(&db_path, &state, &app).await;
                                 attach_sync_emitter(&state).await;
                                 apply_quick_access(&state, &app, &db_path).await;
                                 Ok(ApiResponse::success(true))
@@ -239,6 +240,7 @@ pub(crate) async fn init_service_inner<R: tauri::Runtime>(
                                 *state.service.lock().await = Some(service);
                                 register_auto_lock_bridge(&state, &app).await;
                                 maybe_start_passkey_server(&db_path, &state, &app).await;
+                                maybe_start_ssh_approval_server(&db_path, &state, &app).await;
                                 attach_sync_emitter(&state).await;
                                 apply_quick_access(&state, &app, &db_path).await;
                                 Ok(ApiResponse::success(true))
@@ -273,6 +275,7 @@ pub(crate) async fn init_service_inner<R: tauri::Runtime>(
                                     *state.service.lock().await = Some(service);
                                     register_auto_lock_bridge(&state, &app).await;
                                     maybe_start_passkey_server(&db_path, &state, &app).await;
+                                    maybe_start_ssh_approval_server(&db_path, &state, &app).await;
                                     attach_sync_emitter(&state).await;
                                     apply_quick_access(&state, &app, &db_path).await;
                                     Ok(ApiResponse::success(true))
@@ -584,6 +587,9 @@ pub async fn set_feature_flags<R: tauri::Runtime>(
     }
     if prev.ssh_agent && !ssh_agent {
         stop_ssh_agent_internal(&state).await;
+        stop_ssh_approval_server(&state).await;
+    } else if !prev.ssh_agent && ssh_agent {
+        maybe_start_ssh_approval_server(&db_path, &state, &app).await;
     }
 
     Ok(ApiResponse::success(updated.settings))

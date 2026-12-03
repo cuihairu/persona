@@ -131,7 +131,7 @@
 | S13 | 撤销 Connect token 跨进程即时生效             | 模拟测试 | 已实现且测试 | 保留为回归项                                                                                                                                             | `core/src/service.rs:2374` |
 | S14 | 桌面解锁后 CLI 立即感知                       | 模拟测试 | 无实现       | 桌面解锁推进共享会话后，**持自身来源（env）的进程**本地短窗过期静默再武装不重提示；无来源进程保持锁定（[会话契约](/zh/design/session-contract) A1 修订） | 会话中心 A1                |
 | S15 | Connect 是否跟随活动身份（需显式决定）        | 模拟测试 | 未定义       | 跟随，或文档化"不跟随"——不允许无声不一致                                                                                                                 | 会话中心 A3                |
-| S16 | CLI 启动的 SSH agent 能把签名请求弹到桌面确认 | 真实交互 | 无实现       | 桌面弹窗可 Allow/Deny，120s 超时拒绝                                                                                                                     | 会话中心 A5                |
+| S16 | CLI 启动的 SSH agent 能把签名请求弹到桌面确认 | 真实交互 | 已实现且测试 | 桌面弹窗可 Allow/Deny，120s 超时拒绝                                                                                                                     | `desktop/src-tauri/src/ssh_approval_server.rs`；E2E `desktop_integration::ssh_approval_server_answers_the_agent_client_allow_and_deny` |
 
 ### 安全回归（沿用 AUDIT-060 覆盖面）
 

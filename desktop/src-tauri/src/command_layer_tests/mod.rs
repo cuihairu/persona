@@ -57,6 +57,8 @@ fn mock_app_with_wrap_parts(
         auto_lock_registered: std::sync::atomic::AtomicBool::new(false),
         passkey_server_started: std::sync::atomic::AtomicBool::new(false),
         passkey_server_shutdown: Mutex::new(None),
+        ssh_approval_server_started: std::sync::atomic::AtomicBool::new(false),
+        ssh_approval_server_shutdown: Mutex::new(None),
         approvals: crate::approval::ApprovalRegistry::new(),
         sync_emitter: Mutex::new(None),
         // CI/headless has no secret service -- tests always use the in-memory fake

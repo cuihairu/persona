@@ -23,12 +23,17 @@ use tauri::Manager;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 
-use persona_desktop::commands::{self, PasskeyApprovalRespondRequest};
+use persona_desktop::commands::{self, PasskeyApprovalRespondRequest, SshApprovalRespondRequest};
 use persona_desktop::passkey_bridge::{
     approval_socket_path, run_passkey_approval_server_with, TauriApprovalSink,
 };
+use persona_desktop::ssh_approval_server::{
+    approval_socket_path as ssh_approval_socket_path, run_ssh_approval_server_with,
+    TauriSshApprovalSink,
+};
 use persona_desktop::token_store::InMemoryTokenStore;
 use persona_desktop::types::{AppState, InitRequest};
+use persona_ssh_agent::approval::{ApprovalRequest, DesktopApprovalClient};
 
 /// Mock app + empty AppState, matching the mock_app in the lib's command_layer_tests.
 fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
@@ -40,6 +45,8 @@ fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
         auto_lock_registered: std::sync::atomic::AtomicBool::new(false),
         passkey_server_started: std::sync::atomic::AtomicBool::new(false),
         passkey_server_shutdown: Mutex::new(None),
+        ssh_approval_server_started: std::sync::atomic::AtomicBool::new(false),
+        ssh_approval_server_shutdown: Mutex::new(None),
         approvals: persona_desktop::approval::ApprovalRegistry::new(),
         sync_emitter: Mutex::new(None),
         token_store: Arc::new(InMemoryTokenStore::default()),
@@ -93,8 +100,7 @@ impl Drop for StateDirGuard {
 }
 
 /// Poll until the socket file appears (the server task binds asynchronously).
-async fn wait_for_socket(timeout: Duration) -> std::path::PathBuf {
-    let path = approval_socket_path();
+async fn wait_for_socket(timeout: Duration, path: std::path::PathBuf) -> std::path::PathBuf {
     let deadline = tokio::time::Instant::now() + timeout;
     while tokio::time::Instant::now() < deadline {
         if path.exists() {
@@ -110,10 +116,10 @@ async fn wait_for_socket(timeout: Duration) -> std::path::PathBuf {
 struct EmittedEvents(Arc<StdMutex<Vec<String>>>);
 
 impl EmittedEvents {
-    fn listen(&self, app: &tauri::AppHandle<tauri::test::MockRuntime>) {
+    fn listen(&self, app: &tauri::AppHandle<tauri::test::MockRuntime>, event: &'static str) {
         use tauri::Listener;
         let sink = self.0.clone();
-        app.listen("persona://passkey-approval", move |event| {
+        app.listen(event, move |event| {
             sink.lock().unwrap().push(event.payload().to_string());
         });
     }
@@ -167,7 +173,7 @@ async fn tauri_sink_emits_and_resolves_over_real_socket() {
     assert!(resp.success, "init failed: {:?}", resp.error);
 
     let events = EmittedEvents::default();
-    events.listen(&handle);
+    events.listen(&handle, "persona://passkey-approval");
 
     let state = app.state::<AppState>();
     let registry = state.approvals.clone();
@@ -180,7 +186,7 @@ async fn tauri_sink_emits_and_resolves_over_real_socket() {
         service,
         shutdown_rx,
     ));
-    let socket_path = wait_for_socket(Duration::from_secs(5)).await;
+    let socket_path = wait_for_socket(Duration::from_secs(5), approval_socket_path()).await;
 
     // Bridge side: connect, send the request, wait for the answer.
     let mut client = tokio::net::UnixStream::connect(&socket_path).await.unwrap();
@@ -239,7 +245,7 @@ async fn tauri_sink_locked_session_answers_directly_without_emit() {
     let app = mock_app();
     let handle = app.handle().clone();
     let events = EmittedEvents::default();
-    events.listen(&handle);
+    events.listen(&handle, "persona://passkey-approval");
 
     let state = app.state::<AppState>();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
@@ -250,7 +256,7 @@ async fn tauri_sink_locked_session_answers_directly_without_emit() {
         state.service.clone(),
         shutdown_rx,
     ));
-    let socket_path = wait_for_socket(Duration::from_secs(5)).await;
+    let socket_path = wait_for_socket(Duration::from_secs(5), approval_socket_path()).await;
 
     let mut client = tokio::net::UnixStream::connect(&socket_path).await.unwrap();
     client
@@ -278,6 +284,138 @@ async fn tauri_sink_locked_session_answers_directly_without_emit() {
         events.0.lock().unwrap().is_empty(),
         "locked vault must not wake the GUI"
     );
+
+    server.abort();
+}
+
+/// A5/S16 end to end: the CLI-launched agent's real client
+/// (`persona_ssh_agent::approval::DesktopApprovalClient`) asks the SSH
+/// approval socket -> `TauriSshApprovalSink` emits `persona://ssh-approval`
+/// -> `ssh_approval_respond` answers -> the client surfaces the desktop's
+/// decision. Allow, then deny — the two acceptance paths of "桌面弹窗可
+/// Allow/Deny". (The timeout path fails closed on both sides separately:
+/// the server denies with reason "timeout" after APPROVAL_TIMEOUT
+/// (`ssh_approval_server::tests`), the client denies on its own deadline
+/// (`agents/ssh-agent/src/approval.rs` tests); both constants are 120s.)
+#[tokio::test(flavor = "multi_thread")]
+// Same as above: env is global, and holding the lock across await is deliberate.
+#[allow(clippy::await_holding_lock)]
+async fn ssh_approval_server_answers_the_agent_client_allow_and_deny() {
+    let _env = env_lock();
+    let state_dir = tempfile::tempdir().unwrap();
+    let _guard = StateDirGuard::sandbox(&state_dir);
+
+    let app = mock_app();
+    let handle = app.handle().clone();
+
+    // Unlocked vault: requests must reach the GUI instead of the locked answer.
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("it.db");
+    std::mem::forget(dir);
+    let resp = commands::init_service(
+        InitRequest {
+            master_password: "correct-horse".to_string(),
+            db_path: Some(db_path.to_string_lossy().to_string()),
+        },
+        app.state::<AppState>(),
+        handle.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "init failed: {:?}", resp.error);
+
+    let events = EmittedEvents::default();
+    events.listen(&handle, "persona://ssh-approval");
+
+    let state = app.state::<AppState>();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+    let _keep = shutdown_tx;
+    let server = tokio::spawn(run_ssh_approval_server_with(
+        TauriSshApprovalSink::new(handle.clone()),
+        state.approvals.clone(),
+        state.service.clone(),
+        shutdown_rx,
+    ));
+    let socket_path = wait_for_socket(Duration::from_secs(5), ssh_approval_socket_path()).await;
+
+    // The agent side of the acceptance: the real client code a CLI-launched
+    // daemon runs (`AutoApprovalHandler` -> `DesktopApprovalClient`).
+    let ask = |socket_path: std::path::PathBuf, allow_label: &'static str| {
+        tokio::spawn(async move {
+            let request = ApprovalRequest {
+                key_id: "key-uuid".to_string(),
+                fingerprint: "SHA256:abcd1234".to_string(),
+                operation: "sign".to_string(),
+                peer: Some("example.com".to_string()),
+                reason: "policy".to_string(),
+                prompt: format!("sign for example.com ({allow_label})"),
+            };
+            DesktopApprovalClient::new(socket_path)
+                .try_confirm(&request)
+                .await
+                .unwrap()
+        })
+    };
+
+    // Allow round.
+    let decision = ask(socket_path.clone(), "allow");
+    let emitted = events.wait_for(Duration::from_secs(5));
+    assert_eq!(emitted.len(), 1, "exactly one request must be outstanding");
+    let payload: serde_json::Value = serde_json::from_str(&emitted[0]).unwrap();
+    assert_eq!(payload["operation"], "sign");
+    assert_eq!(payload["key_id"], "key-uuid");
+    assert_eq!(payload["peer"], "example.com");
+    assert_eq!(payload["reason"], "policy");
+    let request_id = payload["request_id"].as_str().unwrap().to_string();
+    assert!(request_id.starts_with("ssh-"), "id: {request_id}");
+
+    let resp = commands::ssh_approval_respond(
+        SshApprovalRespondRequest {
+            request_id: request_id.clone(),
+            allow: true,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "respond failed: {:?}", resp.error);
+    assert_eq!(decision.await.unwrap(), Some(true));
+
+    // Deny round: the second request must surface a FRESH modal payload —
+    // wait_for returns on any non-empty list, so poll for an event whose id
+    // differs from the already-answered allow round instead.
+    let decision = ask(socket_path, "deny");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let request_id = loop {
+        let fresh = events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|payload| serde_json::from_str::<serde_json::Value>(payload).ok())
+            .filter_map(|payload| payload["request_id"].as_str().map(str::to_string))
+            .find(|id| *id != request_id);
+        if let Some(id) = fresh {
+            break id;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "second approval event never arrived"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+
+    let resp = commands::ssh_approval_respond(
+        SshApprovalRespondRequest {
+            request_id,
+            allow: false,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "respond failed: {:?}", resp.error);
+    assert_eq!(decision.await.unwrap(), Some(false));
 
     server.abort();
 }

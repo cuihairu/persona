@@ -172,6 +172,84 @@ pub(crate) async fn stop_ssh_agent_internal(state: &State<'_, AppState>) {
     cleanup_agent_state_files();
 }
 
+/// Read-only ssh_agent flag: an unopenable vault / missing row is always
+/// treated as off (same rule as `passkeys_flag_enabled`).
+pub(crate) async fn ssh_agent_flag_enabled(db_path: &str) -> bool {
+    let Ok(db) = Database::from_file(db_path).await else {
+        return false;
+    };
+    if db.migrate().await.is_err() {
+        return false;
+    }
+    let workspace_path = workspace_path_for_db_path(db_path);
+    let repo = WorkspaceRepository::new(db);
+    match repo.find_by_path(&workspace_path).await {
+        Ok(Some(ws)) => ws.settings.features.ssh_agent,
+        _ => false,
+    }
+}
+
+/// Start the SSH approval server for CLI-launched agents (A5/S16), gated by
+/// the workspace `ssh_agent` flag. Same lifecycle pattern as the passkey
+/// approval server: started at init_service / flag-on, stopped at flag-off;
+/// the started marker ensures only one spawn across multiple init_service
+/// calls. The server rides the shared approval registry, so CLI-launched
+/// agent requests surface as the same `persona://ssh-approval` event the
+/// embedded agent's handler emits.
+pub(crate) async fn maybe_start_ssh_approval_server<R: tauri::Runtime>(
+    db_path: &str,
+    state: &State<'_, AppState>,
+    app: &tauri::AppHandle<R>,
+) {
+    use std::sync::atomic::Ordering;
+
+    if state.ssh_approval_server_started.load(Ordering::SeqCst) {
+        return;
+    }
+    if !ssh_agent_flag_enabled(db_path).await {
+        return;
+    }
+
+    let (registry, service) = (state.approvals.clone(), state.service.clone());
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    *state.ssh_approval_server_shutdown.lock().await = Some(shutdown_tx);
+    let handle = app.clone();
+    state
+        .ssh_approval_server_started
+        .store(true, Ordering::SeqCst);
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = crate::ssh_approval_server::run_ssh_approval_server(
+            handle,
+            registry,
+            service,
+            shutdown_rx,
+        )
+        .await
+        {
+            eprintln!("ssh approval server exited: {err}");
+        }
+    });
+}
+
+/// Stop the SSH approval server (called when the workspace turns off the
+/// ssh_agent flag). After the signal is sent the server exits on its own
+/// and cleans up its socket file and unanswered approvals; this function
+/// synchronously resets the started marker and defensively discards any
+/// leftover approvals.
+pub(crate) async fn stop_ssh_approval_server(state: &State<'_, AppState>) {
+    use std::sync::atomic::Ordering;
+
+    if let Some(tx) = state.ssh_approval_server_shutdown.lock().await.take() {
+        let _ = tx.send(());
+    }
+    state
+        .ssh_approval_server_started
+        .store(false, Ordering::SeqCst);
+    state
+        .approvals
+        .discard_kind(crate::approval::ApprovalKind::Ssh);
+}
+
 /// Answer a pending SSH signature approval (from the approval modal).
 ///
 /// Unknown/already-answered ids resolve to deny so double-clicks and

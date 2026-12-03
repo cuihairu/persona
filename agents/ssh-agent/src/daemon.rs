@@ -165,9 +165,15 @@ pub async fn run_agent_with_hooks_and_env(
     if let Some(password) = env_overrides.master_password {
         agent = agent.with_master_password(Some(password));
     }
-    if let Some(handler) = approval {
-        agent = agent.with_approval_handler(handler);
-    }
+    // No host-injected handler: desktop modal when the desktop approval
+    // bridge is configured (`PERSONA_AGENT_APPROVAL_SOCKET`), terminal
+    // prompt otherwise — that is what makes a CLI-launched agent pop to the
+    // desktop (A5). Hosts with their own UI (the desktop app) always inject
+    // a handler and never reach this default.
+    let approval = approval.unwrap_or_else(|| {
+        Arc::new(crate::approval::AutoApprovalHandler::from_env()) as Arc<dyn ApprovalHandler>
+    });
+    agent = agent.with_approval_handler(approval);
     if let Some(provider) = biometric {
         agent = agent.with_biometric_provider(provider);
     }

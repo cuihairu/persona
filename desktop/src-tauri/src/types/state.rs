@@ -26,6 +26,14 @@ pub struct AppState {
     /// maybe_start, consumed and sent when the flag is turned off;
     /// None = not started or already shut down this session)
     pub passkey_server_shutdown: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// The SSH approval server for CLI-launched agents (A5/S16, `persona
+    /// ssh agent` -> desktop modal) has already been started this session
+    /// (idempotence marker behind the workspace ssh_agent flag)
+    pub ssh_approval_server_started: std::sync::atomic::AtomicBool,
+    /// Shutdown channel for the SSH approval server (filled by maybe_start,
+    /// consumed and sent when the flag is turned off; None = not started or
+    /// already shut down this session)
+    pub ssh_approval_server_shutdown: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     /// Unified pending-approval registry for both desktop approval surfaces
     /// (SSH agent signing confirmations + bridge passkey/credential
     /// consent): `crate::approval::DesktopApprovalHandler` and the

@@ -41,6 +41,14 @@ pub(crate) async fn start_agent(
     let mut cmd = Command::new(&agent_bin);
     cmd.env("PERSONA_DB_PATH", db_path.to_string_lossy().to_string());
     cmd.env("PERSONA_AGENT_SOCKET_PATH", &socket_path);
+    // A5/S16: signing confirmations pop the desktop approval modal while a
+    // desktop app is up (it binds the same path,
+    // `ssh_approval_server.rs::APPROVAL_SOCKET_NAME`); with no desktop the
+    // agent's AutoApprovalHandler falls back to the terminal prompt.
+    cmd.env(
+        "PERSONA_AGENT_APPROVAL_SOCKET",
+        state_dir.join("ssh-approval.sock"),
+    );
     // if vault encrypted, prompt for master password and pass via env
     let service = ensure_service(config, ui).await?; // ensure migrations; may prompt
                                                      // If ensure_service prompted, service is unlocked; but agent needs password via env for future reloads

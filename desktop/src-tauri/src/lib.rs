@@ -22,6 +22,7 @@ mod error;
 mod packaging_tests;
 pub mod passkey_bridge;
 pub mod quick_access;
+pub mod ssh_approval_server;
 pub mod ssh_integration;
 mod sync_watcher;
 #[cfg(test)]
@@ -271,6 +272,8 @@ pub fn build<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::App<R> {
             auto_lock_registered: std::sync::atomic::AtomicBool::new(false),
             passkey_server_started: std::sync::atomic::AtomicBool::new(false),
             passkey_server_shutdown: Mutex::new(None),
+            ssh_approval_server_started: std::sync::atomic::AtomicBool::new(false),
+            ssh_approval_server_shutdown: Mutex::new(None),
             approvals: crate::approval::ApprovalRegistry::new(),
             sync_emitter: Mutex::new(None),
             token_store: Arc::new(token_store::OsKeyringTokenStore::new(
