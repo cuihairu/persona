@@ -381,7 +381,7 @@
 - [ ] **V1-SEC-003** 执行敏感凭据的操作级重认证（V1-SEC-001、V1-AUTHZ-002）。验收时，对一条高敏凭据，已过期的验证使指定操作返回重认证要求，新鲜认证只满足约定操作和时间窗口。
 - [ ] **V1-SEC-004** 执行敏感凭据的明文导出限制（V1-SEC-001、V1-AUTHZ-010）。验收时，同一条高敏凭据的合法使用正常，禁止导出时 CLI 与桌面均拒绝。
 - [ ] **V1-SEC-005** 为第一版纳入的根秘密落实独立解锁（V1-SEC-001）。验收时，普通保险库会话无法解锁该类材料，独立验证后可执行获准动作，重锁后再次拒绝。
-- [ ] **V1-AUDIT-001** 增加授权裁决的结构化审计字段。验收时，旧库迁移后历史仍可读，新事件可标识主体、分身、动作、资源和理由。
+- [x] **V1-AUDIT-001** 增加授权裁决的结构化审计字段。验收时，旧库迁移后历史仍可读，新事件可标识主体、分身、动作、资源和理由。（2026-12-03：migration `core/migrations/024_audit_authz_fields.sql` 给 audit_logs 加两可空列——`principal`（裁决调用方主体标签：local_session / connect_token:<指纹> / agent_key:<凭据id>，不落 token 明文与密钥材料）+ `reason`（拒绝/需交互理由串），另加 principal 索引；旧行不回填历史可读。`AuditLog` 模型加同名字段（`#[serde(default)]` 保旧 JSON 可读）+`with_principal`/`with_reason` 构造器；仓库 INSERT/9 处 SELECT/update/行映射全接新列。五要素对号：主体=principal（新）、分身=identity_id（既有）、动作=action（既有）、资源=resource_type/resource_id（既有）、理由=reason（新）。authz 侧配套 `AuthzPrincipal::principal_kind()`（稳定主体类别标签）+`AuthzDecision::audit_reason()`（Allowed=None，Denied/InteractionRequired=Some）供 AUDIT-002 起的接线工单组装。测试：`old_era_vault_reads_history_and_new_rows_carry_ruling_fields`（≤23 部分迁移器造旧库→024 增量落地→旧行 None 可读+新行字段往返）、`test_audit_log_authz_fields`（builder+serde 往返+手写无新列 legacy JSON 反序列化）、authz `audit_labels_and_reasons_support_structured_rows`；desktop 结构字面量补两字段。门禁：authz 10/0、audit_log 模型 22/0、repo audit 4/0、core 全量 1261/0、workspace clippy -D warnings、fmt 双根、desktop identity_auth 13/0）
 - [ ] **V1-AUDIT-002** 记录共用门禁的允许与拒绝结果（V1-AUDIT-001、V1-AUTHZ-002）。验收时，同一资源的一次成功和一次越权均能追溯到发起主体和理由，结构化审计不含秘密。
 - [ ] **V1-AUDIT-003** 记录额外验证的触发和结果（V1-AUDIT-001）。验收时，成功、拒绝和超时事件可关联到原动作。
 - [ ] **V1-AUDIT-004** 把 Connect token 授予与撤销关联到稳定主体标识（V1-AUDIT-001）。验收时，可从授权变更与后续操作追溯到同一 token 主体，记录无 token 明文。

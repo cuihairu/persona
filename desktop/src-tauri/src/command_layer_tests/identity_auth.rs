@@ -295,6 +295,7 @@ fn serializable_audit_log_maps_option_ids() {
         identity_id: Some(uuid::Uuid::new_v4()),
         credential_id: Some(uuid::Uuid::new_v4()),
         session_id: Some("sess".to_string()),
+        principal: None,
         action: AuditAction::IdentityCreated,
         resource_type: ResourceType::Identity,
         resource_id: Some("res-1".to_string()),
@@ -302,6 +303,7 @@ fn serializable_audit_log_maps_option_ids() {
         user_agent: None,
         success: true,
         error_message: None,
+        reason: None,
         metadata: HashMap::new(),
         timestamp: chrono::Utc::now(),
     };

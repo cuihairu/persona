@@ -198,3 +198,72 @@ async fn audit_log_update_persists_credential_reference() {
     assert_eq!(fetched.credential_id, Some(credential_id));
     assert_eq!(fetched.identity_id, Some(identity_id));
 }
+
+/// `V1-AUDIT-001`: a vault from the previous schema era (migrations ≤ 23)
+/// migrates additively; legacy rows keep reading with `None` principal/reason,
+/// and new rows carry the structured ruling fields end to end.
+#[tokio::test]
+async fn old_era_vault_reads_history_and_new_rows_carry_ruling_fields() {
+    use std::borrow::Cow;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::from_file(dir.path().join("old-era.vault"))
+        .await
+        .unwrap();
+    let full = sqlx::migrate!("./migrations");
+    let older: Vec<sqlx::migrate::Migration> =
+        full.iter().filter(|m| m.version <= 23).cloned().collect();
+    let old_era = sqlx::migrate::Migrator {
+        migrations: Cow::Owned(older),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    old_era.run(db.pool()).await.unwrap();
+
+    // A legacy row written before the structured fields existed. FK columns
+    // stay NULL so no parent rows are needed.
+    sqlx::query(
+        r#"
+        INSERT INTO audit_logs (id, user_id, identity_id, credential_id, action,
+              resource_type, success, metadata, timestamp)
+        VALUES ('11111111-1111-1111-1111-111111111111', NULL, NULL, NULL,
+              'credential_exported', 'credential', 1, '{}', ?)
+        "#,
+    )
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(db.pool())
+    .await
+    .unwrap();
+
+    // This build opens the vault: the additive migration lands.
+    db.migrate().await.unwrap();
+    let repo = AuditLogRepository::new(db.clone());
+
+    // History still readable; the new fields come back as None.
+    let history = repo
+        .find_by_action(&AuditAction::CredentialExported)
+        .await
+        .unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].principal, None);
+    assert_eq!(history[0].reason, None);
+
+    // A new row carries principal + reason through create and read.
+    insert_audit_user(&db).await;
+    let ruling = audit_log(AuditAction::CredentialDecrypted)
+        .with_principal(Some("connect_token:9f2ab3c1".to_string()))
+        .with_reason(Some("credential outside token scope".to_string()));
+    repo.create(&ruling).await.unwrap();
+    let found = repo
+        .find_by_action(&AuditAction::CredentialDecrypted)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].principal.as_deref(),
+        Some("connect_token:9f2ab3c1")
+    );
+    assert_eq!(
+        found[0].reason.as_deref(),
+        Some("credential outside token scope")
+    );
+}

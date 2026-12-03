@@ -66,7 +66,7 @@ impl AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs WHERE user_id = ? ORDER BY timestamp DESC
             "#,
         )
@@ -88,7 +88,7 @@ impl AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs WHERE identity_id = ? ORDER BY timestamp DESC
             "#,
         )
@@ -110,7 +110,7 @@ impl AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs WHERE action = ? ORDER BY timestamp DESC
             "#,
         )
@@ -132,7 +132,7 @@ impl AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs WHERE success = 0 ORDER BY timestamp DESC
             "#,
         )
@@ -160,7 +160,7 @@ impl AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs WHERE action IN ({}) ORDER BY timestamp DESC
             "#,
             placeholders
@@ -193,7 +193,7 @@ impl AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs WHERE timestamp BETWEEN ? AND ? ORDER BY timestamp DESC
             "#,
         )
@@ -216,7 +216,7 @@ impl AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs WHERE ip_address = ? ORDER BY timestamp DESC
             "#,
         )
@@ -333,6 +333,7 @@ impl AuditLogRepository {
             identity_id,
             credential_id,
             session_id: row.get("session_id"),
+            principal: row.get("principal"),
             action,
             resource_type,
             resource_id: row.get("resource_id"),
@@ -340,6 +341,7 @@ impl AuditLogRepository {
             user_agent: row.get("user_agent"),
             success: row.get("success"),
             error_message: row.get("error_message"),
+            reason: row.get("reason"),
             metadata,
             timestamp,
         })
@@ -357,8 +359,8 @@ impl Repository<AuditLog> for AuditLogRepository {
             INSERT INTO audit_logs (
                 id, user_id, identity_id, credential_id, session_id, action,
                 resource_type, resource_id, ip_address, user_agent, success,
-                error_message, metadata, timestamp
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                error_message, principal, reason, metadata, timestamp
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(log.id.to_string())
@@ -373,6 +375,8 @@ impl Repository<AuditLog> for AuditLogRepository {
         .bind(&log.user_agent)
         .bind(log.success)
         .bind(&log.error_message)
+        .bind(&log.principal)
+        .bind(&log.reason)
         .bind(&metadata_json)
         .bind(log.timestamp.to_rfc3339())
         .execute(self.db.pool())
@@ -387,7 +391,7 @@ impl Repository<AuditLog> for AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs WHERE id = ?
             "#,
         )
@@ -407,7 +411,7 @@ impl Repository<AuditLog> for AuditLogRepository {
             r#"
             SELECT id, user_id, identity_id, credential_id, session_id, action, resource_type,
                    resource_id, ip_address, user_agent, success, error_message,
-                   metadata, timestamp
+                   principal, reason, metadata, timestamp
             FROM audit_logs ORDER BY timestamp DESC LIMIT 1000
             "#,
         )
@@ -433,7 +437,8 @@ impl Repository<AuditLog> for AuditLogRepository {
             UPDATE audit_logs SET
                 user_id = ?, identity_id = ?, credential_id = ?, action = ?,
                 resource_type = ?, resource_id = ?, ip_address = ?, user_agent = ?,
-                success = ?, error_message = ?, metadata = ?, timestamp = ?
+                success = ?, error_message = ?, principal = ?, reason = ?,
+                metadata = ?, timestamp = ?
             WHERE id = ?
             "#,
         )
@@ -447,6 +452,8 @@ impl Repository<AuditLog> for AuditLogRepository {
         .bind(&log.user_agent)
         .bind(log.success)
         .bind(&log.error_message)
+        .bind(&log.principal)
+        .bind(&log.reason)
         .bind(&metadata_json)
         .bind(log.timestamp.to_rfc3339())
         .bind(log.id.to_string())

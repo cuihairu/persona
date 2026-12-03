@@ -98,6 +98,21 @@ pub enum AuthzPrincipal {
     },
 }
 
+impl AuthzPrincipal {
+    /// Principal kind label for structured audit rows (`V1-AUDIT-001`): the
+    /// stable prefix identifying the caller class ("local_session" /
+    /// "connect_token" / "agent_key"). Wiring layers append the concrete
+    /// identifier where one exists (token fingerprint, key credential id),
+    /// keeping secrets (token plaintext, key material) out of the label.
+    pub fn principal_kind(&self) -> &'static str {
+        match self {
+            Self::LocalSession => "local_session",
+            Self::ConnectToken { .. } => "connect_token",
+            Self::AgentKey { .. } => "agent_key",
+        }
+    }
+}
+
 /// The resource being accessed.
 #[derive(Debug, Clone)]
 pub enum AuthzResource {
@@ -154,6 +169,15 @@ pub enum AuthzDecision {
 impl AuthzDecision {
     pub fn is_allowed(&self) -> bool {
         matches!(self, Self::Allowed)
+    }
+
+    /// The ruling's reason string for structured audit rows (`V1-AUDIT-001`):
+    /// `Denied`/`InteractionRequired` carry one, plain `Allowed` has none.
+    pub fn audit_reason(&self) -> Option<&str> {
+        match self {
+            Self::Allowed => None,
+            Self::InteractionRequired { reason } | Self::Denied { reason } => Some(reason),
+        }
     }
 }
 
@@ -805,5 +829,47 @@ mod tests {
         assert_eq!(AuthzAction::Create.label(), "create");
         assert_eq!(AuthzAction::Update.label(), "update");
         assert_eq!(AuthzAction::Delete.label(), "delete");
+    }
+
+    /// `V1-AUDIT-001`: principals carry a stable kind label for structured
+    /// audit rows, and rulings expose their reason (denied / interaction) or
+    /// none (allowed).
+    #[test]
+    fn audit_labels_and_reasons_support_structured_rows() {
+        assert_eq!(
+            AuthzPrincipal::LocalSession.principal_kind(),
+            "local_session"
+        );
+        assert_eq!(
+            AuthzPrincipal::ConnectToken {
+                scope: read_scope()
+            }
+            .principal_kind(),
+            "connect_token"
+        );
+        assert_eq!(
+            AuthzPrincipal::AgentKey {
+                credential_id: Uuid::new_v4(),
+                identity_id: Uuid::new_v4(),
+            }
+            .principal_kind(),
+            "agent_key"
+        );
+
+        assert_eq!(AuthzDecision::Allowed.audit_reason(), None);
+        assert_eq!(
+            AuthzDecision::Denied {
+                reason: "verb 'create' is not grantable to connect tokens".into()
+            }
+            .audit_reason(),
+            Some("verb 'create' is not grantable to connect tokens")
+        );
+        assert_eq!(
+            AuthzDecision::InteractionRequired {
+                reason: "export needs confirmation".into()
+            }
+            .audit_reason(),
+            Some("export needs confirmation")
+        );
     }
 }

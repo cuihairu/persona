@@ -22,6 +22,13 @@ pub struct AuditLog {
     /// Session ID (optional; the session the operation happened in)
     pub session_id: Option<String>,
 
+    /// Caller principal of the operation (`V1-AUDIT-001`): stable audit label
+    /// like "local_session", "connect_token:<fingerprint>" or
+    /// "agent_key:<credential-id>"; `None` = legacy rows written before
+    /// structured authorization rulings.
+    #[serde(default)]
+    pub principal: Option<String>,
+
     /// Operation type
     pub action: AuditAction,
 
@@ -42,6 +49,12 @@ pub struct AuditLog {
 
     /// Error message (only on failure)
     pub error_message: Option<String>,
+
+    /// Authorization ruling reason (`V1-AUDIT-001`): the deny / interaction
+    /// rationale recorded with the event; `None` = plain allow without
+    /// annotation, or legacy rows.
+    #[serde(default)]
+    pub reason: Option<String>,
 
     /// Extra metadata
     pub metadata: HashMap<String, String>,
@@ -304,6 +317,7 @@ impl AuditLog {
             identity_id: None,
             credential_id: None,
             session_id: None,
+            principal: None,
             action,
             resource_type,
             resource_id: None,
@@ -311,6 +325,7 @@ impl AuditLog {
             user_agent: None,
             success,
             error_message: None,
+            reason: None,
             metadata: HashMap::new(),
             timestamp: Utc::now(),
         }
@@ -337,6 +352,18 @@ impl AuditLog {
     /// Builder pattern: set the session ID
     pub fn with_session_id(mut self, session_id: Option<String>) -> Self {
         self.session_id = session_id;
+        self
+    }
+
+    /// Builder pattern: set the caller principal label (`V1-AUDIT-001`)
+    pub fn with_principal(mut self, principal: Option<String>) -> Self {
+        self.principal = principal;
+        self
+    }
+
+    /// Builder pattern: set the authorization ruling reason (`V1-AUDIT-001`)
+    pub fn with_reason(mut self, reason: Option<String>) -> Self {
+        self.reason = reason;
         self
     }
 
@@ -667,6 +694,42 @@ mod tests {
 
         let err = "gadget".parse::<ResourceType>().unwrap_err();
         assert_eq!(err, "Unknown resource type: gadget");
+    }
+
+    /// `V1-AUDIT-001`: the structured ruling fields ride the builder, survive
+    /// a serde roundtrip, and legacy JSON without them still deserializes
+    /// (history readability).
+    #[test]
+    fn test_audit_log_authz_fields() {
+        let log = AuditLog::new(
+            AuditAction::UnauthorizedAccess,
+            ResourceType::Credential,
+            false,
+        )
+        .with_principal(Some("connect_token:9f2ab3c1".to_string()))
+        .with_reason(Some("credential outside token scope".to_string()));
+        assert_eq!(log.principal.as_deref(), Some("connect_token:9f2ab3c1"));
+        assert_eq!(
+            log.reason.as_deref(),
+            Some("credential outside token scope")
+        );
+
+        let json = serde_json::to_string(&log).unwrap();
+        let decoded: AuditLog = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.principal, log.principal);
+        assert_eq!(decoded.reason, log.reason);
+
+        // A payload written before the fields existed (no principal/reason
+        // keys) keeps reading thanks to the serde defaults.
+        let legacy_json = format!(
+            r#"{{"id":"{}","user_id":null,"identity_id":null,"credential_id":null,"session_id":null,"action":"login","resource_type":"user","resource_id":null,"ip_address":null,"user_agent":null,"success":true,"error_message":null,"metadata":{{}},"timestamp":"{}"}}"#,
+            Uuid::new_v4(),
+            Utc::now().to_rfc3339()
+        );
+        let legacy: AuditLog = serde_json::from_str(&legacy_json).unwrap();
+        assert_eq!(legacy.action, AuditAction::Login);
+        assert_eq!(legacy.principal, None);
+        assert_eq!(legacy.reason, None);
     }
 
     #[test]
