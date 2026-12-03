@@ -286,6 +286,14 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
+        let tier = ProtectionTier::for_level(&credential.security_level);
+        if !self.tier_protection_policy(tier).allow_copy {
+            return Err(PersonaError::Forbidden(format!(
+                "copy is not granted for {} credentials by the protection policy",
+                tier.label()
+            ))
+            .into());
+        }
         self.ensure_authorized_as(
             principal,
             ctx,
@@ -330,6 +338,14 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
+        let tier = ProtectionTier::for_level(&credential.security_level);
+        if !self.tier_protection_policy(tier).allow_fill {
+            return Err(PersonaError::Forbidden(format!(
+                "fill is not granted for {} credentials by the protection policy",
+                tier.label()
+            ))
+            .into());
+        }
         self.ensure_authorized_as(
             principal,
             ctx,

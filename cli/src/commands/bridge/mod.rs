@@ -277,7 +277,7 @@ async fn handle_request(
                 ) {
                     return Err(anyhow!("not_found"));
                 }
-                return Err(e.into());
+                return Err(e);
             }
 
             let data = service

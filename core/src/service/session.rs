@@ -33,7 +33,32 @@ impl PersonaService {
             connect_audit_marks: Mutex::new(HashMap::new()),
             sync_capture: RwLock::new(None),
             session_armer: String::from("unknown"),
+            tier_policies: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
+    }
+
+    /// Read the effective protection policy for a tier (`V1-SEC-002`): an
+    /// unset tier falls back to the v1 uniform default (every knob granted).
+    pub fn tier_protection_policy(&self, tier: ProtectionTier) -> TierProtectionPolicy {
+        self.tier_policies
+            .lock()
+            .unwrap()
+            .get(&tier)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Configure a tier's protection policy (`V1-SEC-002`). In-memory: the
+    /// v1 default grants every tier the full action set the ruling allows,
+    /// and hosts with a settings surface re-apply their stored config after
+    /// construction. Partial overrides: `None` fields keep their defaults.
+    pub fn configure_tier_protection(&self, tier: ProtectionTier, policy: TierProtectionPolicy) {
+        self.tier_policies.lock().unwrap().insert(tier, policy);
+    }
+
+    /// Reset a tier to the v1 uniform default.
+    pub fn reset_tier_protection(&self, tier: ProtectionTier) {
+        self.tier_policies.lock().unwrap().remove(&tier);
     }
 
     /// Initialize attachment storage

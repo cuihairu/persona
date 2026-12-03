@@ -92,6 +92,68 @@ impl AuthzAction {
     }
 }
 
+/// The three-tier protection vocabulary (`V1-SEC-001` mapping, made
+/// executable in `V1-SEC-002`): `Normal` = [`crate::models::credential::SecurityLevel::Low`]
+/// and `Medium`, `Sensitive` = `High`, `RootSecret` = `Critical`.
+///
+/// The tiers are policy inputs to the resource-level gates, not a fourth
+/// principal class: a tier answers "what protection posture does this
+/// credential carry", the ruling still answers "may this principal do this
+/// action". `V1-SEC-001` pins the documented mapping and the unknown-value
+/// fallback (unknown levels load as `Medium`, i.e. `Normal` — never
+/// escalated).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProtectionTier {
+    Normal,
+    Sensitive,
+    RootSecret,
+}
+
+impl ProtectionTier {
+    /// Map a credential's security level to its protection tier.
+    pub fn for_level(level: &crate::models::credential::SecurityLevel) -> Self {
+        use crate::models::credential::SecurityLevel as L;
+        match level {
+            L::Low | L::Medium => Self::Normal,
+            L::High => Self::Sensitive,
+            L::Critical => Self::RootSecret,
+        }
+    }
+
+    /// Stable label for structured audit rows and policy reasons.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Sensitive => "sensitive",
+            Self::RootSecret => "root_secret",
+        }
+    }
+}
+
+/// Per-tier protection policy knobs (`V1-SEC-002`). The v1 default grants
+/// every tier the full action set the ruling allows — the documented
+/// "all tiers uniform" baseline — while the knobs give the protection
+/// config a concrete place to bite (copy denial first; the tier re-auth
+/// window lands with `V1-SEC-003`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TierProtectionPolicy {
+    /// Whether clipboard export (`AuthzAction::Copy`) is granted for this
+    /// tier. `true` in the v1 default for every tier.
+    pub allow_copy: bool,
+    /// Whether fill (`AuthzAction::Use` through the fill gate) is granted
+    /// for this tier. `true` in the v1 default for every tier.
+    pub allow_fill: bool,
+}
+
+impl Default for TierProtectionPolicy {
+    fn default() -> Self {
+        Self {
+            allow_copy: true,
+            allow_fill: true,
+        }
+    }
+}
+
 /// Authorization principal. `LocalSession` = an authenticated local session
 /// (stateful gating lives in the service layer); `ConnectToken` = the browser
 /// extension automation token (carries its three-dimensional scope);

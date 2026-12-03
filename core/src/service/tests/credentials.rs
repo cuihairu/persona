@@ -1401,3 +1401,152 @@ async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
         "{err}"
     );
 }
+
+#[tokio::test]
+async fn normal_tier_protection_config_bites_at_the_gates_while_the_ruling_stays_sovereign() {
+    use crate::authz::{ProtectionTier, TierProtectionPolicy};
+
+    // Mapping: the SEC-001 documented tiers, executable.
+    assert_eq!(
+        ProtectionTier::for_level(&SecurityLevel::Low),
+        ProtectionTier::Normal
+    );
+    assert_eq!(
+        ProtectionTier::for_level(&SecurityLevel::Medium),
+        ProtectionTier::Normal
+    );
+    assert_eq!(
+        ProtectionTier::for_level(&SecurityLevel::High),
+        ProtectionTier::Sensitive
+    );
+    assert_eq!(
+        ProtectionTier::for_level(&SecurityLevel::Critical),
+        ProtectionTier::RootSecret
+    );
+    assert_eq!(ProtectionTier::Normal.label(), "normal");
+
+    let (service, _db) = connect_fixture().await;
+    let identity = service
+        .create_identity("Sec Normal".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let normal_cred = service
+        .create_credential(
+            identity.id,
+            "Normal Cred".to_string(),
+            CredentialType::Password,
+            SecurityLevel::Medium,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "normal-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+
+    // v1 default: uniform — copy and fill pass for a normal-tier credential.
+    service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &normal_cred.id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("default policy must grant copy: {e}"));
+    service
+        .ensure_credential_fill_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &normal_cred.id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("default policy must grant fill: {e}"));
+
+    // The protection config bites: denying copy for the Normal tier refuses
+    // the clipboard surface while the ruling stays untouched — a token
+    // in-scope for read still cannot copy (it never could), and a local
+    // reveal still works (the policy denies COPY, not the credential).
+    service.configure_tier_protection(
+        ProtectionTier::Normal,
+        TierProtectionPolicy {
+            allow_copy: false,
+            allow_fill: true,
+        },
+    );
+    let err = service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &normal_cred.id,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("copy is not granted for normal credentials")),
+        "{err}"
+    );
+    // Fill unaffected by the copy denial.
+    service
+        .ensure_credential_fill_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &normal_cred.id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("fill must stay granted: {e}"));
+    // Reveal (Read) unaffected: the disclosure path carries no tier knob.
+    let data = service
+        .get_credential_data(&normal_cred.id)
+        .await
+        .unwrap_or_else(|e| panic!("reveal must stay granted: {e}"))
+        .expect("the credential must exist");
+    match data {
+        CredentialData::Password(p) => assert_eq!(p.password, "normal-secret"),
+        other => panic!("unexpected payload: {other:?}"),
+    }
+
+    // Reset restores the uniform baseline.
+    service.reset_tier_protection(ProtectionTier::Normal);
+    service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &normal_cred.id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("reset must restore copy: {e}"));
+
+    // Ungranted operations stay refused for the normal tier regardless of
+    // its policy: the ruling is sovereign over the principal dimension.
+    let token = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read],
+        },
+    };
+    let err = service
+        .copy_credential_data_as(&token, AuthzContext::CONNECT, &normal_cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+    let agent = AuthzPrincipal::AgentKey {
+        credential_id: normal_cred.id,
+        identity_id: identity.id,
+    };
+    let err = service
+        .ensure_credential_fill_allowed_as(&agent, AuthzContext::AGENT, &normal_cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::Forbidden(_))
+        ),
+        "{err}"
+    );
+}

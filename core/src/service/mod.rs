@@ -7,7 +7,10 @@ use crate::{
         MockRemoteAuthProvider, RemoteAuthChallenge, RemoteAuthProvider, RemoteAuthResult, Session,
         UserAuth,
     },
-    authz::{authorize, denied_error, AuthzAction, AuthzContext, AuthzPrincipal, AuthzResource},
+    authz::{
+        authorize, denied_error, AuthzAction, AuthzContext, AuthzPrincipal, AuthzResource,
+        ProtectionTier, TierProtectionPolicy,
+    },
     breach::BreachChecker,
     connect::{ConnectItemType, ConnectTokenRow, ConnectTokenScope},
     crypto::{
@@ -110,6 +113,13 @@ pub struct PersonaService {
     /// `bridge` | `agent`; lands in `vault_sessions.armed_by`, ruling 3 write path). Hosts set
     /// it right after construction, before the first authenticate.
     session_armer: String,
+    /// Per-tier protection policy (`V1-SEC-002`). In-memory, defaults to the
+    /// v1 uniform baseline (every knob granted for every tier); hosts with a
+    /// settings surface re-apply their stored config after construction.
+    /// A sync mutex: the accessors are sync and the critical section is a
+    /// single map operation (same shape as `connect_audit_marks`).
+    tier_policies:
+        std::sync::Mutex<std::collections::HashMap<ProtectionTier, TierProtectionPolicy>>,
 }
 
 #[cfg(test)]
