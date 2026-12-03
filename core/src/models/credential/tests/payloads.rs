@@ -80,6 +80,7 @@ fn credential_data_bincode_roundtrip_all_variants() {
             url: Some("https://steamcommunity.com".to_string()),
             identity_secret: None,
             device_id: None,
+            serial_number: None,
         }),
         CredentialData::SecureNote(SecureNoteData {
             note: "recovery codes:\n1111-2222\n3333-4444".to_string(),
@@ -147,6 +148,7 @@ fn credential_data_bincode_variant_indices_are_stable() {
         url: None,
         identity_secret: None,
         device_id: None,
+        serial_number: None,
     })
     .to_bytes()
     .unwrap();
@@ -222,13 +224,14 @@ fn legacy_game_token_payload_reads_with_none_new_fields() {
         url: legacy.url.clone(),
         identity_secret: None,
         device_id: None,
+        serial_number: None,
     })
     .to_bytes()
     .unwrap();
-    // Chop off the two new Option fields (each Option::None costs 1 marker byte
-    // in bincode, see the serialization probe; only the variant index is u32),
-    // to rebuild the legacy payload
-    payload.truncate(payload.len() - 2);
+    // Chop off the three new Option fields (each Option::None costs 1 marker
+    // byte in bincode, see the serialization probe; only the variant index is
+    // u32), to rebuild the legacy payload
+    payload.truncate(payload.len() - 3);
 
     let decoded = CredentialData::from_bytes(&payload).unwrap();
     // Re-encryption uses the new shape (legacy payloads are never written back,
@@ -244,6 +247,43 @@ fn legacy_game_token_payload_reads_with_none_new_fields() {
             assert_eq!(data.url.as_deref(), Some("https://steamcommunity.com"));
             assert_eq!(data.identity_secret, None);
             assert_eq!(data.device_id, None);
+            assert_eq!(data.serial_number, None);
+        }
+        other => panic!("unexpected data: {:?}", other),
+    }
+}
+
+/// A GameToken ciphertext (seven-field payload, identity_secret/device_id
+/// already present) written before `serial_number` was appended must stay
+/// readable, with `serial_number` mapping to None and the stored fields
+/// preserved as-is.
+#[test]
+fn legacy_game_token_v2_payload_reads_with_none_serial_number() {
+    let v2 = GameTokenData {
+        provider: "steam_guard".to_string(),
+        secret_key: "abcdefghijklmnopqrst".to_string(),
+        issuer: "Steam".to_string(),
+        account_name: "alice".to_string(),
+        url: None,
+        identity_secret: Some("cGVyc29uYS12ZWN0b3ItYg==".to_string()),
+        device_id: Some("mobile1234567".to_string()),
+        serial_number: None,
+    };
+    let mut payload = CredentialData::GameToken(v2).to_bytes().unwrap();
+    // Chop off exactly the serial_number None marker to rebuild the pre-serial shape
+    payload.truncate(payload.len() - 1);
+
+    let decoded = CredentialData::from_bytes(&payload).unwrap();
+    match decoded {
+        CredentialData::GameToken(data) => {
+            assert_eq!(data.provider, "steam_guard");
+            assert_eq!(data.secret_key, "abcdefghijklmnopqrst");
+            assert_eq!(
+                data.identity_secret.as_deref(),
+                Some("cGVyc29uYS12ZWN0b3ItYg==")
+            );
+            assert_eq!(data.device_id.as_deref(), Some("mobile1234567"));
+            assert_eq!(data.serial_number, None);
         }
         other => panic!("unexpected data: {:?}", other),
     }

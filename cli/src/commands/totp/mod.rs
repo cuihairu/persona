@@ -4,10 +4,9 @@ use anyhow::{anyhow, bail, Context, Result};
 use colored::*;
 use persona_core::{
     crypto::game_token::{
-        generate_code_now, generate_game_token_code_now, is_supported_provider,
-        PROVIDER_STEAM_GUARD,
+        generate_code_at, generate_game_token_code_now, is_supported_provider, PROVIDER_STEAM_GUARD,
     },
-    crypto::steam::decode_steam_secret,
+    crypto::steam::{cross_check_mafile_uri, decode_steam_secret, steam_secret_b64_from_base32},
     crypto::totp::{hotp_code, totp_now},
     import_mafile::parse_ma_file,
     models::{CredentialData, CredentialType, GameTokenData, SecurityLevel, TwoFactorData},
@@ -25,20 +24,36 @@ mod parse;
 mod setup;
 mod steam;
 mod template;
+mod time_sync;
 
 pub use args::{TotpArgs, TotpCommand};
 
 use codes::generate_codes;
 use setup::{setup_game_token, setup_steam_token, setup_totp};
 use steam::import_steam_mafiles;
+use time_sync::steam_time_sync;
 
-pub async fn execute(args: TotpArgs, config: &CliConfig) -> Result<()> {
-    execute_with(args, config, &crate::utils::prompt::TerminalUi).await
+/// `config_override` is where the config was loaded from (the `--config` CLI
+/// flag); write arms (steam-time) must persist to the same file instead of
+/// silently forking the default location.
+pub async fn execute(
+    args: TotpArgs,
+    config: &CliConfig,
+    config_override: Option<&std::path::Path>,
+) -> Result<()> {
+    execute_with(
+        args,
+        config,
+        config_override,
+        &crate::utils::prompt::TerminalUi,
+    )
+    .await
 }
 
 pub(crate) async fn execute_with(
     args: TotpArgs,
     config: &CliConfig,
+    config_override: Option<&std::path::Path>,
     ui: &dyn crate::utils::prompt::PromptUi,
 ) -> Result<()> {
     match args.command {
@@ -67,9 +82,10 @@ pub(crate) async fn execute_with(
             identity,
             name,
             secret,
+            otpauth,
             account,
             url,
-        } => setup_steam_token(config, ui, identity, name, secret, account, url).await?,
+        } => setup_steam_token(config, ui, identity, name, secret, otpauth, account, url).await?,
         TotpCommand::SetupGameToken {
             identity,
             provider,
@@ -94,6 +110,9 @@ pub(crate) async fn execute_with(
             url,
             yes,
         } => import_steam_mafiles(config, ui, identity, file, name, url, yes).await?,
+        TotpCommand::SteamTime { check, clear } => {
+            steam_time_sync(config, config_override, check, clear).await?
+        }
     }
     Ok(())
 }

@@ -101,6 +101,9 @@ pub(crate) async fn import_steam_mafiles(
         if parsed.device_id.is_some() {
             stores.push("device_id".to_string());
         }
+        if parsed.serial_number.is_some() {
+            stores.push("serial_number".to_string());
+        }
         println!("  Stores:  {}", stores.join(", "));
         if parsed.ignored_session_fields.is_empty() {
             println!("  Ignored session fields: (none present)");
@@ -116,6 +119,52 @@ pub(crate) async fn import_steam_mafiles(
                 "  Ignored other fields: {}",
                 parsed.ignored_other_fields.join(", ")
             );
+        }
+
+        // The maFile `uri` carries the same secret base32-encoded; a mismatch
+        // means the export is internally inconsistent. shared_secret is what
+        // the algorithm consumes, so it wins — but the user must know.
+        if let Some(uri) = &parsed.uri {
+            match cross_check_mafile_uri(uri, &parsed.shared_secret) {
+                Ok(true) => println!(
+                    "  {} maFile uri cross-check: secret matches shared_secret",
+                    "✓".green()
+                ),
+                Ok(false) => println!(
+                    "  {} maFile uri cross-check MISMATCH: the uri's secret disagrees with \
+                     shared_secret — importing shared_secret",
+                    "⚠".yellow()
+                ),
+                Err(e) => println!(
+                    "  {} maFile uri cross-check skipped (uri unusable: {})",
+                    "ℹ".yellow(),
+                    e
+                ),
+            }
+        }
+
+        // The revocation code is the emergency token-reset credential: a
+        // single-use code that must live with the user's offline records,
+        // never in the vault (same boundary as the session fields). Surface
+        // it prominently and confirm the user saved a copy before importing.
+        if let Some(revocation) = &parsed.revocation_code {
+            println!(
+                "  {} Revocation code {} is NOT stored in the vault — save it separately now \
+                 (it is your emergency token reset code).",
+                "⚠".yellow(),
+                revocation.bold()
+            );
+            if !assume_yes {
+                let saved =
+                    ui.confirm("Have you saved the revocation code somewhere safe?", true)?;
+                if !saved {
+                    println!(
+                        "  {} Skipped — save it first, then re-import.",
+                        "ℹ".yellow()
+                    );
+                    continue;
+                }
+            }
         }
 
         if !assume_yes {
@@ -134,6 +183,7 @@ pub(crate) async fn import_steam_mafiles(
             url: origin_url.clone(),
             identity_secret: parsed.identity_secret.clone(),
             device_id: parsed.device_id.clone(),
+            serial_number: parsed.serial_number.clone(),
         };
 
         let credential_name = display_name

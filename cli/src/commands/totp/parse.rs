@@ -77,6 +77,60 @@ pub(crate) fn decode_qr_file(path: &PathBuf) -> Result<String> {
     Ok(content)
 }
 
+/// Resolve the shared_secret for setup-steam from a Steam-form otpauth URI:
+/// the secret parameter is the same shared_secret **base32-encoded**, and the
+/// URI must be marked as Steam (label prefix `Steam:` or issuer=Steam,
+/// case-insensitive) — otherwise an ordinary RFC TOTP seed could be silently
+/// mis-decoded into a steam_guard entry whose 5-char Steam code is wrong for
+/// the issuing site. Returns the canonical storage form (standard base64) and
+/// the label account (None when the URI carries no usable account).
+pub(crate) fn steam_secret_from_otpauth(uri: &str) -> Result<(String, Option<String>)> {
+    let url = url::Url::parse(uri).context("Invalid otpauth URI")?;
+    if url.scheme() != "otpauth" {
+        bail!("URI must start with otpauth://");
+    }
+    if url.host_str().unwrap_or_default() != "totp" {
+        bail!("Only otpauth TOTP URIs are supported for Steam");
+    }
+    let path = url.path().trim_start_matches('/');
+    // Same label convention as parse_otpauth_uri: `issuer:account` when a
+    // colon splits the label, otherwise the whole label is the account (the
+    // issuer then comes from the query parameter).
+    let (label_issuer, label_account) = match path.find(':') {
+        Some(pos) => (
+            path[..pos].trim().to_string(),
+            Some(path[pos + 1..].trim().to_string()).filter(|a| !a.is_empty()),
+        ),
+        None => (
+            path.trim().to_string(),
+            Some(path.trim().to_string()).filter(|a| !a.is_empty()),
+        ),
+    };
+    let mut issuer_param = None;
+    let mut secret_param = None;
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "secret" => secret_param = Some(value.to_string()),
+            "issuer" => issuer_param = Some(value.to_string()),
+            _ => {}
+        }
+    }
+    let steam_marked = label_issuer.eq_ignore_ascii_case("steam")
+        || issuer_param
+            .map(|i| i.eq_ignore_ascii_case("steam"))
+            .unwrap_or(false);
+    if !steam_marked {
+        bail!(
+            "This otpauth URI is not marked as Steam (expected a `Steam:` label prefix or \
+             issuer=Steam). Use `persona totp setup` for ordinary RFC TOTP entries."
+        );
+    }
+    let secret_param =
+        secret_param.ok_or_else(|| anyhow!("otpauth URI carries no secret parameter"))?;
+    let secret_b64 = steam_secret_b64_from_base32(&secret_param)?;
+    Ok((secret_b64, label_account))
+}
+
 fn two_factor_from_template(template: &FinalTotpConfig) -> TwoFactorData {
     // Only for preview code generation before storing: hotp is always None, so the
     // preview path does not hit the core scheduler's HOTP gate (preview takes codes

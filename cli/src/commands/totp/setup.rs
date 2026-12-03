@@ -1,5 +1,6 @@
 use super::parse::{
-    decode_qr_file, generate_hotp_code, generate_totp_code, normalize_origin_url, parse_otpauth_uri,
+    decode_qr_file, generate_hotp_code, generate_totp_code, normalize_origin_url,
+    parse_otpauth_uri, steam_secret_from_otpauth,
 };
 use super::template::TotpTemplate;
 use super::*;
@@ -151,21 +152,43 @@ pub(crate) async fn setup_totp(
 }
 
 /// Store a Steam Guard token: the secret is the base64 shared_secret, fixed 5-letter code / 30 seconds
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn setup_steam_token(
     config: &CliConfig,
     ui: &dyn crate::utils::prompt::PromptUi,
     identity_name: String,
     display_name: Option<String>,
-    secret: String,
-    account: String,
+    secret: Option<String>,
+    otpauth: Option<String>,
+    account: Option<String>,
     url: Option<String>,
 ) -> Result<()> {
     println!("{}", "🔐 Setting up Steam Guard token...".cyan());
-    // Verify the secret decodes before storing, so a bad key does not fail later at code generation time
-    let secret = secret.trim().to_string();
-    if decode_steam_secret(&secret).is_err() {
-        bail!("Invalid Steam shared_secret (must be standard base64)");
-    }
+    // Two secret sources: --secret (standard base64, straight from the Steam
+    // authenticator export) or --otpauth (base32, Steam-marked URI; the RFC
+    // base32 form is normalized to base64 storage here).
+    let (secret, otpauth_account) = match (secret, otpauth) {
+        (Some(s), _) => {
+            let s = s.trim().to_string();
+            if decode_steam_secret(&s).is_err() {
+                bail!("Invalid Steam shared_secret (must be standard base64)");
+            }
+            (s, None)
+        }
+        (None, Some(uri)) => {
+            let (s, account) = steam_secret_from_otpauth(&uri)?;
+            println!("  Secret source: otpauth URI (base32 → base64 storage form)");
+            (s, account)
+        }
+        (None, None) => bail!("Provide either --secret (base64) or --otpauth (Steam-marked URI)"),
+    };
+    let account = match (account, otpauth_account) {
+        (Some(a), _) => a,
+        (None, Some(a)) => a,
+        (None, None) => bail!(
+            "No account name: pass --account or use an otpauth URI whose label carries the account"
+        ),
+    };
     let origin_url = url.map(|s| normalize_origin_url(&s)).transpose()?;
 
     let mut service = init_service(config, ui).await?;
@@ -179,6 +202,7 @@ pub(crate) async fn setup_steam_token(
         url: origin_url.clone(),
         identity_secret: None,
         device_id: None,
+        serial_number: None,
     };
 
     let credential_name = display_name.unwrap_or_else(|| format!("Steam ({})", account));
@@ -275,6 +299,7 @@ pub(crate) async fn setup_game_token(
         url: origin_url.clone(),
         identity_secret: None,
         device_id: None,
+        serial_number: None,
     };
 
     let credential_name = display_name.unwrap_or_else(|| format!("{} ({})", issuer, account));

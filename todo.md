@@ -479,3 +479,17 @@
 - [x] **NM-MOB-001** 移动桥（mobile/rust/src/remote.rs）：verify_key/enroll/poll/open_challenge/sign/respond/alerts 七出口（C ABI JSON 信封，私钥不过桥）；README 补七行条目。三端宿主接入留 MOBILE 各端工单。
 - [x] **NM-DESK-001** 桌面接线（desktop/src-tauri/src/commands/nm.rs）：六命令（凭据全 state 侧解析，前端只传意图）；`persona://nm-challenge` 事件；前端双面——审批模态（context 展示+强制键入数字+拒绝/「不是本人」；同设备降级为纯 Approve/Deny）与发起方大数字展示模态（`useNmAuthorization` 门禁，仅 verified 批准放行）；备份导出流已接门禁（多设备同步组时唯一其他设备为审批人；单设备/多设备歧义组暂跳过门禁，桌面 QA 批次收口）。tsc 全绿；真机 UI 走查归 DESKTOP-QA 批次。
 - [ ] **NM-DOCS-001** 单3（OIDC Provider + RP 上下文 challenge + passkey 终局）排队中：见 docs/src/zh/design/number-matching.md「安全边界」——number matching 不抗实时钓鱼（Okta/微软官方承认），passkey 为终点，数字匹配为过渡。
+
+## Steam Guard TOTP（2026-12-03，用户单②；docs/src/zh/design/steam-guard.md）
+
+Valve 变体 TOTP（HMAC-SHA1 + 30s + 动态截断 → 31 位值对 26 五次取模，26 字母表 `23456789BCDFGHJKMNPQRTVWXY` 5 字符码）。**出码纯本地零 Steam API**；正确性三层独立钉死（Python 参考脚本 pinned 向量 + 手写 ipad/opad HMAC 参考 + 结构断言）。算法/maFile 导入/出码调度为既有落地（core::crypto::steam + import_mafile + game_token 调度器），本单补齐余下缺口：
+
+- [x] **SG-CORE-001** 密钥双编码与校时纯函数（core/src/crypto/steam.rs）：`decode_steam_secret_base32`/`steam_secret_b64_from_base32`（otpauth base32 → base64 存储形态，码序列逐字节一致）；`QUERY_TIME_URL`/`parse_query_time_response`（unix 串/数字/RFC3339 三形态，垃圾响亮报错）/`clock_offset_secs`；`cross_check_mafile_uri`（maFile uri 的 base32 密钥与 shared_secret 比对）。timestamp 向量新钉 5 条（脚本 `--time` 再生成，counter 路径与 time 路径互证）。
+- [x] **SG-CORE-002** 存储兼容（payloads.rs）：`GameTokenData.serial_number: Option<String>` 追加（serde default + bincode 容错读）；新增 v2 镜像 `LegacyGameTokenDataV2`（7 字段形态 bit-for-bit 容错读，v1 镜像同步补 serial_number=None 映射）；三条形态（5/7/8 字段）互转测试全绿。
+- [x] **SG-CORE-003** maFile 解析器（core/src/import_mafile.rs）：提取 `serial_number`（入库）/`revocation_code`（永不入库，专项展示）/`uri`（不存储仅交叉核验）；三者离开 ignored 列表各有去向；mistyped 可选字段响亮拒绝。
+- [x] **SG-CLI-001** 导入流程（cli totp steam）：serial_number 入库；revocation_code 醒目警示 + 交互确认（「已保存？」拒答跳过该文件，--yes 下仍醒目打印）；uri 交叉核验三路输出（match/mismatch 警告/不可用跳过，shared_secret 为准）；R12345 与 otpauth:// 不落任何存储面（stored_view 泄漏断言）。
+- [x] **SG-CLI-002** otpauth 导入（cli totp setup-steam --otpauth）：Steam 标记强制（`Steam:` 前缀或 issuer=Steam，大小写不敏感）——普通 RFC TOTP 种子绝不误判成 steam_guard；label 三形态（issuer:account / 纯 account + issuer 参数 / steam 小写）；account 可从 label 落位。
+- [x] **SG-CLI-003** 时钟校准（cli totp steam-time）：POST 无鉴权 QueryTime（5s 超时，空 JSON body，无账号数据）；偏移=服务器-本地（≥60s 附 NTP 提醒）；`--check` 只看不存 / 默认保存 / `--clear` 复位；偏移存 CLI 本地配置 `[steam]` 节（刻意不进 vault settings——防同步毒化他机）；写回严格重载（autolock 标准，--config 覆盖路径贯通 main→execute）。
+- [x] **SG-CLI-004** 出码校准（cli totp code/watch）：`calibrated_now` 仅对 steam_guard 条目应用偏移（RFC TOTP 与 vendor-bound 提供者永远本地时钟）；无偏移回退本地时钟。
+- [x] **SG-DESK-001** 桌面编译面：`CredentialDataRequest::GameToken` 构造补 serial_number；桌面 `get_totp_code` 已有 5 字符+倒计时展示（game_token 统一调度）；桌面侧校准 UI 留后续工单。
+- [x] **SG-DOCS-001** 设计文档中英双份（docs/src/design/steam-guard.md + zh/）+ 侧边栏两语言；安全边界（Session 凭据硬拒绝/revocation 不入库/零 Steam API 出码/QueryTime 唯一例外）入文档；VitePress 构建验收已过（`npm run build` BUILD_EXIT=0；h2 数比对 6/6 两语言；无 `{{` 泄漏；无死链）。

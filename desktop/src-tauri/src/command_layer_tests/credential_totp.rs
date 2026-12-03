@@ -118,6 +118,7 @@ async fn get_totp_code_supports_game_token_provider() {
                     url: Some("https://store.steampowered.com".to_string()),
                     identity_secret: None,
                     device_id: None,
+                    serial_number: None,
                 }),
             )
             .await
@@ -163,6 +164,7 @@ async fn get_totp_code_supports_game_token_provider() {
                     url: None,
                     identity_secret: None,
                     device_id: None,
+                    serial_number: None,
                 }),
             )
             .await

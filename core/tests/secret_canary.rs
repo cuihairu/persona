@@ -269,6 +269,9 @@ fn game_token_data_debug_redacts_steam_secrets() {
         url: Some("https://steamcommunity.com".into()),
         identity_secret: Some("CANARY-game-identity-secret".into()),
         device_id: Some("mobile1234567".into()),
+        // Serial is a device identifier, not a secret: it stays visible in
+        // Debug output, same treatment as device_id.
+        serial_number: Some("CANARY-game-serial".into()),
     };
     let dbg = format!("{token:?}");
     assert_redacted(
@@ -283,16 +286,19 @@ fn game_token_data_debug_redacts_steam_secrets() {
             "gamer",
             "steamcommunity.com",
             "mobile1234567",
+            "CANARY-game-serial",
         ],
     );
 
     let bare = GameTokenData {
         identity_secret: None,
+        serial_number: None,
         ..token
     };
     let dbg = format!("{bare:?}");
     assert!(!dbg.contains("CANARY"), "{dbg}");
     assert!(dbg.contains("identity_secret: None"), "{dbg}");
+    assert!(dbg.contains("serial_number: None"), "{dbg}");
 }
 
 #[test]

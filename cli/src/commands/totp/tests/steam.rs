@@ -64,7 +64,9 @@ fn sample_mafile_json() -> String {
             "shared_secret": "MDAxMjM0NTY3ODlhYmNkZWZnaGo=",
             "identity_secret": "cGVyc29uYS12ZWN0b3ItYg==",
             "device_id": "mobile1234567",
+            "serial_number": "1234",
             "revocation_code": "R12345",
+            "uri": "otpauth://totp/Steam:alice_steam?secret=GAYDCMRTGQ2TMNZYHFQWEY3EMVTGO2DK",
             "fully_enrolled": true,
             "Session": {
                 "SessionID": "deadbeef-session",
@@ -120,6 +122,7 @@ async fn import_steam_mafile_stores_verifier_fields_only() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -165,6 +168,7 @@ async fn import_steam_mafile_stores_verifier_fields_only() {
                 Some("cGVyc29uYS12ZWN0b3ItYg==")
             );
             assert_eq!(gt.device_id.as_deref(), Some("mobile1234567"));
+            assert_eq!(gt.serial_number.as_deref(), Some("1234"));
             assert_eq!(gt.account_name, "alice_steam");
         }
         other => panic!("unexpected data: {:?}", other),
@@ -183,10 +187,14 @@ async fn import_steam_mafile_stores_verifier_fields_only() {
         "cookie-jar",
         "OAuthToken",
         "eyJhbGciOi",
+        // The revocation code and the otpauth uri are surfaced at import,
+        // never stored
+        "R12345",
+        "otpauth://",
     ] {
         assert!(
             !stored_view.contains(leak),
-            "session content `{leak}` leaked into the stored credential"
+            "non-stored content `{leak}` leaked into the stored credential"
         );
     }
     drop(service);
@@ -256,6 +264,7 @@ async fn import_steam_batch_reports_failures_and_respects_decline() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -298,6 +307,7 @@ async fn import_steam_batch_reports_failures_and_respects_decline() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -316,6 +326,7 @@ async fn import_steam_batch_reports_failures_and_respects_decline() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -341,6 +352,7 @@ async fn import_steam_batch_reports_failures_and_respects_decline() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::scripted::ScriptedUi::new().confirm(false),
     )
     .await
@@ -367,6 +379,7 @@ async fn import_steam_batch_reports_failures_and_respects_decline() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::scripted::ScriptedUi::new().confirm(true),
     )
     .await
@@ -383,5 +396,118 @@ async fn import_steam_batch_reports_failures_and_respects_decline() {
         creds.iter().map(|c| c.name.clone()).collect::<Vec<_>>()
     );
 
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}
+
+/// Interactive import with a revocation code: the importer must confirm the
+/// user saved the code before storing — declining skips the file (nothing is
+/// written), accepting both prompts stores it. The revocation code itself
+/// never reaches the vault either way.
+#[tokio::test]
+async fn import_revocation_code_prompts_and_respects_the_answer() {
+    let _guard = lock_process_env();
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+
+    let dir = TempDir::new().unwrap();
+    let config = config_for(&dir);
+    {
+        let db = Database::from_file(config.get_database_path())
+            .await
+            .unwrap();
+        db.migrate().await.unwrap();
+        IdentityRepository::new(db.clone())
+            .create(&Identity::new(
+                "dave".to_string(),
+                persona_core::models::IdentityType::Personal,
+            ))
+            .await
+            .unwrap();
+        let mut service = crate::commands::service::new_service(db).await.unwrap();
+        service.initialize_user("master-pin").await.unwrap();
+    }
+    std::env::set_var("PERSONA_MASTER_PASSWORD", "master-pin");
+
+    let mafile_path = dir.path().join("dave.maFile");
+    std::fs::write(&mafile_path, sample_mafile_json()).unwrap();
+
+    // Decline "have you saved the revocation code?" → file skipped entirely
+    execute_with(
+        TotpArgs {
+            command: TotpCommand::ImportSteam {
+                identity: "dave".to_string(),
+                file: mafile_path.clone(),
+                name: None,
+                url: None,
+                yes: false,
+            },
+        },
+        &config,
+        None,
+        // Prompt order: revocation saved? no
+        &crate::utils::prompt::scripted::ScriptedUi::new().confirm(false),
+    )
+    .await
+    .expect("declined revocation prompt ends the import gracefully");
+
+    let service = init_service(&config, &crate::utils::prompt::TerminalUi)
+        .await
+        .unwrap();
+    let dave = IdentityRepository::new(service_db(&config).await)
+        .find_by_name("dave")
+        .await
+        .unwrap()
+        .unwrap();
+    let creds = service
+        .get_credentials_for_identity(&dave.id)
+        .await
+        .into_anyhow()
+        .unwrap();
+    assert!(creds.is_empty(), "declined import must store nothing");
+
+    // Accept both prompts (saved the code + import) → stored
+    execute_with(
+        TotpArgs {
+            command: TotpCommand::ImportSteam {
+                identity: "dave".to_string(),
+                file: mafile_path,
+                name: None,
+                url: None,
+                yes: false,
+            },
+        },
+        &config,
+        None,
+        // Prompt order: revocation saved? yes → import? yes
+        &crate::utils::prompt::scripted::ScriptedUi::new()
+            .confirm(true)
+            .confirm(true),
+    )
+    .await
+    .expect("confirmed import stores the token");
+
+    let creds = service
+        .get_credentials_for_identity(&dave.id)
+        .await
+        .into_anyhow()
+        .unwrap();
+    assert_eq!(creds.len(), 1, "token stored after both confirms");
+    let data = service
+        .get_credential_data(&creds[0].id)
+        .await
+        .into_anyhow()
+        .unwrap()
+        .expect("game token data present");
+    let stored_view = format!(
+        "{data:?}{}",
+        creds[0]
+            .metadata
+            .get("provider")
+            .cloned()
+            .unwrap_or_default()
+    );
+    assert!(
+        !stored_view.contains("R12345"),
+        "revocation code never stored"
+    );
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
 }

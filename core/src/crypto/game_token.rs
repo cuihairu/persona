@@ -112,6 +112,7 @@ mod tests {
             url: None,
             identity_secret: None,
             device_id: None,
+            serial_number: None,
         }
     }
 

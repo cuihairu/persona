@@ -66,14 +66,36 @@ pub enum TotpCommand {
         #[arg(short, long)]
         name: Option<String>,
         /// Steam shared_secret (standard base64, from the Steam authenticator export)
-        #[arg(long)]
-        secret: String,
-        /// Steam account name the token belongs to
+        #[arg(long, conflicts_with = "otpauth")]
+        secret: Option<String>,
+        /// otpauth://totp URI carrying the secret base32-encoded (Steam form:
+        /// `otpauth://totp/Steam:<account>?secret=...`; the Steam marker in the
+        /// label or issuer parameter is required so an ordinary RFC TOTP is
+        /// never mis-decoded as Steam)
+        #[arg(long, conflicts_with = "secret")]
+        otpauth: Option<String>,
+        /// Steam account name the token belongs to (defaults to the otpauth
+        /// URI's label account when --otpauth is given)
         #[arg(short, long)]
-        account: String,
+        account: Option<String>,
         /// Associate this token with a website origin (e.g. https://store.steampowered.com)
         #[arg(long)]
         url: Option<String>,
+    },
+    /// Calibrate Steam Guard code generation against Steam's server clock
+    ///
+    /// Queries the unauthenticated ITwoFactorService/QueryTime endpoint (the
+    /// only Steam API touch in the whole flow; no account data is sent) and
+    /// stores the resulting clock offset in this machine's CLI config so
+    /// `totp code`/`totp watch` can correct a skewed local clock. Without a
+    /// calibration the local clock is used as-is.
+    SteamTime {
+        /// Query and show the offset without saving it
+        #[arg(long)]
+        check: bool,
+        /// Drop the stored offset (back to the plain local clock)
+        #[arg(long, conflicts_with = "check")]
+        clear: bool,
     },
     /// Record a game token entry (vendor-bound tokens are recorded, not generated)
     ///

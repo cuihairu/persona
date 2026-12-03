@@ -132,6 +132,30 @@ pub struct GameTokenData {
     /// SDA device identifier (maFile `device_id`, e.g. "mobile1234567")
     #[serde(default)]
     pub device_id: Option<String>,
+    /// Authenticator device serial number (maFile `serial_number`). Stored as
+    /// an identifier for cross-reference with the Steam app; not a secret and
+    /// not needed for code generation.
+    #[serde(default)]
+    pub serial_number: Option<String>,
+}
+
+/// The GameTokenData shape (seven fields) from before `serial_number` was
+/// appended (identity_secret/device_id already present).
+///
+/// Private mirror struct used only by `CredentialData::from_bytes`'s
+/// legacy-tolerant read, same standard as [`LegacyGameTokenData`]: bincode has
+/// no default fields, so deserializing an old ciphertext into the current
+/// shape fails with an EOF at the tail and must be re-serialized + compared
+/// bit-for-bit instead.
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct LegacyGameTokenDataV2 {
+    pub(super) provider: String,
+    pub(super) secret_key: String,
+    pub(super) issuer: String,
+    pub(super) account_name: String,
+    pub(super) url: Option<String>,
+    pub(super) identity_secret: Option<String>,
+    pub(super) device_id: Option<String>,
 }
 
 /// The GameTokenData shape (five fields) from before `identity_secret` and
@@ -309,6 +333,24 @@ impl std::fmt::Debug for GameTokenData {
                 &self.identity_secret.as_ref().map(|_| "[redacted]"),
             )
             .field("device_id", &self.device_id)
+            .field("serial_number", &self.serial_number)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for LegacyGameTokenDataV2 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LegacyGameTokenDataV2")
+            .field("provider", &self.provider)
+            .field("secret_key", &"[redacted]")
+            .field("issuer", &self.issuer)
+            .field("account_name", &self.account_name)
+            .field("url", &self.url)
+            .field(
+                "identity_secret",
+                &self.identity_secret.as_ref().map(|_| "[redacted]"),
+            )
+            .field("device_id", &self.device_id)
             .finish()
     }
 }
@@ -461,10 +503,37 @@ impl CredentialData {
     pub fn from_bytes(data: &[u8]) -> Result<Self, bincode::Error> {
         match bincode::deserialize(data) {
             Ok(parsed) => Ok(parsed),
-            Err(e) => Self::from_bytes_legacy_game_token(data)
+            Err(e) => Self::from_bytes_legacy_game_token_v2(data)
+                .or_else(|| Self::from_bytes_legacy_game_token(data))
                 .or_else(|| Self::from_bytes_legacy_two_factor(data))
                 .ok_or(e),
         }
+    }
+
+    /// Legacy-tolerant read for ciphertext written before GameTokenData gained
+    /// `serial_number` (identity_secret/device_id already present).
+    ///
+    /// Same standard as [`Self::from_bytes_legacy_game_token`]: parse against
+    /// the old seven-field shape, then re-serialize and compare bit-for-bit.
+    fn from_bytes_legacy_game_token_v2(data: &[u8]) -> Option<Self> {
+        const GAME_TOKEN_VARIANT: u32 = 8;
+        if data.len() < 4 || u32::from_le_bytes(data[..4].try_into().ok()?) != GAME_TOKEN_VARIANT {
+            return None;
+        }
+        let legacy: LegacyGameTokenDataV2 = bincode::deserialize(&data[4..]).ok()?;
+        if bincode::serialize(&legacy).ok()?.as_slice() != &data[4..] {
+            return None;
+        }
+        Some(CredentialData::GameToken(GameTokenData {
+            provider: legacy.provider,
+            secret_key: legacy.secret_key,
+            issuer: legacy.issuer,
+            account_name: legacy.account_name,
+            url: legacy.url,
+            identity_secret: legacy.identity_secret,
+            device_id: legacy.device_id,
+            serial_number: None,
+        }))
     }
 
     /// Legacy-tolerant read for ciphertext written before GameTokenData gained
@@ -495,6 +564,7 @@ impl CredentialData {
             url: legacy.url,
             identity_secret: None,
             device_id: None,
+            serial_number: None,
         }))
     }
 

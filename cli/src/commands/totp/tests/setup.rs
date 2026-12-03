@@ -500,12 +500,14 @@ async fn setup_steam_token_stores_game_token_and_code_subcommand_reads_it() {
             command: TotpCommand::SetupSteam {
                 identity: "alice".to_string(),
                 name: None,
-                secret: "!!!not base64!!!".to_string(),
-                account: "alice_steam".to_string(),
+                secret: Some("!!!not base64!!!".to_string()),
+                otpauth: None,
+                account: Some("alice_steam".to_string()),
                 url: None,
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -519,12 +521,14 @@ async fn setup_steam_token_stores_game_token_and_code_subcommand_reads_it() {
             command: TotpCommand::SetupSteam {
                 identity: "alice".to_string(),
                 name: None,
-                secret,
-                account: "alice_steam".to_string(),
+                secret: Some(secret),
+                otpauth: None,
+                account: Some("alice_steam".to_string()),
                 url: Some("store.steampowered.com".to_string()),
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -583,6 +587,7 @@ async fn setup_steam_token_stores_game_token_and_code_subcommand_reads_it() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -629,6 +634,7 @@ async fn setup_game_token_records_vendor_bound_entry() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -649,6 +655,7 @@ async fn setup_game_token_records_vendor_bound_entry() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -670,6 +677,7 @@ async fn setup_game_token_records_vendor_bound_entry() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -690,6 +698,7 @@ async fn setup_game_token_records_vendor_bound_entry() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -759,5 +768,115 @@ async fn setup_game_token_records_vendor_bound_entry() {
         other => panic!("unexpected data: {:?}", other),
     }
 
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}
+
+/// setup-steam via a Steam-marked otpauth URI: the base32 secret is
+/// normalized to the base64 storage form and the label account fills in
+/// when --account is absent. A URI without a Steam marker is rejected so an
+/// ordinary RFC TOTP seed cannot silently become a steam_guard entry.
+#[tokio::test]
+async fn setup_steam_from_otpauth_uri_normalizes_and_requires_steam_marker() {
+    use crate::commands::totp::parse::steam_secret_from_otpauth;
+
+    // Parser-level matrix first (pure, no DB).
+    let (b64, account) = steam_secret_from_otpauth(
+        "otpauth://totp/Steam:alice_steam?secret=GAYDCMRTGQ2TMNZYHFQWEY3EMVTGO2DK",
+    )
+    .unwrap();
+    assert_eq!(b64, "MDAxMjM0NTY3ODlhYmNkZWZnaGo=");
+    assert_eq!(account.as_deref(), Some("alice_steam"));
+    // issuer=Steam parameter marks it too
+    let (_, account) = steam_secret_from_otpauth(
+        "otpauth://totp/alice_steam?secret=GAYDCMRTGQ2TMNZYHFQWEY3EMVTGO2DK&issuer=Steam",
+    )
+    .unwrap();
+    assert_eq!(account.as_deref(), Some("alice_steam"));
+    // Lowercase steam label still counts
+    steam_secret_from_otpauth("otpauth://totp/steam:alice?secret=GAYDCMRTGQ2TMNZYHFQWEY3EMVTGO2DK")
+        .unwrap();
+    // Non-Steam URI rejected: it is an ordinary RFC TOTP
+    assert!(
+        steam_secret_from_otpauth("otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP").is_err()
+    );
+    // Missing secret parameter rejected
+    assert!(steam_secret_from_otpauth("otpauth://totp/Steam:alice").is_err());
+    // Non-TOTP (hotp) rejected
+    assert!(steam_secret_from_otpauth(
+        "otpauth://hotp/Steam:alice?secret=GAYDCMRTGQ2TMNZYHFQWEY3EMVTGO2DK"
+    )
+    .is_err());
+
+    // End-to-end through the dispatch wrapper: label account used, code generable.
+    let _guard = lock_process_env();
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+    let dir = TempDir::new().unwrap();
+    let config = config_for(&dir);
+    {
+        let db = Database::from_file(config.get_database_path())
+            .await
+            .unwrap();
+        db.migrate().await.unwrap();
+        IdentityRepository::new(db.clone())
+            .create(&Identity::new(
+                "carol".to_string(),
+                persona_core::models::IdentityType::Personal,
+            ))
+            .await
+            .unwrap();
+        let mut service = crate::commands::service::new_service(db).await.unwrap();
+        service.initialize_user("master-pin").await.unwrap();
+    }
+    std::env::set_var("PERSONA_MASTER_PASSWORD", "master-pin");
+
+    execute_with(
+        TotpArgs {
+            command: TotpCommand::SetupSteam {
+                identity: "carol".to_string(),
+                name: None,
+                secret: None,
+                otpauth: Some(
+                    "otpauth://totp/Steam:carol_steam?secret=GAYDCMRTGQ2TMNZYHFQWEY3EMVTGO2DK"
+                        .to_string(),
+                ),
+                account: None,
+                url: None,
+            },
+        },
+        &config,
+        None,
+        &crate::utils::prompt::TerminalUi,
+    )
+    .await
+    .expect("otpauth steam setup succeeds");
+
+    let service = init_service(&config, &crate::utils::prompt::TerminalUi)
+        .await
+        .unwrap();
+    let carol = IdentityRepository::new(service_db(&config).await)
+        .find_by_name("carol")
+        .await
+        .unwrap()
+        .unwrap();
+    let creds = service
+        .get_credentials_for_identity(&carol.id)
+        .await
+        .into_anyhow()
+        .unwrap();
+    assert_eq!(creds.len(), 1);
+    assert_eq!(creds[0].name, "Steam (carol_steam)");
+    let data = service
+        .get_credential_data(&creds[0].id)
+        .await
+        .into_anyhow()
+        .unwrap()
+        .expect("game token data present");
+    match data {
+        CredentialData::GameToken(gt) => {
+            assert_eq!(gt.secret_key, "MDAxMjM0NTY3ODlhYmNkZWZnaGo=");
+            assert_eq!(gt.account_name, "carol_steam");
+        }
+        other => panic!("unexpected data: {:?}", other),
+    }
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
 }

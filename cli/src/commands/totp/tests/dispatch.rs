@@ -46,6 +46,7 @@ async fn execute_dispatches_setup_and_code_subcommands() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -78,6 +79,7 @@ async fn execute_dispatches_setup_and_code_subcommands() {
             },
         },
         &config,
+        None,
         &crate::utils::prompt::TerminalUi,
     )
     .await
@@ -131,6 +133,7 @@ async fn public_execute_wrapper_dispatches_to_terminal_ui() {
             },
         },
         &config,
+        None,
     )
     .await
     .expect("public execute wrapper performs the setup");

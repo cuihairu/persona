@@ -174,6 +174,7 @@ async fn main() -> Result<()> {
     };
 
     // Execute command
+    let totp_config_override = cli.config.clone();
     commands::service::init_event_emitter_from_env();
     // The idle auto-lock timeout takes effect from the config (0 = never; see the module-level comment in service.rs)
     commands::service::init_auto_lock_from_config(config.security.auto_lock_timeout);
@@ -201,7 +202,9 @@ async fn main() -> Result<()> {
         Commands::Credential(args) => commands::credential::execute(args, &config).await,
         Commands::Password(args) => commands::password::execute(args, &config).await,
         Commands::Tui(args) => commands::tui::execute(args, &config).await,
-        Commands::Totp(args) => commands::totp::execute(args, &config).await,
+        Commands::Totp(args) => {
+            commands::totp::execute(args, &config, totp_config_override.as_deref()).await
+        }
         Commands::AutoLock(args) => commands::auto_lock::handle_auto_lock(args, &config).await,
         Commands::Wallet(args) => commands::wallet::handle_wallet(args, &config).await,
         Commands::Passkey(args) => commands::passkey::handle_passkey(args, &config).await,

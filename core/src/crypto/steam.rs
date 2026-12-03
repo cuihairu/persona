@@ -14,7 +14,7 @@
 //! hand-rolled ipad/opad HMAC reference, and structural assertions.
 
 use crate::models::credential::GameTokenData;
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use data_encoding::{BASE64, BASE64_NOPAD};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::Serialize;
@@ -95,6 +95,85 @@ pub fn steam_guard_now(data: &GameTokenData) -> Result<SteamGuardCode> {
     steam_guard_at(data, chrono::Utc::now())
 }
 
+/// Decode a Steam secret from an otpauth:// URI's `secret` parameter: Steam
+/// exports carry the same `shared_secret` there **base32-encoded** (the
+/// standard RFC 4648 alphabet), while storage uses standard base64. Delegates
+/// to the RFC base32 decoder (whitespace/case/padding tolerant).
+pub fn decode_steam_secret_base32(secret: &str) -> Result<Vec<u8>> {
+    super::totp::decode_base32_secret(secret)
+}
+
+/// Canonical storage form (standard base64) for a secret that arrived
+/// base32-encoded via an otpauth:// URI. Once stored, code generation is
+/// byte-identical to a secret imported from maFile base64.
+pub fn steam_secret_b64_from_base32(secret: &str) -> Result<String> {
+    Ok(BASE64.encode(&decode_steam_secret_base32(secret)?))
+}
+
+/// Steam's unauthenticated server-time endpoint (ITwoFactorService /
+/// QueryTime, POST, no parameters). This is the ONLY Steam endpoint this
+/// module names and it carries no account data in either direction; code
+/// generation itself stays fully offline — a deployment that never invokes
+/// the calibration flow performs zero Steam API calls.
+pub const QUERY_TIME_URL: &str = "https://api.steampowered.com/ITwoFactorService/QueryTime/v1/";
+
+/// Parse an ITwoFactorService/QueryTime response body into unix seconds.
+/// `server_time` arrives as a (stringified) unix timestamp; a JSON number and
+/// an RFC 3339 fallback are accepted too, so minor wire-format drift degrades
+/// to a loud error instead of a silently wrong clock offset.
+pub fn parse_query_time_response(body: &str) -> Result<i64> {
+    let value: serde_json::Value =
+        serde_json::from_str(body).with_context(|| "QueryTime response is not valid JSON")?;
+    let raw = value
+        .get("response")
+        .and_then(|r| r.get("server_time"))
+        .ok_or_else(|| anyhow::anyhow!("QueryTime response missing response.server_time"))?;
+    let text = match raw {
+        serde_json::Value::Number(n) => {
+            return n
+                .as_i64()
+                .ok_or_else(|| anyhow::anyhow!("QueryTime server_time is not an integer"))
+        }
+        serde_json::Value::String(s) => s,
+        _ => {
+            return Err(anyhow::anyhow!(
+                "QueryTime server_time is neither a string nor a number"
+            ))
+        }
+    };
+    if let Ok(secs) = text.trim().parse::<i64>() {
+        return Ok(secs);
+    }
+    chrono::DateTime::parse_from_rfc3339(text)
+        .map(|t| t.timestamp())
+        .map_err(|e| {
+            anyhow::anyhow!("QueryTime server_time is neither unix seconds nor RFC3339: {e}")
+        })
+}
+
+/// How many seconds to ADD to the local clock to land on the server's clock
+/// (positive = the local clock is behind Steam's).
+pub fn clock_offset_secs(server_time_secs: i64, local_now_secs: i64) -> i64 {
+    server_time_secs - local_now_secs
+}
+
+/// Cross-check the maFile `uri` field against the shared_secret: Steam writes
+/// the same secret into the URI base32-encoded. `Ok(true)` = match, `Ok(false)`
+/// = disagreement (the caller warns and keeps `shared_secret` — it is the
+/// field the algorithm actually consumes), `Err` = the URI itself is unusable
+/// (missing/undecodable secret parameter).
+pub fn cross_check_mafile_uri(uri: &str, shared_secret_b64: &str) -> Result<bool> {
+    let parsed = url::Url::parse(uri).with_context(|| "maFile `uri` is not a valid URL")?;
+    let secret_param = parsed
+        .query_pairs()
+        .find(|(k, _)| k == "secret")
+        .map(|(_, v)| v.to_string())
+        .ok_or_else(|| anyhow::anyhow!("maFile `uri` carries no secret parameter"))?;
+    let from_uri = decode_steam_secret_base32(&secret_param)?;
+    let from_shared = decode_steam_secret(shared_secret_b64)?;
+    Ok(from_uri == from_shared)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +192,7 @@ mod tests {
             url: None,
             identity_secret: None,
             device_id: None,
+            serial_number: None,
         }
     }
 
@@ -266,6 +346,139 @@ mod tests {
             url: None,
             identity_secret: None,
             device_id: None,
+            serial_number: None,
         }
+    }
+
+    /// Timestamp-driven vectors re-generated from the same independent Python
+    /// reference (`scripts/steam_guard_verify.py --time <unix>`): the time →
+    /// counter derivation (unix // 30) feeding the pinned counter algorithm is
+    /// locked separately from the counter vectors above.
+    #[test]
+    fn timestamp_vectors_match_independent_python_reference() {
+        const VECTORS: &[(i64, &str)] = &[
+            (59, "4XB8W"),
+            (1_111_111_109, "TW7D7"),
+            (1_234_567_890, "J7KWX"),
+            (2_000_000_000, "Q2K3W"),
+            (20_000_000_000, "QQTC4"),
+        ];
+        let secret = decode_steam_secret("MDAxMjM0NTY3ODlhYmNkZWZnaGo=").unwrap();
+        let data = GameTokenData {
+            secret_key: "MDAxMjM0NTY3ODlhYmNkZWZnaGo=".to_string(),
+            ..sample_data()
+        };
+        for (unix, expected) in VECTORS {
+            let at = chrono::DateTime::from_timestamp(*unix, 0).unwrap();
+            assert_eq!(
+                steam_guard_at(&data, at).unwrap().code,
+                *expected,
+                "time {unix} diverged from the independent reference"
+            );
+            let counter = *unix as u64 / STEAM_GUARD_PERIOD_SECS;
+            assert_eq!(
+                steam_guard_from_counter(&secret, counter).unwrap(),
+                *expected,
+                "time→counter path disagrees with the direct counter path at {unix}"
+            );
+        }
+    }
+
+    /// An otpauth:// (base32) secret must land on the identical code sequence
+    /// as the same bytes imported in maFile base64 form — the alphabet is the
+    /// storage encoding's only difference, never the code stream.
+    #[test]
+    fn otpauth_base32_secret_is_byte_identical_to_base64_path() {
+        const SAMPLE_B32: &str = "GAYDCMRTGQ2TMNZYHFQWEY3EMVTGO2DK";
+        let from_b64 = decode_steam_secret("MDAxMjM0NTY3ODlhYmNkZWZnaGo=").unwrap();
+        let from_b32 = decode_steam_secret_base32(SAMPLE_B32).unwrap();
+        assert_eq!(from_b32, from_b64);
+        // Canonicalization back to storage form round-trips
+        assert_eq!(
+            steam_secret_b64_from_base32(SAMPLE_B32).unwrap(),
+            "MDAxMjM0NTY3ODlhYmNkZWZnaGo="
+        );
+        // Whitespace/padding/case tolerance inherited from the RFC decoder
+        assert_eq!(
+            decode_steam_secret_base32("gayd cmrt gq2t mnzy hfqw ey3e mvtg o2dk").unwrap(),
+            from_b64
+        );
+        assert!(decode_steam_secret_base32("1!not-base32!").is_err());
+        assert!(steam_secret_b64_from_base32("").is_err());
+
+        // Both storage forms generate the same codes
+        for counter in [0u64, 7, 12345] {
+            assert_eq!(
+                steam_guard_from_counter(&from_b64, counter).unwrap(),
+                steam_guard_from_counter(&from_b32, counter).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn query_time_response_parses_string_number_and_rfc3339() {
+        assert_eq!(
+            parse_query_time_response(r#"{"response":{"server_time":"1540253443"}}"#).unwrap(),
+            1_540_253_443
+        );
+        assert_eq!(
+            parse_query_time_response(r#"{"response":{"server_time":1540253443}}"#).unwrap(),
+            1_540_253_443
+        );
+        assert_eq!(
+            parse_query_time_response(r#"{"response":{"server_time":"2027-01-01T00:00:00Z"}}"#)
+                .unwrap(),
+            1_798_761_600
+        );
+        for bad in [
+            "not json",
+            r#"{"error":"whatever"}"#,
+            r#"{"response":{}}"#,
+            r#"{"response":{"server_time":"junk"}}"#,
+            r#"{"response":{"server_time":true}}"#,
+        ] {
+            assert!(
+                parse_query_time_response(bad).is_err(),
+                "garbage body `{bad}` must not parse"
+            );
+        }
+    }
+
+    #[test]
+    fn clock_offset_signs_match_direction() {
+        // Server ahead of local → add a positive amount
+        assert_eq!(clock_offset_secs(1_000_000, 999_940), 60);
+        // Local ahead → negative correction
+        assert_eq!(clock_offset_secs(1_000_000, 1_000_030), -30);
+        // Aligned clocks → zero offset
+        assert_eq!(clock_offset_secs(500, 500), 0);
+    }
+
+    #[test]
+    fn mafile_uri_cross_check_paths() {
+        // Same secret in both encodings → match
+        assert!(cross_check_mafile_uri(
+            "otpauth://totp/Steam:alice?secret=GAYDCMRTGQ2TMNZYHFQWEY3EMVTGO2DK",
+            "MDAxMjM0NTY3ODlhYmNkZWZnaGo="
+        )
+        .unwrap());
+        // A different secret → disagreement (caller warns, keeps shared_secret)
+        assert!(!cross_check_mafile_uri(
+            "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP",
+            "MDAxMjM0NTY3ODlhYmNkZWZnaGo="
+        )
+        .unwrap());
+        // Unusable URI shapes are loud errors, never a silent "match"
+        assert!(cross_check_mafile_uri(
+            "otpauth://totp/Steam:alice",
+            "MDAxMjM0NTY3ODlhYmNkZWZnaGo="
+        )
+        .is_err());
+        assert!(cross_check_mafile_uri("not a url", "MDAxMjM0NTY3ODlhYmNkZWZnaGo=").is_err());
+        assert!(cross_check_mafile_uri(
+            "otpauth://totp/Steam:alice?secret=%21%21notbase32%21%21",
+            "MDAxMjM0NTY3ODlhYmNkZWZnaGo="
+        )
+        .is_err());
     }
 }

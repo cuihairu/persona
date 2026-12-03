@@ -272,6 +272,7 @@ async fn seed_game_token_credential(
                 url: url.map(|s| s.to_string()),
                 identity_secret: None,
                 device_id: None,
+                serial_number: None,
             }),
         )
         .await

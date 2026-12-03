@@ -21,6 +21,22 @@ pub struct CliConfig {
     pub ui: UiConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
+    #[serde(default)]
+    pub steam: SteamConfig,
+}
+
+/// Steam Guard device-local configuration. Deliberately kept in the CLI's own
+/// config file instead of the vault: a clock offset is a property of THIS
+/// machine's clock, and vault settings sync across devices — a synced offset
+/// would poison other machines' clocks. Missing keys fall back to None
+/// (uncalibrated = plain local clock).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SteamConfig {
+    /// Seconds to ADD to the local clock when generating Steam Guard codes
+    /// (from the last `totp steam-time` calibration). None = local clock.
+    pub time_offset_secs: Option<i64>,
+    /// RFC3339 time of the last successful calibration (display only)
+    pub time_calibrated_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

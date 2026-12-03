@@ -26,9 +26,21 @@ pub struct MaFileImport {
     pub identity_secret: Option<String>,
     /// SDA device ID (e.g. "mobile1234567"); may be absent in old maFiles
     pub device_id: Option<String>,
+    /// Authenticator device serial number (maFile `serial_number`); stored as
+    /// an identifier. May be absent in old maFiles.
+    pub serial_number: Option<String>,
+    /// Emergency token revocation code (maFile `revocation_code`). **Never
+    /// stored in the vault** — a single-use emergency reset code belongs with
+    /// the user's offline records; the importer surfaces it so the user can
+    /// save it separately and confirms they did.
+    pub revocation_code: Option<String>,
+    /// The maFile `uri` field (an otpauth://totp URI carrying the same secret
+    /// base32-encoded). Not stored; used only to cross-check `shared_secret`
+    /// at import time.
+    pub uri: Option<String>,
     /// Ignored session/high-risk field names — never stored, must be shown to the user on import
     pub ignored_session_fields: Vec<String>,
-    /// Remaining fields that are neither stored nor session credentials (revocation_code, steamid, etc.)
+    /// Remaining fields that are neither stored nor session credentials (steamid, etc.)
     pub ignored_other_fields: Vec<String>,
 }
 
@@ -94,18 +106,30 @@ pub fn parse_ma_file(bytes: &[u8]) -> Result<MaFileImport> {
             Some(_) => bail!("maFile field `{key}` must be a string when present"),
         }
     };
-    let identity_secret = take_optional_secret("identity_secret")?;
-    let device_id = match map.get("device_id") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) if s.trim().is_empty() => None,
-        Some(Value::String(s)) => Some(s.trim().to_string()),
-        Some(_) => bail!("maFile field `device_id` must be a string when present"),
+    let take_optional_plain = |key: &str| -> Result<Option<String>> {
+        match map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.trim().to_string())),
+            Some(_) => bail!("maFile field `{key}` must be a string when present"),
+        }
     };
+    let identity_secret = take_optional_secret("identity_secret")?;
+    let device_id = take_optional_plain("device_id")?;
+    let serial_number = take_optional_plain("serial_number")?;
+    let revocation_code = take_optional_plain("revocation_code")?;
+    let uri = take_optional_plain("uri")?;
 
+    // Every key with an explicit destination (stored, or surfaced to the user
+    // with its own confirmation) leaves the "ignored" lists — the ignored lists
+    // are for fields the importer genuinely does not look at.
     let imported_keys = [
         "shared_secret",
         "identity_secret",
         "device_id",
+        "serial_number",
+        "revocation_code",
+        "uri",
         "account_name",
     ];
     let mut ignored_session_fields = Vec::new();
@@ -129,6 +153,9 @@ pub fn parse_ma_file(bytes: &[u8]) -> Result<MaFileImport> {
         shared_secret,
         identity_secret,
         device_id,
+        serial_number,
+        revocation_code,
+        uri,
         ignored_session_fields,
         ignored_other_fields,
     })
@@ -174,16 +201,18 @@ mod tests {
         assert_eq!(parsed.device_id.as_deref(), Some("mobile1234567"));
 
         assert_eq!(parsed.ignored_session_fields, vec!["Session".to_string()]);
-        // The remaining fields are listed in lexicographic order (explicitly sorted by the parser) for display at import confirmation
+        // serial_number/revocation_code/uri each have their own destination
+        // (stored / surfaced for separate saving / cross-check), so they leave
+        // the ignored list; only genuinely unhandled fields remain, sorted.
         assert_eq!(
             parsed.ignored_other_fields,
-            vec![
-                "fully_enrolled".to_string(),
-                "revocation_code".to_string(),
-                "serial_number".to_string(),
-                "steamid".to_string(),
-                "uri".to_string(),
-            ]
+            vec!["fully_enrolled".to_string(), "steamid".to_string()]
+        );
+        assert_eq!(parsed.serial_number.as_deref(), Some("1234"));
+        assert_eq!(parsed.revocation_code.as_deref(), Some("R12345"));
+        assert_eq!(
+            parsed.uri.as_deref(),
+            Some("otpauth://totp/Steam:alice_steam?secret=JBSWY3DPEHPK3PXP")
         );
     }
 
@@ -285,7 +314,30 @@ mod tests {
         assert_eq!(parsed.account_name, "bob");
         assert_eq!(parsed.identity_secret, None);
         assert_eq!(parsed.device_id, None);
+        assert_eq!(parsed.serial_number, None);
+        assert_eq!(parsed.revocation_code, None);
+        assert_eq!(parsed.uri, None);
         assert!(parsed.ignored_session_fields.is_empty());
         assert!(parsed.ignored_other_fields.is_empty());
+    }
+
+    /// Optional fields present but non-string are rejected, not silently dropped
+    /// (a mistyped serial_number would otherwise vanish without a trace).
+    #[test]
+    fn mistyped_optional_fields_are_rejected() {
+        for (field, value) in [
+            ("serial_number", "42"),
+            ("revocation_code", "true"),
+            ("uri", "7"),
+        ] {
+            let payload = format!(
+                r#"{{"account_name": "alice", "shared_secret": "MDAxMjM0NTY3ODlhYmNkZWZnaGo=", "{field}": {value}}}"#
+            );
+            let err = parse_ma_file(payload.as_bytes()).unwrap_err();
+            assert!(
+                err.to_string().contains(field),
+                "`{field}` mistyped but the error did not name it: {err}"
+            );
+        }
     }
 }

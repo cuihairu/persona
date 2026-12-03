@@ -385,6 +385,7 @@ impl CredentialDataRequest {
                 url: url.clone(),
                 identity_secret: None,
                 device_id: None,
+                serial_number: None,
             }),
             CredentialDataRequest::SecureNote { note } => {
                 CredentialData::SecureNote(SecureNoteData { note: note.clone() })
