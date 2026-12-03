@@ -57,8 +57,7 @@ fn mock_app_with_wrap_parts(
         auto_lock_registered: std::sync::atomic::AtomicBool::new(false),
         passkey_server_started: std::sync::atomic::AtomicBool::new(false),
         passkey_server_shutdown: Mutex::new(None),
-        ssh_approvals: Arc::new(std::sync::Mutex::new(HashMap::new())),
-        passkey_approvals: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        approvals: crate::approval::ApprovalRegistry::new(),
         sync_emitter: Mutex::new(None),
         // CI/headless has no secret service -- tests always use the in-memory fake
         token_store,

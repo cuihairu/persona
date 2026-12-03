@@ -4,6 +4,7 @@
 //! Shared fixtures live in `mod.rs`; each file pulls them in via `use super::*`.
 
 use super::*;
+use crate::approval::ApprovalKind;
 
 #[tokio::test]
 async fn workspace_settings_round_trip_through_get_and_set_feature_flags() {
@@ -143,18 +144,12 @@ async fn set_feature_flags_toggles_passkey_server_and_ssh_agent_lifecycle() {
     );
 
     // Manufacture leftover state: one unanswered approval + one running agent handle + confirm env
-    let (stale_tx, _stale_rx) = tokio::sync::oneshot::channel();
     state
-        .passkey_approvals
-        .lock()
-        .unwrap()
-        .insert("passkey-stale".to_string(), stale_tx);
-    let (ssh_tx, _ssh_rx) = tokio::sync::oneshot::channel();
+        .approvals
+        .insert_for_test(ApprovalKind::Passkey, "passkey-stale");
     state
-        .ssh_approvals
-        .lock()
-        .unwrap()
-        .insert("ssh-stale".to_string(), ssh_tx);
+        .approvals
+        .insert_for_test(ApprovalKind::Ssh, "ssh-stale");
     let agent_task = tauri::async_runtime::spawn(std::future::pending::<()>());
     *state.agent_handle.lock().await = Some(agent_task);
     std::env::set_var("PERSONA_AGENT_REQUIRE_CONFIRM", "1");
@@ -180,12 +175,8 @@ async fn set_feature_flags_toggles_passkey_server_and_ssh_agent_lifecycle() {
         "shutdown sender must be consumed exactly once"
     );
     assert!(
-        state.passkey_approvals.lock().unwrap().is_empty(),
-        "stale passkey approvals must be dropped with the server"
-    );
-    assert!(
-        state.ssh_approvals.lock().unwrap().is_empty(),
-        "stale SSH approvals must be dropped with the agent"
+        state.approvals.pending_ids().is_empty(),
+        "stale approvals must be dropped with their surfaces (passkey server + ssh agent)"
     );
     assert!(
         state.agent_handle.lock().await.is_none(),

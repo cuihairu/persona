@@ -42,7 +42,7 @@ pub(crate) async fn maybe_start_passkey_server<R: tauri::Runtime>(
         return;
     }
 
-    let (pending, service) = (state.passkey_approvals.clone(), state.service.clone());
+    let (registry, service) = (state.approvals.clone(), state.service.clone());
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     *state.passkey_server_shutdown.lock().await = Some(shutdown_tx);
     let handle = app.clone();
@@ -50,7 +50,7 @@ pub(crate) async fn maybe_start_passkey_server<R: tauri::Runtime>(
     tauri::async_runtime::spawn(async move {
         if let Err(err) = crate::passkey_bridge::run_passkey_approval_server(
             handle,
-            pending,
+            registry,
             service,
             shutdown_rx,
         )
@@ -76,9 +76,9 @@ pub(crate) async fn stop_passkey_server(state: &State<'_, AppState>) {
         let _ = tx.send(());
     }
     state.passkey_server_started.store(false, Ordering::SeqCst);
-    if let Ok(mut map) = state.passkey_approvals.lock() {
-        map.clear();
-    }
+    state
+        .approvals
+        .discard_kind(crate::approval::ApprovalKind::Passkey);
 }
 
 /// List passkeys for an identity

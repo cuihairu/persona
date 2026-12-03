@@ -40,7 +40,7 @@ pub async fn start_ssh_agent<R: tauri::Runtime>(
     // Desktop has no TTY: route RequireConfirm prompts through the GUI.
     let handler = Arc::new(crate::approval::DesktopApprovalHandler::new(
         app,
-        state.ssh_approvals.clone(),
+        state.approvals.clone(),
     ));
     // The biometric provider is the same one injected into the unlock screen/
     // init_service: SSH keys whose require_biometric policy is set go through
@@ -162,9 +162,9 @@ pub(crate) async fn stop_ssh_agent_internal(state: &State<'_, AppState>) {
     }
     // Drop all unanswered approvals: once the sender is dropped the agent side
     // sees a disconnect -> refuses to sign
-    if let Ok(mut map) = state.ssh_approvals.lock() {
-        map.clear();
-    }
+    state
+        .approvals
+        .discard_kind(crate::approval::ApprovalKind::Ssh);
     std::env::remove_var("PERSONA_AGENT_REQUIRE_CONFIRM");
     // PERSONA_AGENT_SOCKET_PATH is not cleared here: a value preset by a test
     // guard is restored by its Drop; the injected value when nothing was preset
@@ -533,8 +533,11 @@ pub async fn ssh_approval_respond(
     request: SshApprovalRespondRequest,
     state: State<'_, AppState>,
 ) -> std::result::Result<ApiResponse<bool>, String> {
-    let delivered =
-        crate::approval::resolve_from_map(&state.ssh_approvals, &request.request_id, request.allow);
+    let delivered = state.approvals.resolve(
+        crate::approval::ApprovalKind::Ssh,
+        &request.request_id,
+        request.allow,
+    );
     if delivered {
         Ok(ApiResponse::success(true))
     } else {
@@ -560,8 +563,8 @@ pub async fn passkey_approval_respond(
     request: PasskeyApprovalRespondRequest,
     state: State<'_, AppState>,
 ) -> std::result::Result<ApiResponse<bool>, String> {
-    let delivered = crate::approval::resolve_from_map(
-        &state.passkey_approvals,
+    let delivered = state.approvals.resolve(
+        crate::approval::ApprovalKind::Passkey,
         &request.request_id,
         request.allow,
     );

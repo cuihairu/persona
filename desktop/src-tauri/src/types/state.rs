@@ -26,15 +26,15 @@ pub struct AppState {
     /// maybe_start, consumed and sent when the flag is turned off;
     /// None = not started or already shut down this session)
     pub passkey_server_shutdown: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    /// Pending SSH signing approvals (request_id -> oneshot), written by
-    /// DesktopApprovalHandler and taken out by the ssh_approval_respond
-    /// command
-    pub ssh_approvals: Arc<std::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>>,
-    /// Pending bridge passkey approvals (request_id -> oneshot), written by
-    /// the passkey_bridge server and taken out by the
-    /// passkey_approval_respond command
-    pub passkey_approvals:
-        Arc<std::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>>,
+    /// Unified pending-approval registry for both desktop approval surfaces
+    /// (SSH agent signing confirmations + bridge passkey/credential
+    /// consent): `crate::approval::DesktopApprovalHandler` and the
+    /// passkey_bridge server register requests here, and the
+    /// `ssh_approval_respond` / `passkey_approval_respond` commands drain
+    /// it. Kind-namespaced ids keep the two surfaces distinguishable — an
+    /// id minted for one surface can never be answered through the other's
+    /// respond command (V1-SESSION-013).
+    pub approvals: crate::approval::ApprovalRegistry,
     /// Sync uploader for audit events (driven by settings.sync;
     /// None = not enabled). The slot is the source of truth: on re-mount,
     /// stop the old one before swapping in the new one, preventing two
@@ -91,8 +91,8 @@ pub struct AppState {
     /// grab result + failure reason). The persisted truth for the binding
     /// and switch lives in workspace settings; this field only reflects
     /// "whether the OS grab succeeded in this process" — see the
-    /// `quick_access` module notes. Uses a std Mutex (like the
-    /// ssh_approvals slot): only field reads/writes inside the lock, never
+    /// `quick_access` module notes. Uses a std Mutex (like the approvals
+    /// slot): only field reads/writes inside the lock, never
     /// held across await.
     pub quick_access: std::sync::Mutex<crate::quick_access::QuickAccessRuntime>,
     /// Desktop fill injection target (FEATURE_GAP_ANALYSIS #12): the

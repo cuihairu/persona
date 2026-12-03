@@ -12,22 +12,23 @@
 //! ```
 //!
 //! Unlocked sessions escalate to the GUI (`persona://passkey-approval`
-//! event answered by the `passkey_approval_respond` command), reusing the
-//! SSH approval oneshot-map pattern. A locked/absent vault answers `locked`
+//! event answered by the `passkey_approval_respond` command) through the
+//! same registry primitive as the SSH approval (`crate::approval`): one
+//! map, kind-namespaced ids, exactly-once consumption, uniform deny on
+//! timeout and cancel. A locked/absent vault answers `locked`
 //! directly — the bridge treats any denial as a hard stop for the request.
 //!
 //! Unix-only: the socket concept does not exist on Windows, where the
 //! bridge's `require` mode fails closed and `auto` falls back to the
 //! gesture gate.
 
-use crate::approval::PendingApprovals;
+#[cfg(unix)]
+use crate::approval::{ApprovalKind, ApprovalOutcome, ApprovalRegistry};
 // The Windows fork never builds the approval sink chain (a CI compile
 // confirmed zero uses of this path)
 #[cfg(unix)]
 use crate::types::PasskeyApprovalRequest;
 use std::path::PathBuf;
-#[cfg(unix)]
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 #[cfg(unix)]
@@ -164,19 +165,19 @@ pub fn approval_socket_path() -> PathBuf {
 #[cfg(unix)]
 pub async fn run_passkey_approval_server<R: Runtime>(
     app: tauri::AppHandle<R>,
-    pending: PendingApprovals,
+    registry: ApprovalRegistry,
     service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>>,
     shutdown: tokio::sync::oneshot::Receiver<()>,
 ) -> anyhow::Result<()> {
     let sink = TauriApprovalSink::new(app);
-    run_passkey_approval_server_with(sink, pending, service, shutdown).await
+    run_passkey_approval_server_with(sink, registry, service, shutdown).await
 }
 
 /// [`run_passkey_approval_server`] with an injected sink (tests use a fake).
 #[cfg(unix)]
 pub async fn run_passkey_approval_server_with<S: PasskeyApprovalSink>(
     sink: S,
-    pending: PendingApprovals,
+    registry: ApprovalRegistry,
     service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>>,
     shutdown: tokio::sync::oneshot::Receiver<()>,
 ) -> anyhow::Result<()> {
@@ -213,7 +214,7 @@ pub async fn run_passkey_approval_server_with<S: PasskeyApprovalSink>(
     serve_on(
         listener,
         Arc::new(sink),
-        pending.clone(),
+        registry.clone(),
         service,
         APPROVAL_TIMEOUT,
         shutdown,
@@ -225,9 +226,7 @@ pub async fn run_passkey_approval_server_with<S: PasskeyApprovalSink>(
     let _ = std::fs::remove_file(&path);
     // Drop unanswered approvals: after the sender drops, the bridge's oneshot
     // sees a disconnect and rejects.
-    if let Ok(mut map) = pending.lock() {
-        map.clear();
-    }
+    registry.discard_kind(ApprovalKind::Passkey);
     Ok(())
 }
 
@@ -238,12 +237,11 @@ pub async fn run_passkey_approval_server_with<S: PasskeyApprovalSink>(
 async fn serve_on<S: PasskeyApprovalSink>(
     listener: UnixListener,
     sink: Arc<S>,
-    pending: PendingApprovals,
+    registry: ApprovalRegistry,
     service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>>,
     timeout: Duration,
     mut shutdown: tokio::sync::oneshot::Receiver<()>,
 ) -> anyhow::Result<()> {
-    let next_id = Arc::new(AtomicU64::new(1));
     loop {
         let (stream, _addr) = tokio::select! {
             _ = &mut shutdown => {
@@ -259,13 +257,10 @@ async fn serve_on<S: PasskeyApprovalSink>(
             }
         };
         let sink = sink.clone();
-        let pending = pending.clone();
+        let registry = registry.clone();
         let service = service.clone();
-        let next_id = next_id.clone();
         tokio::spawn(async move {
-            if let Err(e) =
-                handle_connection(stream, &*sink, &pending, &service, &next_id, timeout).await
-            {
+            if let Err(e) = handle_connection(stream, &*sink, &registry, &service, timeout).await {
                 tracing::debug!("passkey approval connection ended: {e}");
             }
         });
@@ -283,9 +278,8 @@ async fn handle_connection<
 >(
     stream: S,
     sink: &K,
-    pending: &PendingApprovals,
+    registry: &ApprovalRegistry,
     service: &Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>>,
-    next_id: &AtomicU64,
     timeout: Duration,
 ) -> anyhow::Result<()> {
     let mut reader = BufReader::new(stream);
@@ -304,7 +298,7 @@ async fn handle_connection<
             if !unlocked {
                 ApprovalDecision::deny("locked")
             } else {
-                ask_frontend(sink, pending, next_id, query, timeout).await
+                ask_frontend(sink, registry, query, timeout).await
             }
         }
     };
@@ -317,52 +311,38 @@ async fn handle_connection<
     Ok(())
 }
 
-/// Register a oneshot, emit the GUI event, and wait out the answer or
-/// timeout (mirrors `approval.rs` DesktopApprovalHandler::confirm).
+/// Delegate the consent decision to the GUI through the shared
+/// [`ApprovalRegistry`]: it mints the `passkey-N` id, the sink emits the
+/// event, and the outcome maps back onto the wire reasons (deadline
+/// expires as `"timeout"`, everything else not-allowed is `"denied"`).
 #[cfg(unix)]
 async fn ask_frontend<K: PasskeyApprovalSink>(
     sink: &K,
-    pending: &PendingApprovals,
-    next_id: &AtomicU64,
+    registry: &ApprovalRegistry,
     query: BridgeApprovalQuery,
     timeout: Duration,
 ) -> ApprovalDecision {
-    let request_id = format!("passkey-{}", next_id.fetch_add(1, Ordering::SeqCst));
-    let payload = PasskeyApprovalRequest {
-        request_id: request_id.clone(),
-        operation: query.op,
-        rp_id: query.rp_id,
-        origin: query.origin,
-        user_name: query.user_name,
-        item_id: query.item_id,
+    let payload_for = |request_id: &str| PasskeyApprovalRequest {
+        request_id: request_id.to_string(),
+        operation: query.op.clone(),
+        rp_id: query.rp_id.clone(),
+        origin: query.origin.clone(),
+        user_name: query.user_name.clone(),
+        item_id: query.item_id.clone(),
     };
-    let (tx, rx) = tokio::sync::oneshot::channel();
-
-    {
-        let mut map = match pending.lock() {
-            Ok(map) => map,
-            Err(_) => return ApprovalDecision::deny("denied"),
-        };
-        map.insert(request_id.clone(), tx);
-    }
-    if let Err(e) = sink.emit_request(&payload) {
-        if let Ok(mut map) = pending.lock() {
-            map.remove(&request_id);
-        }
-        tracing::warn!("failed to emit passkey approval event: {e}");
-        return ApprovalDecision::deny("denied");
-    }
-
-    match tokio::time::timeout(timeout, rx).await {
-        Ok(Ok(true)) => ApprovalDecision::approve(),
-        // explicit deny, dropped responder (app teardown) — both deny
-        Ok(Ok(false)) | Ok(Err(_)) => ApprovalDecision::deny("denied"),
-        Err(_elapsed) => {
-            if let Ok(mut map) = pending.lock() {
-                map.remove(&request_id);
-            }
-            tracing::warn!("passkey approval {request_id} timed out; denying");
-            ApprovalDecision::deny("timeout")
+    let outcome = registry
+        .request(ApprovalKind::Passkey, timeout, |id| {
+            sink.emit_request(&payload_for(id))
+        })
+        .await;
+    match outcome {
+        Ok(ApprovalOutcome::Allowed) => ApprovalDecision::approve(),
+        // explicit deny, dropped responder (app teardown / stop path) — deny
+        Ok(ApprovalOutcome::Denied) => ApprovalDecision::deny("denied"),
+        Ok(ApprovalOutcome::TimedOut) => ApprovalDecision::deny("timeout"),
+        Err(e) => {
+            tracing::warn!("failed to emit passkey approval event: {e}");
+            ApprovalDecision::deny("denied")
         }
     }
 }
@@ -370,8 +350,7 @@ async fn ask_frontend<K: PasskeyApprovalSink>(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::approval::resolve_from_map;
-    use std::collections::HashMap;
+    use crate::approval::ApprovalKind;
     use std::sync::Mutex as StdMutex;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -417,33 +396,32 @@ mod tests {
     /// Full server side of one connection over a duplex pair.
     async fn serve_one(
         sink: FakeSink,
-        pending: PendingApprovals,
+        registry: ApprovalRegistry,
         service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>>,
         io: DuplexStream,
         timeout: Duration,
     ) {
-        let next_id = AtomicU64::new(1);
-        let _ = handle_connection(io, &sink, &pending, &service, &next_id, timeout).await;
+        let _ = handle_connection(io, &sink, &registry, &service, timeout).await;
         // dropping io closes the client's read side
     }
 
     /// One full duplex round trip; returns the answer, captured payloads and
-    /// the pending map for assertions.
+    /// the registry for assertions.
     async fn roundtrip(
         service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>>,
         timeout: Duration,
         request_line: &str,
-    ) -> (String, CapturedPayloads, PendingApprovals) {
+    ) -> (String, CapturedPayloads, ApprovalRegistry) {
         let sink = FakeSink {
             payloads: Arc::new(StdMutex::new(Vec::new())),
         };
         let payloads = sink.payloads.clone();
-        let pending: PendingApprovals = Arc::new(StdMutex::new(HashMap::new()));
+        let registry = ApprovalRegistry::new();
         let (mut client, server) = tokio::io::duplex(1024);
-        let server_task = tokio::spawn(serve_one(sink, pending.clone(), service, server, timeout));
+        let server_task = tokio::spawn(serve_one(sink, registry.clone(), service, server, timeout));
         let answer = ask_handle(&mut client, request_line).await;
         server_task.await.unwrap();
-        (answer, payloads, pending)
+        (answer, payloads, registry)
     }
 
     /// Unlocked PersonaService backed by a throwaway database.
@@ -462,11 +440,11 @@ mod tests {
         service
     }
 
-    /// Wait for the first emitted payload and resolve it through the pending
-    /// map, exactly as the `passkey_approval_respond` command would.
+    /// Wait for the first emitted payload and resolve it through the
+    /// registry, exactly as the `passkey_approval_respond` command would.
     async fn answer_first_payload(
         payloads: CapturedPayloads,
-        pending: PendingApprovals,
+        registry: ApprovalRegistry,
         allow: bool,
     ) -> serde_json::Value {
         loop {
@@ -483,7 +461,7 @@ mod tests {
             };
             let request_id = payload["request_id"].as_str().unwrap().to_string();
             assert!(
-                resolve_from_map(&pending, &request_id, allow),
+                registry.resolve(ApprovalKind::Passkey, &request_id, allow),
                 "request must be pending when the event fires"
             );
             return payload;
@@ -530,7 +508,7 @@ mod tests {
     async fn locked_service_answers_locked_without_bubbling_to_gui() {
         let service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>> =
             Arc::new(tokio::sync::Mutex::new(None));
-        let (answer, payloads, pending) = roundtrip(
+        let (answer, payloads, registry) = roundtrip(
             service,
             Duration::from_secs(5),
             concat!(
@@ -546,7 +524,7 @@ mod tests {
             "locked vault must not pop the GUI"
         );
         assert!(
-            pending.lock().unwrap().is_empty(),
+            registry.pending_ids().is_empty(),
             "locked vault must not register pending approvals"
         );
     }
@@ -563,7 +541,7 @@ mod tests {
 
         let service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>> =
             Arc::new(tokio::sync::Mutex::new(None));
-        let pending: PendingApprovals = Arc::new(StdMutex::new(HashMap::new()));
+        let registry = ApprovalRegistry::new();
         let sink = FakeSink {
             payloads: Arc::new(StdMutex::new(Vec::new())),
         };
@@ -571,7 +549,7 @@ mod tests {
         let server = tokio::spawn(serve_on(
             listener,
             Arc::new(sink),
-            pending,
+            registry,
             service,
             Duration::from_secs(5),
             shutdown_rx,
@@ -631,17 +609,17 @@ mod tests {
             payloads: Arc::new(StdMutex::new(Vec::new())),
         };
         let payloads = sink.payloads.clone();
-        let pending: PendingApprovals = Arc::new(StdMutex::new(HashMap::new()));
+        let registry = ApprovalRegistry::new();
         let (mut client, server) = tokio::io::duplex(1024);
 
         let responder = {
             let payloads = payloads.clone();
-            let pending = pending.clone();
-            tokio::spawn(answer_first_payload(payloads, pending, true))
+            let registry = registry.clone();
+            tokio::spawn(answer_first_payload(payloads, registry, true))
         };
         let server_task = tokio::spawn(serve_one(
             sink,
-            pending,
+            registry,
             service,
             server,
             Duration::from_secs(5),
@@ -672,17 +650,17 @@ mod tests {
             payloads: Arc::new(StdMutex::new(Vec::new())),
         };
         let payloads = sink.payloads.clone();
-        let pending: PendingApprovals = Arc::new(StdMutex::new(HashMap::new()));
+        let registry = ApprovalRegistry::new();
         let (mut client, server) = tokio::io::duplex(1024);
 
         let responder = {
             let payloads = payloads.clone();
-            let pending = pending.clone();
-            tokio::spawn(answer_first_payload(payloads, pending, false))
+            let registry = registry.clone();
+            tokio::spawn(answer_first_payload(payloads, registry, false))
         };
         let server_task = tokio::spawn(serve_one(
             sink,
-            pending,
+            registry,
             service,
             server,
             Duration::from_secs(5),
@@ -704,7 +682,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn unanswered_requests_deny_after_timeout() {
         let service = Arc::new(tokio::sync::Mutex::new(Some(unlocked_service().await)));
-        let (answer, payloads, pending) = roundtrip(
+        let (answer, payloads, registry) = roundtrip(
             service,
             Duration::from_millis(80),
             concat!(
@@ -716,7 +694,7 @@ mod tests {
 
         assert_eq!(answer.trim(), r#"{"approved":false,"reason":"timeout"}"#);
         assert!(
-            pending.lock().unwrap().is_empty(),
+            registry.pending_ids().is_empty(),
             "timed-out request must be removed from the map"
         );
         assert_eq!(
@@ -730,7 +708,7 @@ mod tests {
     async fn malformed_lines_are_answered_unsupported() {
         let service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>> =
             Arc::new(tokio::sync::Mutex::new(None));
-        let (answer, _payloads, _pending) =
+        let (answer, _payloads, _registry) =
             roundtrip(service, Duration::from_secs(5), "not json\n").await;
         assert_eq!(
             answer.trim(),
@@ -743,11 +721,11 @@ mod tests {
         let sink = FakeSink {
             payloads: Arc::new(StdMutex::new(Vec::new())),
         };
-        let pending: PendingApprovals = Arc::new(StdMutex::new(HashMap::new()));
+        let registry = ApprovalRegistry::new();
         let (mut client, server) = tokio::io::duplex(1024);
         let server_task = tokio::spawn(serve_one(
             sink,
-            pending,
+            registry,
             service,
             server,
             Duration::from_secs(5),
@@ -777,7 +755,7 @@ mod tests {
 
         let service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>> =
             Arc::new(tokio::sync::Mutex::new(Some(unlocked_service().await)));
-        let pending: PendingApprovals = Arc::new(StdMutex::new(HashMap::new()));
+        let registry = ApprovalRegistry::new();
         let (mut client, server) = tokio::io::duplex(1024);
         let writer = tokio::spawn(async move {
             client
@@ -788,13 +766,11 @@ mod tests {
             client.read_to_end(&mut answer).await.unwrap();
             String::from_utf8(answer).unwrap()
         });
-        let next_id = AtomicU64::new(1);
         let _ = handle_connection(
             server,
             &BrokenSink,
-            &pending,
+            &registry,
             &service,
-            &next_id,
             Duration::from_secs(5),
         )
         .await;
@@ -808,7 +784,7 @@ mod tests {
         assert_eq!(decision["approved"], serde_json::Value::Bool(false));
         assert_eq!(decision["reason"], "denied");
         assert!(
-            pending.lock().unwrap().is_empty(),
+            registry.pending_ids().is_empty(),
             "failed emit must remove the pending entry"
         );
     }
@@ -825,7 +801,7 @@ mod tests {
 
         let service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>> =
             Arc::new(tokio::sync::Mutex::new(None));
-        let pending: PendingApprovals = Arc::new(StdMutex::new(HashMap::new()));
+        let registry = ApprovalRegistry::new();
 
         // Pre-place a leftover socket file: the server must clear it before binding.
         let stale = dir.path().join(APPROVAL_SOCKET_NAME);
@@ -837,7 +813,7 @@ mod tests {
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
         let server = tokio::spawn(run_passkey_approval_server_with(
             sink,
-            pending,
+            registry,
             service,
             shutdown_rx,
         ));
@@ -915,7 +891,7 @@ mod tests {
 #[cfg(not(unix))]
 pub async fn run_passkey_approval_server<R: Runtime>(
     _app: tauri::AppHandle<R>,
-    _pending: PendingApprovals,
+    _registry: crate::approval::ApprovalRegistry,
     _service: Arc<tokio::sync::Mutex<Option<persona_core::PersonaService>>>,
     _shutdown: tokio::sync::oneshot::Receiver<()>,
 ) -> anyhow::Result<()> {

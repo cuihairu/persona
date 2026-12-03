@@ -40,8 +40,7 @@ fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
         auto_lock_registered: std::sync::atomic::AtomicBool::new(false),
         passkey_server_started: std::sync::atomic::AtomicBool::new(false),
         passkey_server_shutdown: Mutex::new(None),
-        ssh_approvals: Arc::new(StdMutex::new(HashMap::new())),
-        passkey_approvals: Arc::new(StdMutex::new(HashMap::new())),
+        approvals: persona_desktop::approval::ApprovalRegistry::new(),
         sync_emitter: Mutex::new(None),
         token_store: Arc::new(InMemoryTokenStore::default()),
         biometric_provider: Arc::new(persona_core::MockBiometricProvider::default()),
@@ -171,13 +170,13 @@ async fn tauri_sink_emits_and_resolves_over_real_socket() {
     events.listen(&handle);
 
     let state = app.state::<AppState>();
-    let pending = state.passkey_approvals.clone();
+    let registry = state.approvals.clone();
     let service = state.service.clone();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
     let _keep = shutdown_tx;
     let server = tokio::spawn(run_passkey_approval_server_with(
         TauriApprovalSink::new(handle.clone()),
-        pending,
+        registry,
         service,
         shutdown_rx,
     ));
@@ -247,7 +246,7 @@ async fn tauri_sink_locked_session_answers_directly_without_emit() {
     let _keep = shutdown_tx;
     let server = tokio::spawn(run_passkey_approval_server_with(
         TauriApprovalSink::new(handle.clone()),
-        state.passkey_approvals.clone(),
+        state.approvals.clone(),
         state.service.clone(),
         shutdown_rx,
     ));
