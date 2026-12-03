@@ -90,6 +90,7 @@ export default {
       saveTitle: '选择备份文件保存位置',
       exportNow: '导出备份文件',
       exporting: '正在导出…',
+      nmBlocked: '导出被阻止：数字匹配授权未通过（{{reason}}）。',
       exported: '备份已导出',
       sha256: 'SHA-256：{{sha}}',
       restoreTitle: '从备份文件恢复',

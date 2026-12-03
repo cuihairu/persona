@@ -5016,6 +5016,7 @@ name = "persona-mobile"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "jni",
  "libc",
  "persona-core",
@@ -5051,6 +5052,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "dotenvy",
+ "ed25519-dalek",
  "flate2",
  "futures",
  "hex",

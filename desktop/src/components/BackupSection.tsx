@@ -4,6 +4,8 @@ import toast from 'react-hot-toast';
 import { open as openFileDialog, save as saveFileDialog } from '@tauri-apps/plugin-dialog';
 import { personaAPI } from '@/utils/api';
 import { usePersonaService } from '@/hooks/usePersonaService';
+import { useNmAuthorization } from '@/hooks/useNmAuthorization';
+import NmChallengeModal from '@/components/NmChallengeModal';
 import type { BackupEvidence, BackupVersionView } from '@/types';
 
 /** Byte count → human-readable size (KB/MB to one decimal; small files stay as a raw byte count). */
@@ -66,6 +68,11 @@ const BackupSection: React.FC = () => {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Number-matching gate (docs/design/number-matching): a cross-device
+  // sensitive operation must be approved on the paired device before the
+  // export runs. Single-device vaults skip the gate (no other device to
+  // approve; the same-device downgrade would add nothing here).
+  const nmGate = useNmAuthorization();
   /** sha256 of the latest export (shown on success so the user can reconcile it against the file fingerprint) */
   const [lastSha, setLastSha] = useState<string | null>(null);
   /** Restore area: selected backup file, restore passphrase, error and in-progress state (mutually exclusive with export) */
@@ -123,6 +130,23 @@ const BackupSection: React.FC = () => {
     return null;
   };
 
+  /** The one other device in the sync group (null when none or ambiguous —
+   *  an ambiguous group requires an explicit approver choice, which the
+   *  export flow does not offer yet; the gate then stays off rather than
+   *  guessing). */
+  const pickOtherSyncDevice = async (): Promise<string | null> => {
+    try {
+      const status = await personaAPI.syncDeviceStatus();
+      if (!status.success || !status.data?.joined) return null;
+      const devices = await personaAPI.syncListDevices();
+      if (!devices.success || !devices.data) return null;
+      const others = devices.data.filter((d) => d.device_name !== status.data!.device_name);
+      return others.length === 1 ? others[0].device_name : null;
+    } catch {
+      return null;
+    }
+  };
+
   const handleExport = async (): Promise<void> => {
     if (anyWriter) return;
     const invalid = validate();
@@ -136,6 +160,23 @@ const BackupSection: React.FC = () => {
       defaultPath: defaultBackupName(),
     });
     if (!outputPath) return; // user cancelled
+
+    // Number-matching gate: when the vault belongs to a multi-device sync
+    // group, pick the single other device as approver and require a typed
+    // approval there before the export runs.
+    const approver = await pickOtherSyncDevice();
+    if (approver) {
+      const outcome = await nmGate.authorize('export_backup', approver);
+      if (!outcome.approved) {
+        setError(
+          outcome.reason === 'cancelled'
+            ? null
+            : t('settings.backup.nmBlocked', { reason: outcome.reason }),
+        );
+        return;
+      }
+    }
+
     setBusy(true);
     try {
       const resp = await personaAPI.backupExportToFile(outputPath, passphrase);
@@ -537,6 +578,9 @@ const BackupSection: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* Number matching challenge display (requester side of the gate) */}
+      <NmChallengeModal challenge={nmGate.challenge} onCancel={nmGate.cancel} />
     </section>
   );
 };

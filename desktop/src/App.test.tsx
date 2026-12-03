@@ -31,6 +31,13 @@ jest.mock('@/hooks/usePasskeyApprovals', () => ({
     respond: jest.fn(),
   }),
 }));
+jest.mock('@/hooks/useNmApprovals', () => ({
+  useNmApprovals: () => ({
+    pending: null,
+    pendingCount: 0,
+    respond: jest.fn(),
+  }),
+}));
 
 // -- Child components: dummy rendering, hooks exposed via props -------------------------------------
 jest.mock('@/components/UnlockScreen', () => ({

@@ -93,6 +93,7 @@ export default {
       saveTitle: 'Choose where to save the backup file',
       exportNow: 'Export backup file',
       exporting: 'Exporting…',
+      nmBlocked: 'Export blocked: the number-matching approval was not granted ({{reason}}).',
       exported: 'Backup exported',
       sha256: 'SHA-256: {{sha}}',
       restoreTitle: 'Restore from a backup file',

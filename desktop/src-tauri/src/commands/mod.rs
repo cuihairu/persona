@@ -150,6 +150,7 @@ mod credentials;
 mod health;
 mod identity;
 mod lifecycle;
+mod nm;
 mod passkey;
 mod quickaccess;
 mod reveal;
@@ -185,6 +186,9 @@ pub use self::identity::*;
 pub use self::lifecycle::*;
 #[allow(unused_imports)]
 pub(crate) use self::lifecycle::*;
+pub use self::nm::*;
+#[allow(unused_imports)]
+pub(crate) use self::nm::*;
 pub use self::passkey::*;
 #[allow(unused_imports)]
 pub(crate) use self::passkey::*;

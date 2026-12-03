@@ -6,6 +6,7 @@ import { desktopApi } from './api/desktop';
 import { identityApi } from './api/identity';
 import { passkeyApi } from './api/passkey';
 import { serviceApi } from './api/service';
+import { nmApi } from './api/nm';
 import { sshApi } from './api/ssh';
 import { syncApi } from './api/sync';
 import { walletApi } from './api/wallet';
@@ -19,6 +20,7 @@ export const personaAPI = {
   ...identityApi,
   ...passkeyApi,
   ...serviceApi,
+  ...nmApi,
   ...sshApi,
   ...syncApi,
   ...walletApi,

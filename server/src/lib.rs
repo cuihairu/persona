@@ -43,7 +43,7 @@ pub fn build_relay_router(state: AppState) -> Router {
     with_base(api, state)
 }
 
-/// Full `/api/v1` sub-routes: events/backups/auth/accounts/sync/pairing.
+/// Full `/api/v1` sub-routes: events/backups/auth/accounts/sync/nm/pairing.
 /// Request order is payload_size_guard -> require_bearer -> RequestDecompressionLayer
 /// -> handler (a later `.layer` is the outer one). Body limits: payload_size_guard
 /// pre-checks wire bytes by Content-Length (the real cap for gzip transport);
@@ -54,6 +54,7 @@ pub fn build_relay_router(state: AppState) -> Router {
 fn full_api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/events", post(api::ingest).get(api::query))
+        .nest("/nm", nm_routes(state))
         .layer(DefaultBodyLimit::max(api::MAX_DECOMPRESSED_BODY_BYTES))
         .layer(tower_http::decompression::RequestDecompressionLayer::new())
         .layer(middleware::from_fn_with_state(
@@ -225,6 +226,26 @@ fn sync_routes(state: &AppState) -> Router<AppState> {
         )
         .route("/status", get(api::sync_status))
         .layer(DefaultBodyLimit::max(api::MAX_BODY_BYTES))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_bearer,
+        ))
+}
+
+/// Number matching authorization routes (docs/design/number-matching.md): challenge
+/// ledger + verify-key enrollment + anti-bombing throttle + panic alert fan-out.
+/// Bearer-gated like the sync routes — verification and throttling key on a device
+/// identity, unlike the account-less pairing relay. No decompression layer (payloads
+/// are small sealed blobs); 64 KiB body limit is far above any legitimate challenge.
+fn nm_routes(state: &AppState) -> Router<AppState> {
+    Router::new()
+        .route("/pubkey", put(api::nm_enroll_key))
+        .route("/challenges", post(api::nm_create))
+        .route("/challenges/inbox", get(api::nm_inbox))
+        .route("/challenges/{txid}/response", post(api::nm_submit_response))
+        .route("/challenges/{txid}", get(api::nm_challenge_status))
+        .route("/alerts", get(api::nm_alerts))
+        .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_bearer,

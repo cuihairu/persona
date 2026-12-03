@@ -74,4 +74,7 @@ flate2.workspace = true
 # Cross-crate integration tests: core HttpRemoteAuthProvider <-> this router over real TCP (phase 1
 # acceptance criterion "cross-crate handshake integration test")
 reqwest.workspace = true
+# Number matching tests: signing keys derived from a test group key (the production
+# verifier path uses only the enrolled base64 verify keys)
+ed25519-dalek.workspace = true
 persona-core = { path = "../core", features = ["remote-auth"] }

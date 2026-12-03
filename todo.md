@@ -468,3 +468,14 @@
 - [ ] **V1-AUTHZ-014** 评审受限 Agent 委托的产品边界（后续，依赖 V1-AUTHZ-002、V1-AUTHZ-008 和 V1-SESSION-014）。验收时，若启动开发，明确授权资源、动作、有效期和撤销语义，形成签名放行与越权拒绝的用例。当前范围沿用 [Principal 与 Action 设计 P3](docs/src/zh/design/principal-action.md)。
 - `EXT-1P-057` 的 Linux 对照结果见[审计证据](docs/review/2026-12-02-product-completion-audit.md#审计证据)。原工单的下一步是在原 Windows 环境记录二进制版本、TTY/主密码配置、退出码与 DB 状态，再按结果决定修复或关闭。
 - Web Vault、家庭/团队共享、SCIM/SSO、扩展泄露监测和钱包毕业沿用各自原工单或[路线图](docs/ROADMAP.zh.md)的启动条件。
+
+## 数字匹配授权（2026-12-03，用户单①；docs/src/zh/design/number-matching.md）
+
+对照 Microsoft Entra / CISA number matching 指南自建协议（复用 E2EE 同步组密钥体系）。角色：requester（桌面）→ relay（persona-server `/api/v1/nm/*`，Bearer 门禁）→ approver（配对手机）。数字本身不过中继明文（只存 SHA-256 哈希 + AES-256-GCM 密封信封）；决定以设备子密钥（HKDF(group key, device_id) → Ed25519）签名，中继验签 + 发起方本地复验（双层验证）。
+
+- [x] **NM-CORE-001** 协议层（core/src/auth/number_matching.rs）：CSPRNG 逐位拒绝采样（首位非零，3..=6 位可配）；上下文摘要（设备/操作/时间 canonical JSON SHA-256）；challenge 信封 seal/open（AES-256-GCM，密钥 HKDF(info=nm-chal-v1+txid)）；响应签名/验签域分离（persona-nm-resp-1）；期望检查（TTL 120s、一次性、同设备降级禁带数字）。19 单测全绿。
+- [x] **NM-SRV-001** 中继面（server/src/api/number_matching.rs + migrations/0012）：挑战台账状态机（pending/approved/denied/panicked/failed/expired，惰性过期清扫）；验签+哈希比对+TTL+一次性（重放 409）；错数字三振作废；防轰炸（每设备每分钟 3 个 + 连续拒绝 3 次静默 300s，approve 重置计数）；panic 扇出告警到全设备（读即消费）；同设备降级（无数字，跳过频控仍受静默期）。11 项 E2E 测试全绿（验收五景：正确数字放行/错数字拒绝/超 TTL 作废/重放拦截/拒绝广播）。
+- [x] **NM-CLI-001** core HTTP 客户端（core/src/auth/nm_http.rs，feature remote-auth）：enroll/create/inbox/respond/status/alerts 六路 Typed 客户端，错误带中继状态+消息；3 测试（mock 中继往返/429+401 错误映射/bad URL fail-closed）。
+- [x] **NM-MOB-001** 移动桥（mobile/rust/src/remote.rs）：verify_key/enroll/poll/open_challenge/sign/respond/alerts 七出口（C ABI JSON 信封，私钥不过桥）；README 补七行条目。三端宿主接入留 MOBILE 各端工单。
+- [x] **NM-DESK-001** 桌面接线（desktop/src-tauri/src/commands/nm.rs）：六命令（凭据全 state 侧解析，前端只传意图）；`persona://nm-challenge` 事件；前端双面——审批模态（context 展示+强制键入数字+拒绝/「不是本人」；同设备降级为纯 Approve/Deny）与发起方大数字展示模态（`useNmAuthorization` 门禁，仅 verified 批准放行）；备份导出流已接门禁（多设备同步组时唯一其他设备为审批人；单设备/多设备歧义组暂跳过门禁，桌面 QA 批次收口）。tsc 全绿；真机 UI 走查归 DESKTOP-QA 批次。
+- [ ] **NM-DOCS-001** 单3（OIDC Provider + RP 上下文 challenge + passkey 终局）排队中：见 docs/src/zh/design/number-matching.md「安全边界」——number matching 不抗实时钓鱼（Okta/微软官方承认），passkey 为终点，数字匹配为过渡。

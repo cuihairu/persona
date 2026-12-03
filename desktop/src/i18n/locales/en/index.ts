@@ -6,6 +6,7 @@ import common from './shell';
 import settingsPack from './settings';
 import credentials from './credentials';
 import ssh from './ssh';
+import nm from './nm';
 import wallet from './wallet';
 import tools from './tools';
 
@@ -13,6 +14,7 @@ export default {
   ...common,
   ...settingsPack,
   ...credentials,
+  ...nm,
   ...ssh,
   ...wallet,
   ...tools,

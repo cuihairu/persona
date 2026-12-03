@@ -8,6 +8,7 @@ export * from './sync';
 export * from './backup';
 export * from './account';
 export * from './credential';
+export * from './nm';
 export * from './ssh';
 export * from './wallet';
 export * from './health';

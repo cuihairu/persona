@@ -8,6 +8,7 @@ import { useGlobalShortcut } from '@/hooks/useGlobalShortcut';
 import { useAutoLockEvents } from '@/hooks/useAutoLockEvents';
 import { useQuickAccessBridge } from '@/hooks/useQuickAccessBridge';
 import { useSshApprovals } from '@/hooks/useSshApprovals';
+import { useNmApprovals } from '@/hooks/useNmApprovals';
 import { usePasskeyApprovals } from '@/hooks/usePasskeyApprovals';
 import { useTheme } from '@/hooks/useTheme';
 import { personaAPI } from '@/utils/api';
@@ -22,6 +23,7 @@ import CredentialDetailPane from '@/components/CredentialDetailPane';
 import CreateCredentialModal from '@/components/CreateCredentialModal';
 import { ErrorBoundary, ErrorDisplay, LoadingSpinner } from '@/components/ErrorHandling';
 import SshApprovalModal from '@/components/SshApprovalModal';
+import NmApprovalModal from '@/components/NmApprovalModal';
 import PasskeyApprovalModal from '@/components/PasskeyApprovalModal';
 import UnlockGateModal from '@/components/UnlockGateModal';
 import SshAgentPanel from '@/components/SshAgentPanel';
@@ -175,6 +177,7 @@ const App: React.FC = () => {
 
   // SSH signature approval queue: a dialog when the embedded agent asks for confirmation (Allow/Deny)
   const { pending: pendingApproval, pendingCount, respond } = useSshApprovals(isUnlocked);
+  const { pending: pendingNmChallenge, pendingCount: pendingNmCount, respond: respondNm } = useNmApprovals(isUnlocked);
 
   // Passkey approval queue: a dialog for create/assert requests relayed by the bridge (Allow/Deny)
   const {
@@ -446,6 +449,13 @@ const App: React.FC = () => {
           request={pendingApproval}
           pendingCount={pendingCount}
           onRespond={respond}
+        />
+
+        {/* Number matching approval dialog (docs/design/number-matching) */}
+        <NmApprovalModal
+          item={pendingNmChallenge}
+          pendingCount={pendingNmCount}
+          onRespond={respondNm}
         />
 
         {/* Passkey approval dialog (bridge request) */}

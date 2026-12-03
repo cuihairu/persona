@@ -4,6 +4,7 @@ mod accounts;
 mod auth;
 mod backups;
 mod events;
+mod number_matching;
 mod pairing;
 mod sync;
 
@@ -25,6 +26,10 @@ pub use auth::{
 };
 pub use backups::{delete, download, list, size_guard, upload};
 pub use events::{ingest, query};
+pub use number_matching::{
+    alerts as nm_alerts, challenge_status as nm_challenge_status, create_challenge as nm_create,
+    enroll_key as nm_enroll_key, inbox as nm_inbox, submit_response as nm_submit_response,
+};
 pub use pairing::{
     create_session as pairing_create_session, delete_session as pairing_delete_session,
     post_to_guest as pairing_post_to_guest, post_to_host as pairing_post_to_host,
@@ -224,6 +229,23 @@ impl ApiError {
     /// key must not be silently replaced).
     pub fn conflict(message: impl Into<String>) -> Self {
         Self::new(StatusCode::CONFLICT, "conflict", message, Vec::new())
+    }
+
+    /// 403: authenticated but not allowed on this resource (number matching: only the
+    /// targeted approver may answer a challenge, only the requester may poll its status).
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", message, Vec::new())
+    }
+
+    /// 429: rate limited (number matching anti-bombing: per-minute challenge cap, or
+    /// silence period after consecutive rejections).
+    pub fn too_many_requests(message: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            message,
+            Vec::new(),
+        )
     }
 
     /// 404: not in the route table (the fallback).

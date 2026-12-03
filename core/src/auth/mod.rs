@@ -4,6 +4,9 @@ pub mod auto_lock_cached;
 pub mod auto_lock_dashboard;
 pub mod biometric;
 pub mod biometric_wrap;
+#[cfg(feature = "remote-auth")]
+pub mod nm_http;
+pub mod number_matching;
 pub mod permissions;
 pub mod remote;
 #[cfg(feature = "remote-auth")]

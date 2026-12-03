@@ -20,6 +20,14 @@ iOS（Swift）/ Android（Kotlin）/ 鸿蒙（ArkTS）三端**原生**开发。*
   - `persona_remote_register_device(base_url, bearer, device_name, password)` — 引导令牌注册 SRP 设备；
   - `persona_remote_login(base_url, device_name, password)` — SRP 登录，**登录本身即设备指纹上报**（设备名 + 对端 IP + 时间落服务器台账）；`data` 含 `token`（15 分钟 TTL，仅内存持有）/`expires_in_secs`/`session_key_fingerprint`（裸 session_key 不过桥）；
   - `persona_remote_devices(base_url, token)` — 设备清单（服务器 JSON 原样透传在 `data`）。
+- 数字匹配授权层（`{"ok",...}` 信封，docs/design/number-matching.md；审批方流程：verify_key→enroll→poll→open_challenge→sign→respond，告警走 alerts）：
+  - `persona_nm_verify_key(group_key_b64, device_id)` — 由同步组密钥本地派生 Ed25519 NM 验签公钥（私钥不过桥）；
+  - `persona_nm_enroll(base_url, token, verify_key)` — 公钥登记到中继（幂等替换）；
+  - `persona_nm_poll(base_url, token)` — 审批收件箱轮询（`data.challenges` 透传）；
+  - `persona_nm_open_challenge(group_key_b64, device_id, sealed_b64)` — E2EE 拆信封，返回 txid/digits/expires_at/context；宿主必须展示 context 并**强制键入数字**（禁 tap 批准）；
+  - `persona_nm_sign(group_key_b64, device_id, txid, number, context_json, decision, same_device)` — 本地签名决定（approve|deny|panic）；
+  - `persona_nm_respond(base_url, token, txid, payload, signature)` — 提交签名决定，`data.status` 为中继裁定；
+  - `persona_nm_alerts(base_url, token)` — 「不是本人」告警拉取（读即消费）。
 
 ## 与 desktop 的功能基线（PERSONA-MOBILE-002，2026-11-28）
 
