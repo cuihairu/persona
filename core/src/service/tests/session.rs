@@ -554,6 +554,80 @@ async fn vault_sessions_row_exists_with_locked_defaults_after_migration() {
     assert_eq!(row.armed_by, None);
 }
 
+/// V1-SESSION-010 read side (the predicate every gated entry point shares): a
+/// row locked by another client refuses, the armed absolute deadline refuses,
+/// and the locker's own unlock re-arms the row and releases the gate again —
+/// observed across two connections, with the reader never caching the row.
+#[tokio::test]
+async fn shared_session_gate_refuses_lock_and_deadline_and_releases_on_advance() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::from_file(dir.path().join("gate.vault"))
+        .await
+        .unwrap();
+    db.migrate().await.unwrap();
+    let mut writer = PersonaService::new(db.clone()).await.unwrap();
+    let reader = PersonaService::new(
+        Database::from_file(dir.path().join("gate.vault"))
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+
+    // The migration seed is the pre-session state, not a lock: nothing has ever
+    // been armed, so the gate lets the first unlock through.
+    reader.ensure_shared_session_unlocked().await.unwrap();
+
+    // Unlock arms the row (ruling 3 write path, tagged by the declaring host).
+    writer.set_session_armer("desktop");
+    writer.initialize_user("master-pin").await.unwrap();
+    assert!(matches!(
+        writer.authenticate_user("master-pin").await.unwrap(),
+        crate::auth::AuthResult::Success
+    ));
+    let row = reader.observe_session_state().await.unwrap();
+    assert!(!row.locked);
+    assert_eq!(row.armed_by.as_deref(), Some("desktop"));
+    reader.ensure_shared_session_unlocked().await.unwrap();
+
+    // A lock by that client refuses every reader: the error carries the
+    // contract's `vault_locked` marker and names the locking client.
+    writer.lock().await;
+    let err = reader.ensure_shared_session_unlocked().await.unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<crate::PersonaError>(),
+            Some(crate::PersonaError::VaultLocked(msg)) if msg.contains("armed by `desktop`")
+        ),
+        "{err}"
+    );
+
+    // The locker's own unlock re-arms the row and releases the gate again.
+    writer.set_session_armer("desktop");
+    assert!(matches!(
+        writer.authenticate_user("master-pin").await.unwrap(),
+        crate::auth::AuthResult::Success
+    ));
+    reader.ensure_shared_session_unlocked().await.unwrap();
+
+    // The absolute deadline is judged locally, with no lock involved: a
+    // back-dated arm refuses on this process's own clock.
+    sqlx::query(
+        "UPDATE vault_sessions SET armed_at = '2020-01-01T00:00:00+00:00', absolute_timeout_secs = 60 WHERE id = 1",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let err = reader.ensure_shared_session_unlocked().await.unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<crate::PersonaError>(),
+            Some(crate::PersonaError::VaultLocked(msg)) if msg.contains("absolute deadline")
+        ),
+        "{err}"
+    );
+}
+
 /// The honest "old vault migrates" case: apply migrations 1..=22 (the
 /// previous schema era) to a file vault, then open it with this build's
 /// embedded chain — 023 must apply cleanly and yield the locked defaults.
@@ -874,17 +948,19 @@ async fn lock_detaches_sync_capture_and_repeated_calls_stay_safe() {
         .unwrap();
     db.migrate().await.unwrap();
     let mut service = PersonaService::new(db).await.unwrap();
+    service.set_session_armer("desktop");
     let watcher_db = Database::from_file(dir.path().join("sweep.vault"))
         .await
         .unwrap();
     let watcher = PersonaService::new(watcher_db).await.unwrap();
 
+    // `authenticate_user` is the converged unlock entry (V1-SESSION-010): it
+    // arms the shared row itself, tagged with the host that declared itself.
     service.initialize_user("master-pin").await.unwrap();
     assert!(matches!(
         service.authenticate_user("master-pin").await.unwrap(),
         crate::auth::AuthResult::Success
     ));
-    service.advance_unlocked_session("desktop").await.unwrap();
 
     // Identity first (capture not attached yet), then attach, then write.
     let identity = service

@@ -119,6 +119,13 @@ pub(crate) async fn new_service(db: Database) -> persona_core::Result<PersonaSer
     if let Some(emitter) = event_emitter() {
         service.set_event_emitter(Some(emitter));
     }
+    // This process is the CLI: it tags its arms on the shared session row, and its very
+    // construction is the head of every protected request, so the contract's read side
+    // (session contract ruling 3 / A2, V1-SESSION-010) lands here — one gate covers
+    // every command, and it fires before the password source is even consulted, which is
+    // exactly what A2 demands (a lock refuses the request although env still holds it).
+    service.set_session_armer("cli");
+    service.ensure_shared_session_unlocked().await?;
     Ok(service)
 }
 

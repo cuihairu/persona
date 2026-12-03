@@ -568,6 +568,94 @@ mod tests {
         std::env::remove_var("PERSONA_MASTER_PASSWORD");
     }
 
+    /// V1-SESSION-010 (acceptance: the next protected request returns the A1/A2
+    /// results): another client locking the shared row refuses this CLI's next
+    /// request **although the password source is still in env**, and that same
+    /// client's unlock re-arms the row and releases the next request — neither
+    /// step prompting for the master password (an empty scripted UI panics if
+    /// the flow ever asks, and the env branch is the only source it may use).
+    #[tokio::test]
+    async fn list_refuses_a_locked_vault_even_with_env_and_releases_on_unlock() {
+        let _guard = lock_process_env();
+        std::env::set_var("PERSONA_MASTER_PASSWORD", "master-pin");
+
+        let dir = TempDir::new().unwrap();
+        let config = config_for(&dir);
+        seed_identities(&dir, &["dave"]).await;
+
+        // Another client (the desktop) unlocks: it declares itself as the armer
+        // and arms the shared session row inside `authenticate_user` (ruling 3
+        // write path).
+        let db = Database::from_file(config.get_database_path())
+            .await
+            .unwrap();
+        let mut service = crate::commands::service::new_service(db).await.unwrap();
+        service.set_session_armer("desktop");
+        service.initialize_user("master-pin").await.unwrap();
+        assert!(matches!(
+            service.authenticate_user("master-pin").await.unwrap(),
+            persona_core::auth::authentication::AuthResult::Success
+        ));
+        let row = service.observe_session_state().await.unwrap();
+        assert!(!row.locked);
+        assert_eq!(row.armed_by.as_deref(), Some("desktop"));
+
+        // A1: the CLI's next protected request runs — env supplies the password,
+        // the empty script never has to answer a prompt.
+        execute_with(
+            args(None, None, None, "json", false, false, "name", false),
+            &config,
+            &crate::utils::prompt::scripted::ScriptedUi::new(),
+        )
+        .await
+        .expect("an unlocked vault lists identities");
+
+        // A2: that client locks. The very same request now refuses, although env
+        // still holds the master password — the lock ruling follows the shared
+        // row, not the password source.
+        service.lock().await;
+        let err = execute_with(
+            args(None, None, None, "json", false, false, "name", false),
+            &config,
+            &crate::utils::prompt::scripted::ScriptedUi::new(),
+        )
+        .await
+        .expect_err("a locked vault refuses the request although env holds the password");
+        assert!(
+            err.to_string().contains("The vault is locked")
+                && err
+                    .to_string()
+                    .contains("even one still holding its password source"),
+            "the refusal must carry the contract's vault_locked ruling: {err}"
+        );
+        drop(service);
+
+        // The locker's own unlock re-arms the row and releases the next request.
+        // The locker is another host (the desktop): it is not gated on the row it
+        // writes, which is what makes a lock recoverable at all.
+        let locker_db = Database::from_file(config.get_database_path())
+            .await
+            .unwrap();
+        let mut locker = persona_core::PersonaService::new(locker_db).await.unwrap();
+        locker.set_session_armer("desktop");
+        assert!(matches!(
+            locker.authenticate_user("master-pin").await.unwrap(),
+            persona_core::auth::authentication::AuthResult::Success
+        ));
+        let row = locker.observe_session_state().await.unwrap();
+        assert!(!row.locked);
+        assert_eq!(row.armed_by.as_deref(), Some("desktop"));
+        execute_with(
+            args(None, None, None, "json", false, false, "name", false),
+            &config,
+            &crate::utils::prompt::scripted::ScriptedUi::new(),
+        )
+        .await
+        .expect("unlocking in the client that locked it releases the next request");
+
+        std::env::remove_var("PERSONA_MASTER_PASSWORD");
+    }
+
     #[test]
     fn apply_filters_narrows_by_type_tag_search_and_active() {
         let mut work = sample("alice", "personal", true);

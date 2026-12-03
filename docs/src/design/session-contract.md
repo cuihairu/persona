@@ -175,16 +175,31 @@ protected request returns `vault_locked` — **including processes that still ho
 happened elsewhere); the desktop-embedded Connect keeps returning 503 (existing regression
 item); repeated locking is safe (idempotent); re-unlocking requires advancing the epoch again.
 
+**Where it executes** (`V1-SESSION-010`, CLI side landed): the read side is one service-layer
+predicate, `PersonaService::ensure_shared_session_unlocked` — it re-reads the shared row per
+request, refuses `locked = 1`, and lets this process judge its own absolute deadline. The
+migration 023 seed row (locked, `unlock_epoch = 0`, no `armed_at`) is the pre-session bootstrap
+state, not "a lock someone set", so the gate lets it through; only an armed row that a host later
+locked — or let run past its absolute deadline — is refused. The error says "armed by" rather
+than "locked by", because the row records the **armer**, not whoever locked it. The write side
+lives in the converged unlock entries: `authenticate_user` / `authenticate_with_master_key` arm
+the shared row on success, tagged with the host the caller declared via `set_session_armer`
+(`desktop` / `cli` / …), so every host arms — not only the desktop. The CLI's gate sits in
+`new_service`, the head of every protected command and ahead of reading any password source, so
+A2's "even though env still holds it" is structural. Acceptance tests:
+`cli::commands::list::tests::list_refuses_a_locked_vault_even_with_env_and_releases_on_unlock`
+and `core::service::tests::session::shared_session_gate_refuses_lock_and_deadline_and_releases_on_advance`.
+
 ## Mapping to tickets
 
-| Contract clause                                                                   | Implementing ticket                                                      | Acceptance anchor                                                                             |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| Ruling 3 (table + epoch + per-request re-read)                                    | `V1-SESSION-003`                                                         | old DB migrates, two connections observe advancement, state store holds session metadata only |
-| Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004`                                                         | one lock clears everything, repeat calls safe                                                 |
-| Unified predicate and timeout source (incl. the "never" tier)                     | `V1-SESSION-005`                                                         | same config, same result                                                                      |
+| Contract clause                                                                   | Implementing ticket                      | Acceptance anchor                                                                             |
+| --------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Ruling 3 (table + epoch + per-request re-read)                                    | `V1-SESSION-003`                         | old DB migrates, two connections observe advancement, state store holds session metadata only |
+| Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004`                         | one lock clears everything, repeat calls safe                                                 |
+| Unified predicate and timeout source (incl. the "never" tier)                     | `V1-SESSION-005`                         | same config, same result                                                                      |
 | identity_id semantics / does Connect follow                                       | `V1-SESSION-002` (decided, see Ruling 5); `V1-SESSION-009` (enforcement) | written down + enforcement test `connect_read_scope_is_independent_of_active_identity`        |
-| CLI / Bridge / Agent enforce this contract                                        | `V1-SESSION-010/011/012`                                                 | next protected request returns the contracted A1/A2 result                                    |
-| Approval primitive merge and desktop approval                                     | `V1-SESSION-013/014`                                                     | A5/S16                                                                                        |
+| CLI / Bridge / Agent enforce this contract                                        | `V1-SESSION-010/011/012`                 | next protected request returns the contracted A1/A2 result                                    |
+| Approval primitive merge and desktop approval                                     | `V1-SESSION-013/014`                     | A5/S16                                                                                        |
 
 ## Explicit non-goals and open points
 

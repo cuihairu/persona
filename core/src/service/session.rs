@@ -32,6 +32,7 @@ impl PersonaService {
             event_emitter: None,
             connect_audit_marks: Mutex::new(HashMap::new()),
             sync_capture: RwLock::new(None),
+            session_armer: String::from("unknown"),
         })
     }
 
@@ -176,6 +177,15 @@ impl PersonaService {
     /// Current inactivity auto-lock timeout in seconds.
     pub fn inactivity_timeout_secs(&self) -> u64 {
         self.auto_lock_timeout.as_secs()
+    }
+
+    /// Declare which host this process is, so a successful unlock arms the shared
+    /// session row with the right `armed_by` tag (ruling 3 write path: `desktop` |
+    /// `cli` | `bridge` | `agent`). Hosts call it right after construction, before
+    /// the first authenticate. The default ("unknown") is honest but untagged —
+    /// the contract's four hosts all declare themselves.
+    pub fn set_session_armer(&mut self, source: &str) {
+        self.session_armer = source.to_string();
     }
 
     /// Reset inactivity timer; call this after sensitive operations to keep the session alive.
@@ -462,6 +472,25 @@ pub struct SessionRow {
     pub updated_at: String,
 }
 
+/// The shared row's absolute deadline (`armed_at + absolute_timeout_secs`) judged on
+/// this process's own clock: `Some(deadline)` once it has passed. The "never" tier
+/// is encoded as `i64::MAX` and never arrives (the saturation discipline added in
+/// V1-SESSION-005), and a row that was never armed carries no deadline to fail on.
+/// An unparseable anchor likewise carries no deadline to judge — the row's `locked`
+/// flag, not its timestamp, is what fails closed.
+fn absolute_deadline_expired(
+    armed_at: &Option<String>,
+    absolute_timeout_secs: i64,
+) -> Option<String> {
+    if absolute_timeout_secs <= 0 || absolute_timeout_secs == i64::MAX {
+        return None;
+    }
+    let armed_at = chrono::DateTime::parse_from_rfc3339(armed_at.as_deref()?).ok()?;
+    let deadline = armed_at.checked_add_signed(chrono::Duration::seconds(absolute_timeout_secs))?;
+    (chrono::DateTime::parse_from_rfc3339(&chrono::Utc::now().to_rfc3339()).ok()? > deadline)
+        .then(|| deadline.to_rfc3339())
+}
+
 impl PersonaService {
     /// Per-request re-read of the shared session row — never cached (the
     /// same no-cache-window discipline the Connect token path already uses;
@@ -495,6 +524,68 @@ impl PersonaService {
             armed_by: row.5,
             updated_at: row.6,
         })
+    }
+
+    /// Contract read side (ruling 3 / A2, `V1-SESSION-010..012`): does the shared
+    /// row refuse this request?
+    ///
+    /// The unified predicate, evaluated on the shared half only — the process-local
+    /// inactivity window is the reader's own `is_unlocked()`. A row locked by any
+    /// host, or an arm whose absolute deadline has passed on this process's clock,
+    /// refuses. The deadline is judged locally (the armer need not stay alive —
+    /// ruling 4's safety net). Re-read per request, never cached.
+    ///
+    /// A vault without the `vault_sessions` table (predating migration 023) refuses
+    /// nothing: there is no cross-process state to enforce yet, so hosts gating on
+    /// this keep working on legacy vaults.
+    pub async fn ensure_shared_session_unlocked(&self) -> Result<()> {
+        let present: (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'vault_sessions'",
+        )
+        .fetch_one(self.db.pool())
+        .await
+        .map_err(|e| PersonaError::Database(e.to_string()))?;
+        if present.0 == 0 {
+            return Ok(());
+        }
+        let row = self.observe_session_state().await?;
+        let armer = row
+            .armed_by
+            .clone()
+            .unwrap_or_else(|| "another client".to_string());
+        // The migration seed (locked, epoch 0, never armed) is the pre-session
+        // bootstrap state, not a lock someone set: nothing has ever been armed to
+        // protect, and the first successful unlock is what creates the session.
+        // Only an armed row that a host later locked (or let expire) refuses.
+        let bootstrap = row.unlock_epoch == 0 && row.armed_at.is_none();
+        let verdict = if row.locked && !bootstrap {
+            Some(format!("locked, its session was armed by `{armer}`"))
+        } else if !row.locked {
+            absolute_deadline_expired(&row.armed_at, row.absolute_timeout_secs)
+                .map(|at| format!("past its absolute deadline ({at}) armed by `{armer}`"))
+        } else {
+            None
+        };
+        let Some(verdict) = verdict else {
+            return Ok(());
+        };
+        Err(PersonaError::VaultLocked(format!(
+            "The vault is {verdict}. A session lock applies to every client, even \
+             one still holding its password source; unlock it again in any client \
+             that has the master password, then retry.",
+        ))
+        .into())
+    }
+
+    /// Arm the shared row for this process's own successful unlock (the write
+    /// half of ruling 3, called from the converged unlock entries in `auth.rs`).
+    /// Best-effort, mirroring `lock()`: the row is session metadata, so a write
+    /// failure is logged and never turned into a failed login for a correct
+    /// password.
+    pub(crate) async fn arm_shared_session(&self) {
+        if let Err(e) = self.advance_unlocked_session(&self.session_armer).await {
+            tracing::warn!("shared session row arm write failed: {e}");
+        }
     }
 
     /// Advance the shared row on unlock (ruling 3 write path): epoch + 1,

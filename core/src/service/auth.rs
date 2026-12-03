@@ -206,6 +206,13 @@ impl PersonaService {
                 .set_current_user(user_auth.user_id)
                 .await;
 
+            // Ruling 3 write path (V1-SESSION-010): this is the converged
+            // unlock entry — every host's successful password login arms the
+            // shared row (epoch + armed_at + absolute deadline), tagged with
+            // the host that declared itself via `set_session_armer`, so every
+            // other client observes the armed state.
+            self.arm_shared_session().await;
+
             self.log_audit(
                 AuditAction::Login,
                 ResourceType::User,
@@ -304,6 +311,12 @@ impl PersonaService {
         self.auto_lock_manager
             .set_current_user(user_auth.user_id)
             .await;
+
+        // Ruling 3 write path (V1-SESSION-010): arm the shared row on this
+        // hardware-key unlock too — the desktop's biometric path is an unlock
+        // exactly like the password path, and a stale locked row would refuse
+        // every other client until a password unlock happened.
+        self.arm_shared_session().await;
 
         self.log_audit_with_metadata(
             AuditAction::Login,

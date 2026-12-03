@@ -106,6 +106,10 @@ pub struct PersonaService {
     /// Sync capture seam (E2EE_SYNC_DESIGN §5). `None` = sync not enabled, and the write path
     /// skips straight through (the same optional-component pattern as `attachment_manager`).
     sync_capture: RwLock<Option<Arc<dyn SyncCapture>>>,
+    /// Which host arms the shared session row on a successful unlock (`desktop` | `cli` |
+    /// `bridge` | `agent`; lands in `vault_sessions.armed_by`, ruling 3 write path). Hosts set
+    /// it right after construction, before the first authenticate.
+    session_armer: String,
 }
 
 #[cfg(test)]

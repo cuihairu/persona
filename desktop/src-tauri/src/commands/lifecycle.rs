@@ -159,6 +159,11 @@ pub(crate) async fn init_service_inner<R: tauri::Runtime>(
                     // held in AppState (the same instance the SSH agent's
                     // require_biometric policy uses)
                     service.set_biometric_provider(state.biometric_provider.clone());
+                    // This command is the desktop's unlock entry: tag its arms on
+                    // the shared session row (session contract ruling 3 / A1,
+                    // V1-SESSION-010), so a successful login here releases every
+                    // other client.
+                    service.set_session_armer("desktop");
                     // Attachment blob storage follows the vault file
                     // (<db dir>/attachments). A failed init only degrades
                     // attachment features (related commands report not
