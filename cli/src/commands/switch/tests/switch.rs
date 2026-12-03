@@ -200,3 +200,49 @@ async fn switch_current_identity_resolves_active_pointer_by_id() {
         Some("alice")
     );
 }
+
+#[tokio::test]
+async fn switch_writes_the_service_contract_surfaces() {
+    let dir = TempDir::new().unwrap();
+    let config = config_for(&dir);
+    let db = seeded_db(&dir, &["alice"]).await;
+    ensure_workspace_row(&db, &config).await;
+
+    execute(switch_args(Some("alice"), true), &config)
+        .await
+        .expect("forced switch must succeed");
+
+    let alice = IdentityRepository::new(db.clone())
+        .find_by_name("alice")
+        .await
+        .unwrap()
+        .expect("alice exists");
+
+    // Workspace authority moved.
+    let path_str = config.workspace.path.to_string_lossy().to_string();
+    let ws = WorkspaceRepository::new(db.clone())
+        .find_by_path(&path_str)
+        .await
+        .unwrap()
+        .expect("workspace row exists");
+    assert_eq!(ws.active_identity_id, Some(alice.id));
+
+    // Shared-row snapshot moved (the cross-process observable the contract
+    // names — the bridge and QA cross-client checks read this surface).
+    let row: (Option<String>,) =
+        sqlx::query_as("SELECT identity_id FROM vault_sessions WHERE id = 1")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(row.0, Some(alice.id.to_string()));
+
+    // The contracted service audit landed, tagged with the local-session
+    // principal, alongside the CLI's own WorkspaceEntered flow event.
+    let switched = AuditLogRepository::new(db.clone())
+        .find_by_action(&AuditAction::IdentitySwitched)
+        .await
+        .unwrap();
+    assert_eq!(switched.len(), 1);
+    assert_eq!(switched[0].principal.as_deref(), Some("local_session"));
+    assert_eq!(switched[0].identity_id, Some(alice.id));
+}

@@ -6,7 +6,7 @@ use anyhow::{anyhow, Result};
 use colored::*;
 use persona_core::context::cwd_hash;
 use persona_core::models::{AuditAction, AuditLog, ResourceType};
-use persona_core::storage::{ContextLearnRepository, IdentityRepository, WorkspaceRepository};
+use persona_core::storage::{ContextLearnRepository, IdentityRepository};
 use persona_core::Database;
 use persona_core::Repository;
 use tracing::info;
@@ -59,20 +59,23 @@ pub(crate) async fn perform_switch(
     };
     let identity = identity.with_context(|| format!("Identity '{}' not found", target_identity))?;
 
-    // 2. Update workspace.active_identity_id (v2 schema; legacy no-op via repo fallback)
-    let repo = WorkspaceRepository::new(db.clone());
-    let path_str = config.workspace.path.to_string_lossy().to_string();
-    if let Some(mut ws) = repo
-        .find_by_path(&path_str)
-        .await
-        .map_err(|e| anyhow!("Failed to load workspace: {}", e))?
-    {
-        ws.switch_identity(identity.id);
-        let _ = repo
-            .update(&ws)
-            .await
-            .map_err(|e| anyhow!("Failed to update workspace: {}", e))?;
+    // 2. V1-SESSION-008: the service layer owns the switch — persona
+    // validation, the one-transaction write of the workspace authority +
+    // shared-row snapshot, and the contracted IdentitySwitched audit /
+    // state notification. The user-vault path above already unlocked the
+    // service through authenticate_user; a no-user (legacy unencrypted)
+    // vault unlocks directly — there is no password to verify and the
+    // switch writes plain columns only (direct unlock is the documented
+    // bootstrapping entry).
+    if !service.is_unlocked() {
+        service
+            .unlock("", &[])
+            .map_err(|e| anyhow!("Failed to unlock service: {}", e))?;
     }
+    service
+        .set_active_identity(identity.id)
+        .await
+        .map_err(|e| anyhow!("Failed to set active identity: {}", e))?;
 
     // 3. Audit log workspace enter / identity switched. A `persona use`
     // confirmation of the current top suggestion records the reason —
@@ -82,7 +85,7 @@ pub(crate) async fn perform_switch(
         .map(|(_, reason)| reason);
     let mut log = AuditLog::new(AuditAction::WorkspaceEntered, ResourceType::Workspace, true)
         .with_identity_id(Some(identity.id))
-        .with_resource_id(Some(path_str));
+        .with_resource_id(Some(config.workspace.path.to_string_lossy().to_string()));
     if let Some(reason) = reason {
         log = log.with_details(Some(format!("confirmed context suggestion: {reason}")));
     }
