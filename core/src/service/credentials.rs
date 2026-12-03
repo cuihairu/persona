@@ -167,14 +167,40 @@ impl PersonaService {
         &self,
         credential_id: &Uuid,
     ) -> Result<Option<CredentialData>> {
-        self.ensure_authorized(&AuthzResource::Vault, AuthzAction::Read)
-            .await?;
-        self.touch_activity();
+        self.get_credential_data_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            credential_id,
+        )
+        .await
+    }
 
+    /// Principal-aware secret disclosure (`V1-AUTHZ-003`): the resource-level
+    /// gate is built from the **actual row** (identity + credential type), so
+    /// the decision matches the credential being opened, not the vault at
+    /// large — locked rows and out-of-scope principals are refused before any
+    /// decryption or access-time side effect.
+    pub async fn get_credential_data_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<Option<CredentialData>> {
         let credential = match self.credential_repo.find_by_id(credential_id).await? {
             Some(cred) => cred,
             None => return Ok(None),
         };
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: credential.identity_id,
+                credential_type: credential.credential_type.clone(),
+            },
+            AuthzAction::Read,
+        )
+        .await?;
+        self.touch_activity();
 
         // Mark as accessed
         let mut credential = credential;
@@ -279,8 +305,42 @@ impl PersonaService {
         credential_id: &Uuid,
         credential_data: &CredentialData,
     ) -> Result<Credential> {
-        self.ensure_authorized(&AuthzResource::Vault, AuthzAction::Use)
-            .await?;
+        self.update_credential_data_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            credential_id,
+            credential_data,
+        )
+        .await
+    }
+
+    /// Principal-aware secret edit (`V1-AUTHZ-003`): same row-matched
+    /// resource-level gate as [`Self::get_credential_data_as`], with the
+    /// `Use` action — the gate fires before any write or history record.
+    pub async fn update_credential_data_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+        credential_data: &CredentialData,
+    ) -> Result<Credential> {
+        let existing_row = self
+            .credential_repo
+            .find_by_id(credential_id)
+            .await?
+            .ok_or_else(|| {
+                PersonaError::NotFound(format!("credential {credential_id} not found"))
+            })?;
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: existing_row.identity_id,
+                credential_type: existing_row.credential_type.clone(),
+            },
+            AuthzAction::Use,
+        )
+        .await?;
         self.touch_activity();
 
         let mut credential = self

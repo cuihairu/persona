@@ -744,3 +744,164 @@ async fn credential_history_is_best_effort() {
         .unwrap()
         .is_some());
 }
+
+// ----- V1-AUTHZ-003: secret reads/edits match the real resource -----
+
+/// The resource-level gate on secret disclosure is built from the actual
+/// row (identity + type): a token scoped to another identity is refused
+/// before any decryption or access-time side effect, a token in scope gets
+/// the secret, an agent principal (sign-only) cannot read at all, and a
+/// locked shared row refuses the local session's disclosure with no new
+/// `credential_decrypted` audit row.
+#[tokio::test]
+async fn secret_disclosure_matches_the_real_resource_and_refuses_out_of_scope() {
+    use crate::authz::{AuthzContext, AuthzPrincipal};
+
+    let (mut service, db) = connect_fixture().await;
+    let identity_a = service
+        .create_identity("Scope A".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let identity_b = service
+        .create_identity("Scope B".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let cred = service
+        .create_credential(
+            identity_a.id,
+            "Scoped Secret".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "the-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+
+    let token_scoped_to = |ids: Vec<Uuid>| AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: ids,
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read],
+        },
+    };
+
+    // In-scope token reads the secret through the same gate.
+    let data = service
+        .get_credential_data_as(
+            &token_scoped_to(vec![identity_a.id]),
+            AuthzContext::CONNECT,
+            &cred.id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("in-scope token read must pass: {e}"))
+        .expect("the credential must exist");
+    match data {
+        CredentialData::Password(p) => assert_eq!(p.password, "the-secret"),
+        other => panic!("unexpected payload: {other:?}"),
+    }
+
+    // Out-of-scope token: Forbidden before decryption — no access stamp.
+    let err = service
+        .get_credential_data_as(
+            &token_scoped_to(vec![identity_b.id]),
+            AuthzContext::CONNECT,
+            &cred.id,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("outside token scope")),
+        "{err}"
+    );
+    let (stamps,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM credentials WHERE id = ? AND last_accessed IS NOT NULL",
+    )
+    .bind(cred.id.to_string())
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        stamps, 1,
+        "only the in-scope read may stamp last_accessed_at"
+    );
+
+    // Agent principals are sign-only: reading a credential payload is
+    // refused even though the row exists and the vault is unlocked.
+    let agent = AuthzPrincipal::AgentKey {
+        credential_id: Uuid::new_v4(),
+        identity_id: identity_a.id,
+    };
+    let err = service
+        .get_credential_data_as(&agent, AuthzContext::AGENT, &cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::Forbidden(_))
+        ),
+        "{err}"
+    );
+
+    // Local session secret edits run through the same row-matched gate.
+    let new_data = CredentialData::Password(PasswordCredentialData {
+        password: "edited".to_string(),
+        email: None,
+        security_questions: vec![],
+    });
+    service
+        .update_credential_data_as(
+            &token_scoped_to(vec![identity_b.id]),
+            AuthzContext::CONNECT,
+            &cred.id,
+            &new_data,
+        )
+        .await
+        .unwrap_err();
+    let unchanged = service
+        .get_credential_data(&cred.id)
+        .await
+        .unwrap()
+        .unwrap();
+    match unchanged {
+        CredentialData::Password(p) => assert_eq!(
+            p.password, "the-secret",
+            "a refused edit must not touch the payload"
+        ),
+        other => panic!("unexpected payload: {other:?}"),
+    }
+
+    // Locked shared row: the local session's disclosure is refused before
+    // decryption and leaves no new `credential_decrypted` audit row.
+    let (decrypted_before,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'credential_decrypted'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    service.lock().await;
+    let err = service.get_credential_data(&cred.id).await.unwrap_err();
+    // The process-local lock reports before the shared row's VaultLocked;
+    // either shape is a locked refusal before disclosure.
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::VaultLocked(_)) | Some(PersonaError::AuthenticationFailed(_))
+        ),
+        "{err}"
+    );
+    let (decrypted_after,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'credential_decrypted'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        decrypted_before, decrypted_after,
+        "a refused disclosure must not audit as decrypted"
+    );
+}
