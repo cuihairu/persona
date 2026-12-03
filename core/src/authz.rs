@@ -228,6 +228,10 @@ pub enum AuthzResource {
         identity_id: Uuid,
         credential_type: CredentialType,
     },
+    /// A stored passkey under its identity (`V1-AUTHZ-009`): the resource
+    /// both assertion protocol faces (browser bridge and OS passkey
+    /// provider) are judged against.
+    Passkey { identity_id: Uuid },
     /// A signing key held by the SSH agent. Both bindings travel with the
     /// resource (`V1-AUTHZ-008`): the ruling judges the key binding AND the
     /// identity binding — an agent key cannot act across either.
@@ -397,9 +401,13 @@ fn authorize_token(
                 }
             }
         }
-        // Tokens can never touch agent keys (cross-context isolation).
+        // Tokens can never touch agent keys or passkeys (cross-context
+        // isolation: neither is in the token scope vocabulary).
         AuthzResource::SshKey { .. } => AuthzDecision::Denied {
             reason: "connect tokens cannot access agent keys".to_string(),
+        },
+        AuthzResource::Passkey { .. } => AuthzDecision::Denied {
+            reason: "connect tokens cannot access passkeys".to_string(),
         },
     }
 }
@@ -465,6 +473,7 @@ fn resource_label(resource: &AuthzResource) -> &'static str {
         AuthzResource::Vault => "the vault",
         AuthzResource::Identity { .. } => "an identity",
         AuthzResource::Credential { .. } => "credential data",
+        AuthzResource::Passkey { .. } => "a passkey",
         AuthzResource::SshKey { .. } => "an agent key",
     }
 }
@@ -610,6 +619,25 @@ mod tests {
             ),
             AuthzDecision::Denied { .. }
         ));
+        // Passkeys sit outside the token scope vocabulary too (`V1-AUTHZ-009`).
+        assert!(matches!(
+            authorize(
+                &principal,
+                &AuthzResource::Passkey { identity_id: id_a },
+                AuthzAction::Read,
+                &AuthzContext::CONNECT
+            ),
+            AuthzDecision::Denied { .. }
+        ));
+        // The local face keeps v1 parity: use on a passkey is allowed (the
+        // per-row gate and the stateful re-auth gate live in the service).
+        assert!(authorize(
+            &AuthzPrincipal::LocalSession,
+            &AuthzResource::Passkey { identity_id: id_a },
+            AuthzAction::Use,
+            &AuthzContext::LOCAL
+        )
+        .is_allowed());
 
         // Agent key signing someone else's key: refused on key mismatch.
         let key = AuthzPrincipal::AgentKey {

@@ -205,15 +205,27 @@ impl PersonaService {
         user_verification: bool,
         via: &str,
     ) -> Result<PasskeyAssertion> {
-        self.ensure_authorized(&AuthzResource::Vault, AuthzAction::Use)
-            .await?;
-        self.touch_activity();
-
+        // Row-matched resource ruling (`V1-AUTHZ-009`): both assertion
+        // protocol faces — the browser bridge `passkey_assert` and the OS
+        // passkey provider `passkey_credential_provider_assert` — land in
+        // this one method, so a single per-credential decision (built from
+        // the stored row's identity, never caller input) and the same
+        // stateful re-auth gate constrain both. The lock gate stays first
+        // (no existence oracle for a locked vault).
+        self.ensure_unlocked()?;
         let passkey = self
             .passkey_repo
             .find_by_id(id)
             .await?
             .ok_or_else(|| PersonaError::NotFound("Passkey".to_string()))?;
+        self.ensure_authorized(
+            &AuthzResource::Passkey {
+                identity_id: passkey.identity_id,
+            },
+            AuthzAction::Use,
+        )
+        .await?;
+        self.touch_activity();
 
         let signing_key = self.unseal_passkey_key(&passkey)?;
         let assertion = assert_passkey(

@@ -220,3 +220,131 @@ async fn test_passkey_error_paths_and_export() {
             || err.to_string().contains("Assertion signature invalid")
     );
 }
+
+#[tokio::test]
+async fn passkey_assertion_judges_the_row_matched_identity_for_both_protocol_faces() {
+    let db = Database::in_memory().await.unwrap();
+    db.migrate().await.unwrap();
+
+    let mut service = PersonaService::new(db.clone()).await.unwrap();
+    let salt = service.generate_salt();
+    service.unlock("test_password", &salt).unwrap();
+
+    let identity = service
+        .create_identity("Assert Gate".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let create_client_data =
+        br#"{"type":"webauthn.create","challenge":"Y2hhbGxlbmdl","origin":"https://gate.example"}"#;
+    let passkey = service
+        .create_passkey(
+            identity.id,
+            "gate.example".to_string(),
+            "https://gate.example",
+            create_client_data,
+            None,
+            Some("alice@gate.example".to_string()),
+            Some("Alice".to_string()),
+            true,
+        )
+        .await
+        .unwrap();
+
+    // Unknown id on an unlocked vault: clean NotFound.
+    let err = service
+        .passkey_assertion(
+            &Uuid::new_v4(),
+            "https://gate.example",
+            br#"{"type":"webauthn.get","challenge":"eA"}"#,
+            true,
+            "extension",
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::NotFound(_))
+        ),
+        "{err}"
+    );
+
+    // A locked vault refuses outright — for the real id and a ghost alike,
+    // so the gate never becomes an existence oracle.
+    service.lock().await;
+    let err = service
+        .passkey_assertion(
+            &passkey.id,
+            "https://gate.example",
+            br#"{"type":"webauthn.get","challenge":"eA"}"#,
+            true,
+            "extension",
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::AuthenticationFailed(msg)) if msg.contains("Service is locked")
+        ),
+        "{err}"
+    );
+    let err = service
+        .passkey_assertion(
+            &Uuid::new_v4(),
+            "https://gate.example",
+            br#"{"type":"webauthn.get","challenge":"eA"}"#,
+            true,
+            "extension",
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::AuthenticationFailed(msg)) if msg.contains("Service is locked")
+        ),
+        "{err}"
+    );
+
+    // Re-unlock: the local assertion passes through the row-matched
+    // `Passkey` resource — the one decision both protocol faces share.
+    service.unlock("test_password", &salt).unwrap();
+    let get_client_data =
+        br#"{"type":"webauthn.get","challenge":"YXNzZXJ0aW9u","origin":"https://gate.example"}"#;
+    service
+        .passkey_assertion(
+            &passkey.id,
+            "https://gate.example",
+            get_client_data,
+            true,
+            "os_provider",
+        )
+        .await
+        .unwrap_or_else(|e| panic!("row-matched assertion must pass: {e}"));
+
+    // Passkeys sit outside the token scope vocabulary: the shared gate
+    // refuses the resource for a connect principal regardless of scope.
+    let token = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+        },
+    };
+    let err = service
+        .ensure_authorized_as(
+            &token,
+            AuthzContext::CONNECT,
+            &crate::authz::AuthzResource::Passkey {
+                identity_id: identity.id,
+            },
+            crate::authz::AuthzAction::Use,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("cannot access passkeys")),
+        "{err}"
+    );
+}
