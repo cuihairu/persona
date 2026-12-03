@@ -1,5 +1,17 @@
 use super::*;
 
+/// Consult the backup-management ruling (`V1-AUTHZ-011`) at the command
+/// edge: create/restore/delete are each judged before any vault or backup
+/// IO, so a denied principal never reaches a side effect. The desktop face
+/// always acts as the local session (the ruling lets it through without
+/// prompting) — the judgment is what keeps the surface ruled if the policy
+/// ever tightens, and the PDP refusal is what remote principals would hit.
+fn backup_ruling_denial(action: persona_core::authz::AuthzAction) -> Option<String> {
+    persona_core::authz::ensure_backup_management_allowed(action)
+        .err()
+        .map(|e| e.to_string())
+}
+
 /// Export an identity with its credentials (audited by core; metadata only —
 /// no ciphertext/secret material is included in the payload)
 #[command(rename_all = "snake_case")]
@@ -88,6 +100,9 @@ pub async fn backup_export_to_file(
         return Ok(ApiResponse::error(
             "Backup destination path must not be empty".to_string(),
         ));
+    }
+    if let Some(msg) = backup_ruling_denial(persona_core::authz::AuthzAction::Create) {
+        return Ok(ApiResponse::error(format!("Backup export denied: {msg}")));
     }
     let db_path = db_path_or_return!(state);
     let db = open_db_or_return!(db_path);
@@ -197,6 +212,9 @@ pub async fn backup_restore_from_file(
         return Ok(ApiResponse::error(
             "Backup file path must not be empty".to_string(),
         ));
+    }
+    if let Some(msg) = backup_ruling_denial(persona_core::authz::AuthzAction::Update) {
+        return Ok(ApiResponse::error(format!("Backup restore denied: {msg}")));
     }
     let src = std::path::Path::new(&request.path);
     if !src.is_file() {
@@ -339,6 +357,9 @@ pub async fn backup_push_to_server(
             "Backup passphrase must not be empty".to_string(),
         ));
     }
+    if let Some(msg) = backup_ruling_denial(persona_core::authz::AuthzAction::Create) {
+        return Ok(ApiResponse::error(format!("Backup push denied: {msg}")));
+    }
     let db_path = db_path_or_return!(state);
     let db = open_db_or_return!(db_path);
 
@@ -464,6 +485,9 @@ pub async fn backup_restore_from_server(
             "Backup ID must not be empty".to_string(),
         ));
     }
+    if let Some(msg) = backup_ruling_denial(persona_core::authz::AuthzAction::Update) {
+        return Ok(ApiResponse::error(format!("Backup restore denied: {msg}")));
+    }
     // Gate first: reject immediately when db_path is unknown
     // (restore_vault_staged will fetch it again)
     let _ = db_path_or_return!(state);
@@ -506,6 +530,9 @@ pub async fn backup_delete_server_version(
         return Ok(ApiResponse::error(
             "Backup ID must not be empty".to_string(),
         ));
+    }
+    if let Some(msg) = backup_ruling_denial(persona_core::authz::AuthzAction::Delete) {
+        return Ok(ApiResponse::error(format!("Backup delete denied: {msg}")));
     }
     let (server_url, token) = ok_or_error_response!(sync_server_creds_for(&state).await);
     let client = ok_or_error_response_ctx!(

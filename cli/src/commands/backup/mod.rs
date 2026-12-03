@@ -24,6 +24,15 @@ use std::path::PathBuf;
 
 mod env;
 
+/// The backup-management ruling (`V1-AUTHZ-011`): each management operation
+/// (create/push, restore, delete) is judged before any IO, so a denied
+/// principal never touches the vault or a backup. The CLI face always acts
+/// as the local session — the ruling lets it through without prompting.
+fn ensure_backup_ruling(action: persona_core::authz::AuthzAction) -> Result<()> {
+    persona_core::authz::ensure_backup_management_allowed(action)
+        .map_err(|e| anyhow::anyhow!("backup management denied: {}", e))
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -93,6 +102,7 @@ pub(crate) async fn execute_with(
 ) -> Result<()> {
     match args.command {
         BackupCommand::Push { passphrase_env } => {
+            ensure_backup_ruling(persona_core::authz::AuthzAction::Create)?;
             // A physical snapshot needs no master key; the only precondition is that the database file exists
             let db_path = config.get_database_path();
             if !db_path.exists() {
@@ -154,6 +164,8 @@ pub(crate) async fn execute_with(
             Ok(())
         }
         BackupCommand::Pull { id, out } => {
+            // Pull fetches vault material (no vault mutation): judged as a read.
+            ensure_backup_ruling(persona_core::authz::AuthzAction::Read)?;
             let client = client_from_env()?;
             let downloaded = client.download(&id).await?;
             std::fs::write(&out, &downloaded.bytes)
@@ -176,6 +188,9 @@ pub(crate) async fn execute_with(
             passphrase_env,
             yes,
         } => {
+            // Ruling first: a denied restore never downloads, reads, prompts,
+            // or touches the vault.
+            ensure_backup_ruling(persona_core::authz::AuthzAction::Update)?;
             let (ciphertext, source_label) = match (id, file) {
                 (Some(id), None) => {
                     let client = client_from_env()?;
@@ -247,6 +262,7 @@ pub(crate) async fn execute_with(
             Ok(())
         }
         BackupCommand::Delete { id, yes } => {
+            ensure_backup_ruling(persona_core::authz::AuthzAction::Delete)?;
             if !yes && !ui.confirm(&format!("Delete backup {id} from the server?"), false)? {
                 println!("{}", "Delete cancelled.".yellow());
                 return Ok(());

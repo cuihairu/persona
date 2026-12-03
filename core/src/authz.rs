@@ -33,7 +33,7 @@
 
 use crate::connect::token::{ConnectTokenScope, ConnectVerb};
 use crate::models::CredentialType;
-use crate::PersonaError;
+use crate::{PersonaError, Result};
 use uuid::Uuid;
 
 /// Authorization action. `Read` reads metadata/data, `Use` uses credentials
@@ -241,6 +241,14 @@ impl AuthzPrincipal {
 pub enum AuthzResource {
     /// Vault level (listing, metadata, management surface).
     Vault,
+    /// The whole-vault encrypted backup management surface (`V1-AUTHZ-011`):
+    /// creating/pushing a backup, restoring the vault from one, and deleting
+    /// a server-side backup version. The backup is the vault in another
+    /// clothing, so managing it is vault-level management — judged per
+    /// operation (create/restore/delete map to the three write actions) and
+    /// refused outright for every non-local principal (no backup endpoint
+    /// exists on the Connect or agent faces, and none may launder one).
+    Backup,
     /// A specific identity.
     Identity { id: Uuid },
     /// A credential entry under a specific identity.
@@ -326,6 +334,32 @@ pub fn denied_error(decision: &AuthzDecision) -> Option<PersonaError> {
         ))),
         _ => None,
     }
+}
+
+/// The backup-management ruling (`V1-AUTHZ-011`): creating/pushing a whole-
+/// vault backup, restoring the vault from one, and deleting a server-side
+/// backup version are each judged as the corresponding write action on
+/// [`AuthzResource::Backup`]. Pure by design — the backup faces deliberately
+/// work from the lock screen (the S5 self-rescue scenario), where no service
+/// (and no stateful gate) exists, so the calling edge consults this ruling
+/// directly before touching the vault or any backup: a denied principal never
+/// reaches a side effect, and the local face is fulfilled without prompting.
+pub fn ensure_backup_management_as(
+    principal: &AuthzPrincipal,
+    ctx: AuthzContext,
+    action: AuthzAction,
+) -> Result<()> {
+    match denied_error(&authorize(principal, &AuthzResource::Backup, action, &ctx)) {
+        Some(err) => Err(err.into()),
+        None => Ok(()),
+    }
+}
+
+/// The local-face convenience of [`ensure_backup_management_as`]: the
+/// desktop/CLI backup edges always act as [`AuthzPrincipal::LocalSession`]
+/// in the [`AuthzContext::LOCAL`] context.
+pub fn ensure_backup_management_allowed(action: AuthzAction) -> Result<()> {
+    ensure_backup_management_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, action)
 }
 
 /// The single policy decision point.
@@ -422,12 +456,16 @@ fn authorize_token(
             }
         }
         // Tokens can never touch agent keys or passkeys (cross-context
-        // isolation: neither is in the token scope vocabulary).
+        // isolation: neither is in the token scope vocabulary), and the
+        // backup management surface is local-only outright (`V1-AUTHZ-011`).
         AuthzResource::SshKey { .. } => AuthzDecision::Denied {
             reason: "connect tokens cannot access agent keys".to_string(),
         },
         AuthzResource::Passkey { .. } => AuthzDecision::Denied {
             reason: "connect tokens cannot access passkeys".to_string(),
+        },
+        AuthzResource::Backup => AuthzDecision::Denied {
+            reason: "connect tokens cannot manage backups".to_string(),
         },
     }
 }
@@ -491,6 +529,7 @@ fn authorize_agent_key(
 fn resource_label(resource: &AuthzResource) -> &'static str {
     match resource {
         AuthzResource::Vault => "the vault",
+        AuthzResource::Backup => "vault backups",
         AuthzResource::Identity { .. } => "an identity",
         AuthzResource::Credential { .. } => "credential data",
         AuthzResource::Passkey { .. } => "a passkey",
@@ -569,6 +608,66 @@ mod tests {
                 &AuthzContext::AGENT,
             );
             assert!(matches!(d, AuthzDecision::Denied { .. }));
+        }
+    }
+
+    /// The backup management ruling (`V1-AUTHZ-011`): create (push), restore
+    /// and delete are three separate judgments; the local face is allowed on
+    /// all of them without prompting, while a connect token and an agent key
+    /// are refused on every one — the refusal is an error from the same pure
+    /// gate the calling edges consult, so a denied principal never reaches a
+    /// side effect.
+    #[test]
+    fn backup_management_is_local_only_per_operation() {
+        use AuthzAction::{Create, Delete, Update};
+
+        // The local face: all three management operations pass, and the
+        // gate never demands a confirmation for them.
+        for action in [Create, Update, Delete] {
+            ensure_backup_management_allowed(action)
+                .unwrap_or_else(|e| panic!("local {action:?} must be allowed: {e}"));
+        }
+
+        // A connect token cannot create, restore, or delete backups — the
+        // write actions die at the verb gate (not Connect verbs at all), and
+        // even a read probe is refused by the explicit local-only arm, so no
+        // future verb grant could open the surface either.
+        let wide = ConnectTokenScope {
+            identities: vec![Uuid::new_v4()],
+            item_types: vec![crate::connect::token::ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+        };
+        let token = AuthzPrincipal::ConnectToken { scope: wide };
+        for action in [Create, Update, Delete] {
+            let err = ensure_backup_management_as(&token, AuthzContext::CONNECT, action)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("is not grantable to connect tokens"),
+                "{action:?}: unexpected refusal: {err}"
+            );
+        }
+        let err = ensure_backup_management_as(&token, AuthzContext::CONNECT, AuthzAction::Read)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("cannot manage backups"),
+            "read probe: unexpected refusal: {err}"
+        );
+
+        // An agent key has no backup face either (sign-only principal).
+        let agent = AuthzPrincipal::AgentKey {
+            credential_id: Uuid::new_v4(),
+            identity_id: Uuid::new_v4(),
+        };
+        for action in [Create, Update, Delete] {
+            let err = ensure_backup_management_as(&agent, AuthzContext::AGENT, action)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("only support signing"),
+                "{action:?}: unexpected refusal: {err}"
+            );
         }
     }
 
