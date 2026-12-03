@@ -131,6 +131,27 @@ The v1 backup/restore promise:
   passphrase fails with **no partial file left and the existing vault
   untouched**. A successful restore keeps a `.bak` of the previous vault.
 
+**Protection tiers (v1)**: credential `SecurityLevel` values map to three
+protection tiers — **normal** (`Low`, `Medium`), **sensitive** (`High`),
+**root secret** (`Critical`):
+
+| Action | Normal / sensitive / root secret (v1 baseline) |
+| --- | --- |
+| Read metadata | Vault unlock gate (shared session row) — same for every tier |
+| Reveal / copy | Unlock + policy decision (`Use`) — same for every tier in v1; per-tier re-auth windows land with the protection-config wiring |
+| Sign (SSH) | Agent key binding + policy enforcer (host rules, rate limits, approval); key export is refused unattended |
+| Export | Explicit confirmation (`InteractionRequired`) in interactive sessions; refused for unattended callers — every tier |
+| Re-auth | Inactivity-based sensitive-operation re-auth — uniform across tiers in v1 |
+
+Legacy and unknown values: a row whose `security_level` is not one of the
+four known values loads as `Medium` (the normal tier — unknown values are
+never silently escalated to stricter tiers; pinned by
+`row_to_credential_falls_back_to_medium_for_unknown_level`). Old vaults
+keep working; the level can be corrected through a normal edit. The
+session auto-lock policy vocabulary (`Low`/`Medium`/`High`/`Maximum`) is
+the session posture and stays separate from per-credential tiers — v1
+applies the default policy to every tier.
+
 ## Supply chain security
 
 persona continuously checks its own dependency chain — tools and runbooks in
