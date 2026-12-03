@@ -21,11 +21,15 @@
 //!   unauthorized. Non-interactive contexts are refused outright
 //!   (fail-closed) and never produce "waiting for a confirmation that will
 //!   never come".
-//! - The verb model is unified as read/use/export/sign: a Connect token can be
+//! - The verb model is unified as read/use/export/sign plus the local write
+//!   surface create/update/delete (`V1-AUTHZ-001`): a Connect token can be
 //!   granted `read`/`use` (the `validate` at creation time restricts the
-//!   subset, see `ConnectTokenScope::validate`), export/sign are always
-//!   refused for tokens (not Connect verbs); an agent key's only capability is
-//!   signing; a local session's export always requires explicit confirmation.
+//!   subset, see `ConnectTokenScope::validate`); export/sign — and every
+//!   write action — are always refused for tokens (not Connect verbs; the
+//!   Connect write surface is deliberately undecided); an agent key's only
+//!   capability is signing; a local session's export always requires explicit
+//!   confirmation, while its write actions are plain Allowed (stateful gating
+//!   stays in the service layer).
 
 use crate::connect::token::{ConnectTokenScope, ConnectVerb};
 use crate::models::CredentialType;
@@ -35,13 +39,20 @@ use uuid::Uuid;
 /// Authorization action. `Read` reads metadata/data, `Use` uses credentials
 /// within this vault (decrypt-and-reveal, signing assertions), `Export` moves
 /// the secret itself out (crosses the vault boundary), `Sign` signs external
-/// data with a key (SSH agent data plane).
+/// data with a key (SSH agent data plane). `Create`/`Update`/`Delete`
+/// (`V1-AUTHZ-001`) are the local write/management surface — each is
+/// independently decidable; they are never grantable to Connect tokens (the
+/// Connect write surface is undecided) nor to agent keys, so any write
+/// combination defaults to deny for non-local principals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthzAction {
     Read,
     Use,
     Export,
     Sign,
+    Create,
+    Update,
+    Delete,
 }
 
 impl AuthzAction {
@@ -52,7 +63,9 @@ impl AuthzAction {
         match self {
             Self::Read => Some(ConnectVerb::Read),
             Self::Use => Some(ConnectVerb::Use),
-            Self::Export | Self::Sign => None,
+            // Write actions are not Connect verbs either: the Connect write
+            // surface is deliberately undecided, so tokens default-deny them.
+            Self::Export | Self::Sign | Self::Create | Self::Update | Self::Delete => None,
         }
     }
 
@@ -62,6 +75,9 @@ impl AuthzAction {
             Self::Use => "use",
             Self::Export => "export",
             Self::Sign => "sign",
+            Self::Create => "create",
+            Self::Update => "update",
+            Self::Delete => "delete",
         }
     }
 }
@@ -170,16 +186,22 @@ pub fn authorize(
     }
 }
 
-/// Local session policy: read/use/sign are allowed (stateful gating is
-/// guarded by the service layer); export always requires explicit confirmation
-/// at the calling edge — non-interactive contexts are refused outright.
+/// Local session policy: read/use/sign and the write surface
+/// (create/update/delete) are allowed (stateful gating is guarded by the
+/// service layer); export always requires explicit confirmation at the
+/// calling edge — non-interactive contexts are refused outright.
 fn authorize_local(
     resource: &AuthzResource,
     action: AuthzAction,
     ctx: &AuthzContext,
 ) -> AuthzDecision {
     match action {
-        AuthzAction::Read | AuthzAction::Use | AuthzAction::Sign => AuthzDecision::Allowed,
+        AuthzAction::Read
+        | AuthzAction::Use
+        | AuthzAction::Sign
+        | AuthzAction::Create
+        | AuthzAction::Update
+        | AuthzAction::Delete => AuthzDecision::Allowed,
         AuthzAction::Export => {
             let reason = format!(
                 "export of {} requires explicit user confirmation",
@@ -698,5 +720,90 @@ mod tests {
             }
             other => panic!("Denied must map to Forbidden, got {other:?}"),
         }
+    }
+
+    /// `V1-AUTHZ-001`: create/update/delete are each independently decidable
+    /// and default-deny outside the local session — a Connect token (even with
+    /// the maximal grantable read+use scope) can never write, and agent keys
+    /// keep their sign-only capability.
+    #[test]
+    fn write_actions_are_decidable_and_default_deny() {
+        for action in [
+            AuthzAction::Create,
+            AuthzAction::Update,
+            AuthzAction::Delete,
+        ] {
+            // Not Connect verbs: no scope can ever grant them.
+            assert!(action.connect_verb().is_none());
+
+            // Local session: allowed on every resource kind, interactive or
+            // not (write actions carry no interactivity gate).
+            let resources = [
+                AuthzResource::Vault,
+                AuthzResource::Identity { id: Uuid::new_v4() },
+                cred(Uuid::new_v4()),
+                AuthzResource::SshKey {
+                    credential_id: Uuid::new_v4(),
+                },
+            ];
+            for resource in &resources {
+                for ctx in [&AuthzContext::LOCAL, &AuthzContext::CONNECT] {
+                    assert!(
+                        authorize(&AuthzPrincipal::LocalSession, resource, action, ctx)
+                            .is_allowed(),
+                        "local {action:?} must be allowed"
+                    );
+                }
+            }
+
+            // Connect token with the maximal grantable scope: denied on every
+            // resource — ungranted combinations default to deny.
+            let token = AuthzPrincipal::ConnectToken {
+                scope: ConnectTokenScope {
+                    identities: vec![],
+                    item_types: vec![],
+                    verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+                },
+            };
+            for resource in &resources {
+                let d = authorize(&token, resource, action, &AuthzContext::CONNECT);
+                let AuthzDecision::Denied { reason } = d else {
+                    panic!("token {action:?} on {resource:?} must be denied");
+                };
+                assert!(
+                    reason.contains("not grantable"),
+                    "unexpected reason: {reason}"
+                );
+            }
+
+            // Agent keys keep sign-only: write actions refused outright, on
+            // their own key and everywhere else.
+            let key_id = Uuid::new_v4();
+            let key = AuthzPrincipal::AgentKey {
+                credential_id: key_id,
+                identity_id: Uuid::new_v4(),
+            };
+            for resource in [
+                AuthzResource::SshKey {
+                    credential_id: key_id,
+                },
+                resources[1].clone(),
+                resources[2].clone(),
+            ] {
+                let r = &resource;
+                assert!(
+                    matches!(
+                        authorize(&key, r, action, &AuthzContext::AGENT),
+                        AuthzDecision::Denied { .. }
+                    ),
+                    "agent key {action:?} on {r:?} must be denied"
+                );
+            }
+        }
+
+        // Distinct labels so structured audit lines can tell the three apart.
+        assert_eq!(AuthzAction::Create.label(), "create");
+        assert_eq!(AuthzAction::Update.label(), "update");
+        assert_eq!(AuthzAction::Delete.label(), "delete");
     }
 }
