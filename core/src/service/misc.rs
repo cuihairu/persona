@@ -56,6 +56,21 @@ impl PersonaService {
         Sha256Hasher::hash(data)
     }
 
+    /// Export-surface gate (`V1-AUTHZ-010`): the Export ruling on the
+    /// identity the exported material belongs to. InteractionRequired
+    /// passes through — the explicit confirmation is fulfilled at the
+    /// calling edge (CLI prompt / desktop dialog); a Denied ruling
+    /// (non-interactive principals) fails here, and the generic read
+    /// surface stays the only granted disclosure path for a restricted
+    /// principal.
+    pub async fn ensure_identity_export_allowed(&self, identity_id: &Uuid) -> Result<()> {
+        self.ensure_authorized(
+            &AuthzResource::Identity { id: *identity_id },
+            AuthzAction::Export,
+        )
+        .await
+    }
+
     /// Export identity data (for backup)
     pub async fn export_identity(&self, identity_id: &Uuid) -> Result<IdentityExport> {
         self.ensure_unlocked()?;
@@ -65,6 +80,11 @@ impl PersonaService {
             .find_by_id(identity_id)
             .await?
             .ok_or_else(|| PersonaError::IdentityNotFound(identity_id.to_string()))?;
+
+        // The export surface runs the Export ruling on the row-matched
+        // identity (`V1-AUTHZ-010`) — same decision the wallet export and
+        // the CLI export flow judge.
+        self.ensure_identity_export_allowed(identity_id).await?;
 
         let credentials = self.credential_repo.find_by_identity(identity_id).await?;
 

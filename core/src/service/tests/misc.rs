@@ -351,3 +351,72 @@ async fn test_create_passkey_full_preserves_supplied_user_handle() {
     assert!(!creation.item.uv_initialized);
     assert!(!creation.attestation_object.is_empty());
 }
+
+#[tokio::test]
+async fn export_ruling_gates_the_identity_surface_and_stays_principal_isolated() {
+    use crate::authz::{AuthzAction, AuthzContext, AuthzPrincipal, AuthzResource};
+
+    let (_db, service) = unlocked_service().await;
+    let identity = service
+        .create_identity("Export Ruling".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+
+    // The interactive local face: InteractionRequired passes through — the
+    // explicit confirmation is fulfilled at the calling edge, so the gate
+    // lets a confirmed export proceed.
+    service
+        .ensure_identity_export_allowed(&identity.id)
+        .await
+        .unwrap_or_else(|e| panic!("interactive export must pass the gate: {e}"));
+    // And the full export surface works through the same ruling.
+    let export = service.export_identity(&identity.id).await.unwrap();
+    assert_eq!(export.identity.id, identity.id);
+
+    // A connect token can never export — the Export verb is not grantable,
+    // so a read-scope token cannot launder export-forbidden material through
+    // the token surface either.
+    let token = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read],
+        },
+    };
+    let err = service
+        .ensure_authorized_as(
+            &token,
+            AuthzContext::CONNECT,
+            &AuthzResource::Identity { id: identity.id },
+            AuthzAction::Export,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+
+    // An agent key cannot scrape export-forbidden material through the
+    // generic read interface: reads outside its own key are denied outright.
+    let agent = AuthzPrincipal::AgentKey {
+        credential_id: Uuid::new_v4(),
+        identity_id: identity.id,
+    };
+    let err = service
+        .ensure_authorized_as(
+            &agent,
+            AuthzContext::AGENT,
+            &AuthzResource::Credential {
+                identity_id: identity.id,
+                credential_type: CredentialType::Password,
+            },
+            AuthzAction::Read,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("only support signing")),
+        "{err}"
+    );
+}

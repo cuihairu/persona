@@ -472,6 +472,29 @@ pub async fn wallet_export(
         None => return Ok(ApiResponse::error("Wallet not found".to_string())),
     };
 
+    // Export ruling (`V1-AUTHZ-010`): the desktop wallet export judges the
+    // same Export decision as every other export face, on the identity the
+    // wallet belongs to. The interactive confirmation lives at the UI edge
+    // (InteractionRequired passes through here).
+    {
+        let guard = state.service.lock().await;
+        match guard.as_ref() {
+            Some(service) => {
+                if let Err(e) = service
+                    .ensure_identity_export_allowed(&wallet.identity_id)
+                    .await
+                {
+                    let (code, msg) = crate::error::map_persona_error(&e);
+                    return Ok(match code {
+                        Some(code) => ApiResponse::error_with_code(code, msg),
+                        None => ApiResponse::error(format!("Wallet export denied: {msg}")),
+                    });
+                }
+            }
+            None => return Ok(ApiResponse::error("Service not initialized".to_string())),
+        }
+    }
+
     let exported = match export_wallet_from_request(&wallet, &request) {
         Ok(exported) => exported,
         Err(error) => return Ok(ApiResponse::error(error)),
