@@ -89,6 +89,17 @@ session_active = (locked == 0)
 桌面退出使 Connect 监听与 passkey-approval socket 一并消失：Connect 请求连接拒绝（今天已如此），
 审批请求 fail-closed 拒签（`V1-SESSION-013/014` 保持既有语义）。
 
+## 裁决五：Connect 数据面不跟随活动身份
+
+`active_identity_id` 是桌面/CLI「当前工作分身」的语义（裁决三共享行里它只是服务端写入的可观测快照）；
+Connect token 的授权边界是**创建时固化的自身 scope**（identities/item_types/verbs 三维），
+与共享行的活动身份零耦合。桌面切换分身对既有 token 的读面**零影响**：
+不会扩大、不会缩小、也不会让 token 静默"跟随"到新身份
+（A3 裁决：文档化「不跟随」，不允许无声不一致）。
+`principal` 列（migration 019）只做存储绑定，不参与数据面判定。
+执行测试：`core::service::tests::connect::connect_read_scope_is_independent_of_active_identity`
+——x-only token 在活动身份切到另一分身后仍只能读 x 的条目，拿不到按 id 取 y 条目的路径。
+
 ## 行为矩阵（normative）
 
 "自身来源"指该进程是否仍持有裁决一意义上的合法密钥材料。行为按行内"共享行有效"判定谓词逐请求评估。
@@ -132,13 +143,13 @@ session_active = (locked == 0)
 | 裁决三（表 + epoch + 逐请求重读）         | `V1-SESSION-003`                  | 旧库可迁移、两连接可观测推进、状态存储仅含会话元数据 |
 | 锁定收口（清上下文/停监控/解绑采集/幂等） | `V1-SESSION-004`                  | 一次锁定全清、重复调用安全                           |
 | 统一谓词与超时来源（含「从不」档）        | `V1-SESSION-005`                  | 同配置同结果                                         |
-| identity_id 语义 / Connect 是否跟随       | `V1-SESSION-002`（A3/S15 裁决点） | 切换后 Connect 行为有明文                            |
+| identity_id 语义 / Connect 是否跟随       | `V1-SESSION-002`（已裁决，见裁决五） | 切换后 Connect 行为有明文；执行测试 `connect_read_scope_is_independent_of_active_identity` |
 | CLI / Bridge / Agent 执行本契约           | `V1-SESSION-010/011/012`          | 下一次受保护请求按 A1/A2 返回约定结果                |
 | 审批原语合并与桌面审批                    | `V1-SESSION-013/014`              | A5/S16                                               |
 
 ## 明确不做与开放点
 
 - **不做**：新 daemon、C/S、跨进程密钥传输、SQLite 文件监听（会话中心"明确不做"全量继承）。
-- **开放点（归 `V1-SESSION-002`）**：Connect 数据面是否跟随 `identity_id`——本文只保证字段
-  存在且可观测，跟随与否必须在 002 里成文（S15 不允许无声不一致）。
+- **已裁决（原开放点，归 `V1-SESSION-002`，见裁决五）**：Connect 数据面**不跟随** `identity_id`——
+  token 边界 = 创建时固化的自身 scope，切换分身对既有 token 零影响（S15 无声不一致已排除）。
 - **开放点（Phase 2，条件触发）**：桌面 hub 委托执行；启动条件见裁决二。

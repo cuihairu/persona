@@ -725,3 +725,79 @@ async fn connect_list_items_filters_by_item_type() {
     assert_eq!(logins.len(), 1);
     assert_eq!(logins[0].credential_type, CredentialType::Password);
 }
+
+/// A3 (V1-SESSION-002 ruling, session-contract 裁决五): the Connect data
+/// plane does NOT follow the workspace's active identity. A token's
+/// authorization boundary is its own scope, fixed at creation; switching
+/// the UI identity changes neither what an integration may read nor what
+/// it may not — no silent inconsistency (S15).
+#[tokio::test]
+async fn connect_read_scope_is_independent_of_active_identity() {
+    let (service, db) = connect_fixture().await;
+    let id_x = service
+        .create_identity("X".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let id_y = service
+        .create_identity("Y".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let cred_x = seed_credential(&service, id_x.id, "OnX", CredentialType::Password).await;
+    let cred_y = seed_credential(&service, id_y.id, "OnY", CredentialType::Password).await;
+
+    // Workspace whose active identity is X (the UI-layer authority).
+    let repo = WorkspaceRepository::new(db.clone());
+    let mut ws = Workspace::new("/tmp/a3-ws", "A3".to_string());
+    ws.switch_identity(id_x.id);
+    repo.create(&ws).await.unwrap();
+
+    // Token scoped to identity X only, and one scoped to both.
+    let x_only = token_of(&ConnectTokenScope {
+        identities: vec![id_x.id],
+        verbs: vec![crate::connect::ConnectVerb::Read],
+        item_types: vec![ConnectItemType::Password],
+    });
+    let both = token_of(&ConnectTokenScope {
+        identities: vec![id_x.id, id_y.id],
+        verbs: vec![crate::connect::ConnectVerb::Read],
+        item_types: vec![ConnectItemType::Password],
+    });
+
+    // While X is active: x_only reads exactly X's item; both reads both.
+    let listed = service
+        .connect_list_items(&x_only, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, cred_x.id);
+    let listed = service
+        .connect_list_items(&both, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 2);
+
+    // Switch the active identity to Y (the same write the desktop's
+    // set_active_identity performs).
+    let mut ws = repo.find_by_path("/tmp/a3-ws").await.unwrap().unwrap();
+    ws.switch_identity(id_y.id);
+    repo.update(&ws).await.unwrap();
+
+    // The switch changes nothing for Connect: x_only STILL reads exactly
+    // X's item (its scope), never Y's — not through the list, not by id.
+    let listed = service
+        .connect_list_items(&x_only, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, cred_x.id);
+    assert!(service
+        .connect_get_item_data(&x_only, &cred_y.id)
+        .await
+        .unwrap()
+        .is_none());
+    let listed = service
+        .connect_list_items(&both, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 2);
+}

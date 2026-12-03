@@ -112,6 +112,21 @@ removes the Connect listener and the passkey-approval socket: Connect requests g
 refused (already true today) and approval requests fail closed (semantics kept by
 `V1-SESSION-013/014`).
 
+## Ruling 5: the Connect data plane does not follow the active identity
+
+`active_identity_id` carries the desktop/CLI "current working persona" semantics (in the
+Ruling 3 shared row it is merely a service-written observable snapshot); a Connect token's
+authorization boundary is **its own scope, fixed at creation** (identities/item_types/verbs).
+It is fully decoupled from the shared row's active identity. Switching the desktop persona
+has **zero effect** on what an existing token can read — it neither widens nor narrows the
+read surface, and the token never silently "follows" the new persona (A3 ruling: document
+"does not follow"; silent inconsistency is not allowed). The `principal` column
+(migration 019) is a stored binding only and does not participate in data-plane decisions.
+Enforcement test:
+`core::service::tests::connect::connect_read_scope_is_independent_of_active_identity`
+— an x-only token still reads exactly x's items after the active identity switches to
+another persona, and has no path to fetch y's item by id.
+
 ## Behavior matrix (normative)
 
 "Own source" means the process still holds lawful key material per Ruling 1. Cells are
@@ -165,7 +180,7 @@ item); repeated locking is safe (idempotent); re-unlocking requires advancing th
 | Ruling 3 (table + epoch + per-request re-read)                                    | `V1-SESSION-003`                       | old DB migrates, two connections observe advancement, state store holds session metadata only |
 | Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004`                       | one lock clears everything, repeat calls safe                                                 |
 | Unified predicate and timeout source (incl. the "never" tier)                     | `V1-SESSION-005`                       | same config, same result                                                                      |
-| identity_id semantics / does Connect follow                                       | `V1-SESSION-002` (A3/S15 ruling point) | Connect behavior after switching is in writing                                                |
+| identity_id semantics / does Connect follow                                       | `V1-SESSION-002` (decided, see Ruling 5) | written down + enforcement test `connect_read_scope_is_independent_of_active_identity`        |
 | CLI / Bridge / Agent enforce this contract                                        | `V1-SESSION-010/011/012`               | next protected request returns the contracted A1/A2 result                                    |
 | Approval primitive merge and desktop approval                                     | `V1-SESSION-013/014`                   | A5/S16                                                                                        |
 
@@ -173,8 +188,8 @@ item); repeated locking is safe (idempotent); re-unlocking requires advancing th
 
 - **Non-goals**: new daemon, C/S, cross-process key transfer, SQLite file watching (session
   center's non-goals inherited in full).
-- **Open point (owned by `V1-SESSION-002`)**: whether the Connect data plane follows
-  `identity_id` — this document only guarantees the field exists and is observable; follow or
-  not must be written down in 002 (S15 forbids silent inconsistency).
+- **Decided (former open point, owned by `V1-SESSION-002`, see Ruling 5)**: the Connect data
+  plane does **not** follow `identity_id` — a token's boundary is its own creation-time scope,
+  and persona switching has zero effect on existing tokens (S15 silent inconsistency ruled out).
 - **Open point (Phase 2, condition-triggered)**: desktop-hub delegated execution; activation
   criteria in Ruling 2.
