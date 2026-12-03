@@ -397,3 +397,132 @@ impl PersonaService {
         })
     }
 }
+
+/// The shared cross-process session row (docs/src/design/session-contract.md,
+/// ruling 3 / V1-SESSION-003). Session metadata only — no key material: the
+/// local inactivity window stays process-local, this row is what every entry
+/// point re-reads per request to agree on lock state, the transition epoch,
+/// and the absolute deadline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRow {
+    /// +1 on every state transition (unlock, or active→locked); re-locking an
+    /// already-locked row is a no-op and must not bump it.
+    pub unlock_epoch: i64,
+    /// `false` = armed (active), `true` = locked.
+    pub locked: bool,
+    /// RFC3339 anchor of the last arm; the absolute deadline is
+    /// `armed_at + absolute_timeout_secs` judged locally by every process's
+    /// own clock (the armer does not need to stay alive).
+    pub armed_at: Option<String>,
+    /// Absolute cap copied from the configured timeout at arm time. The
+    /// "never" tier is encoded as `i64::MAX` (the deadline never arrives).
+    pub absolute_timeout_secs: i64,
+    /// Observable snapshot of the active identity (semantic owner:
+    /// V1-SESSION-002/006; the persistent authority stays
+    /// `workspaces.active_identity_id`).
+    pub identity_id: Option<String>,
+    /// `desktop` | `cli` | `bridge` | `agent` — who last armed the session.
+    pub armed_by: Option<String>,
+    pub updated_at: String,
+}
+
+impl PersonaService {
+    /// Per-request re-read of the shared session row — never cached (the
+    /// same no-cache-window discipline the Connect token path already uses;
+    /// no file watching is introduced).
+    pub async fn observe_session_state(&self) -> Result<SessionRow> {
+        let row = sqlx::query_as::<
+            _,
+            (
+                i64,
+                i64,
+                Option<String>,
+                i64,
+                Option<String>,
+                Option<String>,
+                String,
+            ),
+        >(
+            "SELECT unlock_epoch, locked, armed_at, absolute_timeout_secs, identity_id,
+                    armed_by, updated_at
+             FROM vault_sessions WHERE id = 1",
+        )
+        .fetch_one(self.db.pool())
+        .await
+        .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(SessionRow {
+            unlock_epoch: row.0,
+            locked: row.1 != 0,
+            armed_at: row.2,
+            absolute_timeout_secs: row.3,
+            identity_id: row.4,
+            armed_by: row.5,
+            updated_at: row.6,
+        })
+    }
+
+    /// Advance the shared row on unlock (ruling 3 write path): epoch + 1,
+    /// `locked = 0`, arm from now with the configured absolute cap, record
+    /// the armer. Last writer wins — concurrent unlocks are benign because
+    /// each process holds its own key material and never the other's.
+    pub async fn advance_unlocked_session(&self, armed_by: &str) -> Result<()> {
+        let now = chrono::Utc::now().to_rfc3339();
+        // The "never" auto-lock tier must never expire: encode the absolute
+        // cap as i64::MAX so the deadline predicate can never fire.
+        let secs = self.auto_lock_timeout.as_secs();
+        let timeout_secs = if secs == 0 { i64::MAX } else { secs as i64 };
+        sqlx::query(
+            "INSERT INTO vault_sessions
+                (id, unlock_epoch, locked, armed_at, absolute_timeout_secs, armed_by, updated_at)
+             VALUES (1, 1, 0, ?1, ?2, ?3, ?1)
+             ON CONFLICT(id) DO UPDATE SET
+                unlock_epoch = vault_sessions.unlock_epoch + 1,
+                locked = 0,
+                armed_at = excluded.armed_at,
+                absolute_timeout_secs = excluded.absolute_timeout_secs,
+                armed_by = excluded.armed_by,
+                updated_at = excluded.updated_at",
+        )
+        .bind(&now)
+        .bind(timeout_secs)
+        .bind(armed_by)
+        .execute(self.db.pool())
+        .await
+        .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Write the locked state (ruling 3 write path). Only an active→locked
+    /// transition bumps the epoch — the `WHERE locked = 0` guard makes
+    /// repeated lock calls idempotent no-ops (V1-SESSION-004's contract).
+    pub async fn mark_session_locked(&self) -> Result<()> {
+        let now = chrono::Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE vault_sessions
+             SET unlock_epoch = unlock_epoch + 1, locked = 1, updated_at = ?1
+             WHERE id = 1 AND locked = 0",
+        )
+        .bind(&now)
+        .execute(self.db.pool())
+        .await
+        .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Maintain the identity snapshot inside the caller's write path. The
+    /// service layer is the only writer (same discipline as
+    /// `workspaces.active_identity_id`) — full same-transaction wiring with
+    /// the workspace switch is V1-SESSION-006; the tests below exercise the
+    /// cross-connection observability contract meanwhile.
+    #[allow(dead_code)]
+    pub(crate) async fn set_session_identity(&self, identity_id: Option<&str>) -> Result<()> {
+        let now = chrono::Utc::now().to_rfc3339();
+        sqlx::query("UPDATE vault_sessions SET identity_id = ?1, updated_at = ?2 WHERE id = 1")
+            .bind(identity_id)
+            .bind(&now)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(())
+    }
+}

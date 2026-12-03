@@ -66,6 +66,7 @@ pub use self::audit::*;
 pub(crate) use self::auth::*;
 pub use self::misc::*;
 pub use self::passkey::*;
+pub use self::session::SessionRow;
 
 /// High-level service for managing digital identities and credentials
 pub struct PersonaService {

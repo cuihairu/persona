@@ -535,3 +535,163 @@ async fn test_session_tracking_paths_with_injected_session() {
     service.update_sensitive_auto_lock_activity().await.unwrap();
     assert!(!service.needs_reauth().await);
 }
+
+// ----- Shared cross-process session row (session contract ruling 3, V1-SESSION-003) -----
+
+/// A fresh (or legacy) vault migrates to the shared session row: exactly one
+/// row, locked defaults, nothing armed.
+#[tokio::test]
+async fn vault_sessions_row_exists_with_locked_defaults_after_migration() {
+    let db = Database::in_memory().await.unwrap();
+    db.migrate().await.unwrap();
+    let service = PersonaService::new(db.clone()).await.unwrap();
+    let row = service.observe_session_state().await.unwrap();
+    assert_eq!(row.unlock_epoch, 0);
+    assert!(row.locked);
+    assert_eq!(row.armed_at, None);
+    assert_eq!(row.absolute_timeout_secs, 3600);
+    assert_eq!(row.identity_id, None);
+    assert_eq!(row.armed_by, None);
+}
+
+/// The honest "old vault migrates" case: apply migrations 1..=22 (the
+/// previous schema era) to a file vault, then open it with this build's
+/// embedded chain — 023 must apply cleanly and yield the locked defaults.
+#[tokio::test]
+async fn vault_at_previous_schema_era_applies_session_migration() {
+    use std::borrow::Cow;
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::from_file(dir.path().join("old-era.vault"))
+        .await
+        .unwrap();
+    let full = sqlx::migrate!("./migrations");
+    let older: Vec<sqlx::migrate::Migration> =
+        full.iter().filter(|m| m.version <= 22).cloned().collect();
+    let old_era = sqlx::migrate::Migrator {
+        migrations: Cow::Owned(older),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    old_era.run(db.pool()).await.unwrap();
+    // Pre-023 the table does not exist yet.
+    assert!(sqlx::query("SELECT unlock_epoch FROM vault_sessions")
+        .fetch_all(db.pool())
+        .await
+        .is_err());
+    // This build opens the vault: the additive migration lands.
+    db.migrate().await.unwrap();
+    let service = PersonaService::new(db.clone()).await.unwrap();
+    let row = service.observe_session_state().await.unwrap();
+    assert_eq!(row.unlock_epoch, 0);
+    assert!(row.locked);
+}
+
+/// Two independent connections observe lock/unlock progression through the
+/// shared row, and re-locking an already-locked row does not bump the epoch.
+#[tokio::test]
+async fn two_connections_observe_lock_and_unlock_progression() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::from_file(dir.path().join("shared.vault"))
+        .await
+        .unwrap();
+    db.migrate().await.unwrap();
+    let service = PersonaService::new(db).await.unwrap();
+    // A truly independent second connection (its own pool to the same file)
+    // playing the other process.
+    let watcher_db = Database::from_file(dir.path().join("shared.vault"))
+        .await
+        .unwrap();
+    let watcher = PersonaService::new(watcher_db).await.unwrap();
+
+    // Unlock: epoch 1, armed, visible to the other connection immediately.
+    service.advance_unlocked_session("desktop").await.unwrap();
+    let row = watcher.observe_session_state().await.unwrap();
+    assert!(!row.locked);
+    assert_eq!(row.unlock_epoch, 1);
+    assert_eq!(row.armed_by.as_deref(), Some("desktop"));
+    assert!(row.armed_at.is_some());
+
+    // Lock: epoch 2, visible to the other connection.
+    service.mark_session_locked().await.unwrap();
+    let row = watcher.observe_session_state().await.unwrap();
+    assert!(row.locked);
+    assert_eq!(row.unlock_epoch, 2);
+
+    // Re-lock is an idempotent no-op: no epoch bump, state stays locked.
+    service.mark_session_locked().await.unwrap();
+    let row = watcher.observe_session_state().await.unwrap();
+    assert!(row.locked);
+    assert_eq!(row.unlock_epoch, 2);
+
+    // Unlock again advances from the epoch the watcher saw.
+    service.advance_unlocked_session("cli").await.unwrap();
+    let row = watcher.observe_session_state().await.unwrap();
+    assert!(!row.locked);
+    assert_eq!(row.unlock_epoch, 3);
+    assert_eq!(row.armed_by.as_deref(), Some("cli"));
+}
+
+/// The absolute cap is copied from the configured timeout at arm time; the
+/// "never" tier (0) never expires (i64::MAX).
+#[tokio::test]
+async fn armed_absolute_cap_copies_configured_timeout() {
+    let (_db, mut service) = unlocked_service().await;
+    service.set_auto_lock_timeout(std::time::Duration::from_secs(600));
+    service.advance_unlocked_session("desktop").await.unwrap();
+    let row = service.observe_session_state().await.unwrap();
+    assert_eq!(row.absolute_timeout_secs, 600);
+
+    service.set_auto_lock_timeout(std::time::Duration::from_secs(0));
+    service.advance_unlocked_session("desktop").await.unwrap();
+    let row = service.observe_session_state().await.unwrap();
+    assert_eq!(row.absolute_timeout_secs, i64::MAX);
+}
+
+/// The row is session metadata only: exactly the contract's eight columns.
+#[tokio::test]
+async fn session_row_holds_only_contracted_metadata() {
+    use sqlx::Row;
+    let db = Database::in_memory().await.unwrap();
+    db.migrate().await.unwrap();
+    let rows = db
+        .fetch_all("PRAGMA table_info(vault_sessions)")
+        .await
+        .unwrap();
+    let names: Vec<String> = rows.iter().map(|r| r.get::<String, _>("name")).collect();
+    assert_eq!(
+        names,
+        vec![
+            "id",
+            "unlock_epoch",
+            "locked",
+            "armed_at",
+            "absolute_timeout_secs",
+            "identity_id",
+            "armed_by",
+            "updated_at",
+        ]
+    );
+}
+
+/// Identity snapshot observability (semantic owner 002/006): the service
+/// layer writes it, an independent connection reads it back.
+#[tokio::test]
+async fn identity_snapshot_is_observable_across_connections() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::from_file(dir.path().join("identity.vault"))
+        .await
+        .unwrap();
+    db.migrate().await.unwrap();
+    let service = PersonaService::new(db).await.unwrap();
+    let watcher_db = Database::from_file(dir.path().join("identity.vault"))
+        .await
+        .unwrap();
+    let watcher = PersonaService::new(watcher_db).await.unwrap();
+
+    service.set_session_identity(Some("id-1")).await.unwrap();
+    let row = watcher.observe_session_state().await.unwrap();
+    assert_eq!(row.identity_id.as_deref(), Some("id-1"));
+
+    service.set_session_identity(None).await.unwrap();
+    let row = watcher.observe_session_state().await.unwrap();
+    assert_eq!(row.identity_id, None);
+}
