@@ -14,15 +14,15 @@ IETF [cross-device security BCP draft](https://datatracker.ietf.org/doc/draft-ie
 
 ## What it stops, what it does not (security boundary)
 
-| Threat | Stopped | Basis |
-| --- | --- | --- |
-| Mis-approval / numb push-approval fatigue | ✅ | Typing the number forces the user to look at the requesting screen and its context |
-| Push bombing (mass harassment pushes) | ✅ | Forced input + per-minute cap + silence period after consecutive rejections |
-| Relay-side tampering / forged challenges | ✅ | E2EE challenge envelope + signed decision; the relay only ever holds a hash |
-| Device impersonation (a fake phone answering) | ✅ | Per-device subkeys — signatures are attributable and cannot be swapped |
-| Replaying an approved decision | ✅ | One-time challenges (any second submission after a terminal state is rejected) |
-| **Real-time phishing (a victim is talked into approving)** | ❌ | An attacker who relays the number the victim sees gets a valid approval — Okta/Microsoft acknowledge this boundary explicitly |
-| On-device keylogging / screen peeking | ❌ | Out of scope for this mechanism |
+| Threat                                                     | Stopped | Basis                                                                                                                         |
+| ---------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Mis-approval / numb push-approval fatigue                  | ✅      | Typing the number forces the user to look at the requesting screen and its context                                            |
+| Push bombing (mass harassment pushes)                      | ✅      | Forced input + per-minute cap + silence period after consecutive rejections                                                   |
+| Relay-side tampering / forged challenges                   | ✅      | E2EE challenge envelope + signed decision; the relay only ever holds a hash                                                   |
+| Device impersonation (a fake phone answering)              | ✅      | Per-device subkeys — signatures are attributable and cannot be swapped                                                        |
+| Replaying an approved decision                             | ✅      | One-time challenges (any second submission after a terminal state is rejected)                                                |
+| **Real-time phishing (a victim is talked into approving)** | ❌      | An attacker who relays the number the victim sees gets a valid approval — Okta/Microsoft acknowledge this boundary explicitly |
+| On-device keylogging / screen peeking                      | ❌      | Out of scope for this mechanism                                                                                               |
 
 **Conclusion (normative)**: number matching is a **transition form**; the destination is
 WebAuthn passkeys (origin binding + user-presence verification — structurally
@@ -31,11 +31,11 @@ anti-phishing claim.
 
 ## Roles
 
-| Role | Who | Duty |
-| --- | --- | --- |
-| Requester | desktop vault / Connect automation | generate the challenge, display it big, seal and push it, poll the decision |
-| Approver | paired phone | receive the push, **forced number input**, sign the decision |
-| Relay | persona-server `/api/v1/nm/*` | challenge ledger, signature verification, anti-replay, rate limits, panic fan-out |
+| Role      | Who                                | Duty                                                                              |
+| --------- | ---------------------------------- | --------------------------------------------------------------------------------- |
+| Requester | desktop vault / Connect automation | generate the challenge, display it big, seal and push it, poll the decision       |
+| Approver  | paired phone                       | receive the push, **forced number input**, sign the decision                      |
+| Relay     | persona-server `/api/v1/nm/*`      | challenge ledger, signature verification, anti-replay, rate limits, panic fan-out |
 
 The key difference from the `/pairing` mailbox: NM routes are all **Bearer-gated** (device
 identity comes from the token) — signature verification and throttling must key on a device
@@ -94,11 +94,11 @@ locks the vault immediately and cancels the pending operation.
 
 ## Anti-bombing
 
-| Mechanism | Value | Where |
-| --- | --- | --- |
-| Challenge rate limit | 3 per minute per requesting device (`NM_MAX_CHALLENGES_PER_MINUTE`) | relay, 429 |
-| Silence after consecutive rejections | 300s once an approver rejects 3 times in a row (`NM_DENIAL_SILENCE_SECS`) | relay, 429; an approve resets the counter |
-| Number input box | plain tap-to-approve forbidden (cross-device) | client UI faces (this item ships the protocol + command surfaces) |
+| Mechanism                            | Value                                                                     | Where                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Challenge rate limit                 | 3 per minute per requesting device (`NM_MAX_CHALLENGES_PER_MINUTE`)       | relay, 429                                                        |
+| Silence after consecutive rejections | 300s once an approver rejects 3 times in a row (`NM_DENIAL_SILENCE_SECS`) | relay, 429; an approve resets the counter                         |
+| Number input box                     | plain tap-to-approve forbidden (cross-device)                             | client UI faces (this item ships the protocol + command surfaces) |
 
 **Same-device downgrade** (the Microsoft same-device precedent): when requester =
 approver, confirmation degrades to plain Approve/Deny (no number, no push) — the user is
@@ -109,14 +109,14 @@ to the silence period.
 
 ## Routes (`/api/v1/nm/*`, all Bearer)
 
-| Route | Direction | Semantics |
-| --- | --- | --- |
-| `PUT /nm/pubkey` | approver | enroll/replace this device's verify key |
-| `POST /nm/challenges` | requester | create a challenge (throttle + silence pre-checked) |
-| `GET /nm/challenges/inbox` | approver | my pending challenges (polling does not consume; only an answer or expiry terminates) |
-| `POST /nm/challenges/{txid}/response` | approver | submit the signed decision (one-time; a second submission = 409 replay rejected) |
-| `GET /nm/challenges/{txid}` | requester | decision status (terminal states carry the signed response for local re-verification) |
-| `GET /nm/alerts` | every device | panic alerts (fetch consumes) |
+| Route                                 | Direction    | Semantics                                                                             |
+| ------------------------------------- | ------------ | ------------------------------------------------------------------------------------- |
+| `PUT /nm/pubkey`                      | approver     | enroll/replace this device's verify key                                               |
+| `POST /nm/challenges`                 | requester    | create a challenge (throttle + silence pre-checked)                                   |
+| `GET /nm/challenges/inbox`            | approver     | my pending challenges (polling does not consume; only an answer or expiry terminates) |
+| `POST /nm/challenges/{txid}/response` | approver     | submit the signed decision (one-time; a second submission = 409 replay rejected)      |
+| `GET /nm/challenges/{txid}`           | requester    | decision status (terminal states carry the signed response for local re-verification) |
+| `GET /nm/alerts`                      | every device | panic alerts (fetch consumes)                                                         |
 
 ## Client faces
 
@@ -132,16 +132,16 @@ to the silence period.
 
 ## Acceptance (dual-device E2E, `server/src/api/number_matching.rs` tests)
 
-| # | Scenario | Test |
-| --- | --- | --- |
-| 1 | Correct digit approves (incl. E2EE envelope open + two-layer verification) | `dual_device_e2e_correct_digit_approves` |
-| 2 | Wrong digit refused (counted) + three strikes invalidate | `wrong_digit_is_refused_and_three_strikes_fail` |
-| 3 | TTL expiry invalidates (inbox sweep + late response refused) | `expired_challenge_is_invalidated` |
-| 4 | Replay blocked | `replayed_response_is_rejected` |
-| 5 | Rejection broadcast (requester/watcher receive, submitter does not, fetch consumes) | `panic_rejection_broadcasts_alerts_to_every_other_device` |
-| 6 | Rate limit / silence / approve reset | `challenge_rate_limit…`, `consecutive_denials…`, `approve_resets…` |
-| 7 | Same-device downgrade | `same_device_downgrade_skips_the_number` |
-| 8 | Cross-device answer/poll, forged signature, unenrolled device, duplicate txid, unauthenticated | `cross_device…`, `forged_signature…`, `duplicate_txid…`, `unauthenticated…` |
+| #   | Scenario                                                                                       | Test                                                                        |
+| --- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 1   | Correct digit approves (incl. E2EE envelope open + two-layer verification)                     | `dual_device_e2e_correct_digit_approves`                                    |
+| 2   | Wrong digit refused (counted) + three strikes invalidate                                       | `wrong_digit_is_refused_and_three_strikes_fail`                             |
+| 3   | TTL expiry invalidates (inbox sweep + late response refused)                                   | `expired_challenge_is_invalidated`                                          |
+| 4   | Replay blocked                                                                                 | `replayed_response_is_rejected`                                             |
+| 5   | Rejection broadcast (requester/watcher receive, submitter does not, fetch consumes)            | `panic_rejection_broadcasts_alerts_to_every_other_device`                   |
+| 6   | Rate limit / silence / approve reset                                                           | `challenge_rate_limit…`, `consecutive_denials…`, `approve_resets…`          |
+| 7   | Same-device downgrade                                                                          | `same_device_downgrade_skips_the_number`                                    |
+| 8   | Cross-device answer/poll, forged signature, unenrolled device, duplicate txid, unauthenticated | `cross_device…`, `forged_signature…`, `duplicate_txid…`, `unauthenticated…` |
 
 ## Related
 

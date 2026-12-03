@@ -12,26 +12,26 @@ IETF [cross-device authentication BCP 草案](https://datatracker.ietf.org/doc/d
 
 ## 它防什么、不防什么（安全边界）
 
-| 威胁 | 是否防御 | 依据 |
-| --- | --- | --- |
-| 误批准 / 麻木批准（推送疲劳盲点） | ✅ | 输入数字强制用户看向发起方屏幕，确认操作上下文 |
-| 推送轰炸（批量骚扰推送） | ✅ | 输入框 + 每分钟频控 + 连续拒绝静默期 |
-| 中继侧篡改 / 伪造挑战 | ✅ | 挑战 E2EE 信封 + 决策签名，中继只存哈希 |
-| 设备冒充（伪手机应答） | ✅ | 每设备独立子密钥，签名可归因、不可移花接木 |
-| 重放已批准的决策 | ✅ | 挑战一次性（终态后任何二次提交拒绝） |
-| **实时钓鱼（受害者被诱导批准）** | ❌ | 攻击者把受害者看到的数字转述回去即得合法批准——Okta/Microsoft 官方均承认此边界 |
-| 端侧键盘记录 / 屏幕窥探 | ❌ | 超出本机制目标 |
+| 威胁                              | 是否防御 | 依据                                                                          |
+| --------------------------------- | -------- | ----------------------------------------------------------------------------- |
+| 误批准 / 麻木批准（推送疲劳盲点） | ✅       | 输入数字强制用户看向发起方屏幕，确认操作上下文                                |
+| 推送轰炸（批量骚扰推送）          | ✅       | 输入框 + 每分钟频控 + 连续拒绝静默期                                          |
+| 中继侧篡改 / 伪造挑战             | ✅       | 挑战 E2EE 信封 + 决策签名，中继只存哈希                                       |
+| 设备冒充（伪手机应答）            | ✅       | 每设备独立子密钥，签名可归因、不可移花接木                                    |
+| 重放已批准的决策                  | ✅       | 挑战一次性（终态后任何二次提交拒绝）                                          |
+| **实时钓鱼（受害者被诱导批准）**  | ❌       | 攻击者把受害者看到的数字转述回去即得合法批准——Okta/Microsoft 官方均承认此边界 |
+| 端侧键盘记录 / 屏幕窥探           | ❌       | 超出本机制目标                                                                |
 
 **结论（规范性）**：number matching 是**过渡形态**，终点是 WebAuthn passkey（origin 绑定 +
 用户在场验证，结构性抗钓鱼）。passkey 终局面另行立项；本文不声称抗钓鱼。
 
 ## 角色
 
-| 角色 | 谁 | 职责 |
-| --- | --- | --- |
-| 发起方（requester） | 桌面 vault / Connect 自动化 | 生成挑战、大字显示、密封推送、轮询决策 |
-| 审批方（approver） | 配对手机 | 收推送、**强制输入数字**、签名决策 |
-| 中继（relay） | persona-server `/api/v1/nm/*` | 挑战台账、验签、防重放、频控、panic 扇出 |
+| 角色                | 谁                            | 职责                                     |
+| ------------------- | ----------------------------- | ---------------------------------------- |
+| 发起方（requester） | 桌面 vault / Connect 自动化   | 生成挑战、大字显示、密封推送、轮询决策   |
+| 审批方（approver）  | 配对手机                      | 收推送、**强制输入数字**、签名决策       |
+| 中继（relay）       | persona-server `/api/v1/nm/*` | 挑战台账、验签、防重放、频控、panic 扇出 |
 
 中继与 `/pairing` 信箱的关键差别：NM 路由全部 **Bearer 门禁**（设备身份来自令牌）——验签与
 频控都要挂在设备身份上，无账号信箱（session_id 即能力）满足不了这两件事。E2EE 性质保留：
@@ -78,11 +78,11 @@ decision = `panic`：挑战记 `panicked`，中继向**所有已知设备**（NM
 
 ## 防轰炸
 
-| 机制 | 值 | 位置 |
-| --- | --- | --- |
-| 挑战频控 | 每发起方 3 次/分钟（`NM_MAX_CHALLENGES_PER_MINUTE`） | 中继，429 |
-| 连续拒绝静默期 | 审批方连续 3 次 deny/panic 后 300 秒（`NM_DENIAL_SILENCE_SECS`） | 中继，429；approve 清零计数 |
-| 数字输入框 | 禁止纯点按批准（跨设备） | 客户端 UI 面（本单交付协议与命令面） |
+| 机制           | 值                                                               | 位置                                 |
+| -------------- | ---------------------------------------------------------------- | ------------------------------------ |
+| 挑战频控       | 每发起方 3 次/分钟（`NM_MAX_CHALLENGES_PER_MINUTE`）             | 中继，429                            |
+| 连续拒绝静默期 | 审批方连续 3 次 deny/panic 后 300 秒（`NM_DENIAL_SILENCE_SECS`） | 中继，429；approve 清零计数          |
+| 数字输入框     | 禁止纯点按批准（跨设备）                                         | 客户端 UI 面（本单交付协议与命令面） |
 
 **同设备降级**（Microsoft same-device 先例）：发起方 = 审批方时，确认退化为普通
 Approve/Deny（无数字、无推送）——用户就在这块屏幕前，输数字无意义。降级确认仍走同一台账
@@ -91,14 +91,14 @@ Approve/Deny（无数字、无推送）——用户就在这块屏幕前，输�
 
 ## 路由（`/api/v1/nm/*`，全部 Bearer）
 
-| 路由 | 方向 | 语义 |
-| --- | --- | --- |
-| `PUT /nm/pubkey` | 审批方 | 登记/替换本设备验签公钥 |
-| `POST /nm/challenges` | 发起方 | 创建挑战（频控 + 静默期前置检查） |
-| `GET /nm/challenges/inbox` | 审批方 | 我的待决挑战（轮询不消费，应答或过期才终态） |
-| `POST /nm/challenges/{txid}/response` | 审批方 | 提交签名决策（一次性；二次提交 = 409 replay rejected） |
-| `GET /nm/challenges/{txid}` | 发起方 | 决策状态（终态带签名回执，供本地独立验签） |
-| `GET /nm/alerts` | 所有设备 | panic 告警（读后删） |
+| 路由                                  | 方向     | 语义                                                   |
+| ------------------------------------- | -------- | ------------------------------------------------------ |
+| `PUT /nm/pubkey`                      | 审批方   | 登记/替换本设备验签公钥                                |
+| `POST /nm/challenges`                 | 发起方   | 创建挑战（频控 + 静默期前置检查）                      |
+| `GET /nm/challenges/inbox`            | 审批方   | 我的待决挑战（轮询不消费，应答或过期才终态）           |
+| `POST /nm/challenges/{txid}/response` | 审批方   | 提交签名决策（一次性；二次提交 = 409 replay rejected） |
+| `GET /nm/challenges/{txid}`           | 发起方   | 决策状态（终态带签名回执，供本地独立验签）             |
+| `GET /nm/alerts`                      | 所有设备 | panic 告警（读后删）                                   |
 
 ## 客户端面
 
@@ -112,16 +112,16 @@ Approve/Deny（无数字、无推送）——用户就在这块屏幕前，输�
 
 ## 验收（双设备 E2E，`server/src/api/number_matching.rs` tests）
 
-| # | 场景 | 测试 |
-| --- | --- | --- |
-| 1 | 正确数字放行（含 E2EE 拆信封 + 双层验签） | `dual_device_e2e_correct_digit_approves` |
-| 2 | 错数字拒绝（计数）+ 错 3 次作废 | `wrong_digit_is_refused_and_three_strikes_fail` |
-| 3 | 超 TTL 作废（收件箱扫除 + 迟到应答拒绝） | `expired_challenge_is_invalidated` |
-| 4 | 重放拦截 | `replayed_response_is_rejected` |
-| 5 | 拒绝广播（发起方/旁观者收到、提交者不收、读后删） | `panic_rejection_broadcasts_alerts_to_every_other_device` |
-| 6 | 频控 / 静默期 / approve 清零 | `challenge_rate_limit…`、`consecutive_denials…`、`approve_resets…` |
-| 7 | 同设备降级 | `same_device_downgrade_skips_the_number` |
-| 8 | 越权应答/轮询、伪造签名、未登记设备、重复 txid、未鉴权 | `cross_device…`、`forged_signature…`、`duplicate_txid…`、`unauthenticated…` |
+| #   | 场景                                                   | 测试                                                                        |
+| --- | ------------------------------------------------------ | --------------------------------------------------------------------------- |
+| 1   | 正确数字放行（含 E2EE 拆信封 + 双层验签）              | `dual_device_e2e_correct_digit_approves`                                    |
+| 2   | 错数字拒绝（计数）+ 错 3 次作废                        | `wrong_digit_is_refused_and_three_strikes_fail`                             |
+| 3   | 超 TTL 作废（收件箱扫除 + 迟到应答拒绝）               | `expired_challenge_is_invalidated`                                          |
+| 4   | 重放拦截                                               | `replayed_response_is_rejected`                                             |
+| 5   | 拒绝广播（发起方/旁观者收到、提交者不收、读后删）      | `panic_rejection_broadcasts_alerts_to_every_other_device`                   |
+| 6   | 频控 / 静默期 / approve 清零                           | `challenge_rate_limit…`、`consecutive_denials…`、`approve_resets…`          |
+| 7   | 同设备降级                                             | `same_device_downgrade_skips_the_number`                                    |
+| 8   | 越权应答/轮询、伪造签名、未登记设备、重复 txid、未鉴权 | `cross_device…`、`forged_signature…`、`duplicate_txid…`、`unauthenticated…` |
 
 ## 关联
 

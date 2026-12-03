@@ -190,7 +190,10 @@ const sidebar = [
         link: "/design/principal-action",
       },
       { text: "Cross-Process Session Center", link: "/design/session-center" },
-      { text: "Number Matching Authorization", link: "/design/number-matching" },
+      {
+        text: "Number Matching Authorization",
+        link: "/design/number-matching",
+      },
       {
         text: "Desktop Fill Injection (Windows)",
         link: "/design/desktop-fill",
