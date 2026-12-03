@@ -568,8 +568,10 @@ async fn identity_update_type_matrix_and_optional_field_normalization() {
     .unwrap();
     assert_eq!(resp.error.as_deref(), Some("Identity not found"));
 }
-/// get/set/clear_active_identity report loudly when db_path cannot be opened
-/// (the from_file/migrate error arms).
+/// get_active_identity reports loudly when db_path cannot be opened (the
+/// from_file/migrate error arms). V1-SESSION-007: set/clear go through the
+/// service layer and validate against the service's own vault — they no
+/// longer touch db_path, so a broken db_path cannot fail them.
 #[tokio::test]
 async fn active_identity_commands_report_db_failures() {
     let app = mock_app();
@@ -597,6 +599,8 @@ async fn active_identity_commands_report_db_failures() {
         resp.error
     );
 
+    // set/clear ignore the broken db_path: the service validates against its
+    // vault, so set with an unknown identity is a domain error, clear succeeds.
     let resp = set_active_identity(uuid::Uuid::new_v4().to_string(), state())
         .await
         .unwrap();
@@ -604,22 +608,15 @@ async fn active_identity_commands_report_db_failures() {
     assert!(
         resp.error
             .as_deref()
-            .is_some_and(|e| e.contains("not a database")),
+            .is_some_and(|e| e.contains("Identity not found")),
         "got: {:?}",
         resp.error
     );
 
     let resp = clear_active_identity(state()).await.unwrap();
-    assert!(!resp.success);
-    assert!(
-        resp.error
-            .as_deref()
-            .is_some_and(|e| e.contains("not a database")),
-        "got: {:?}",
-        resp.error
-    );
+    assert!(resp.success, "{:?}", resp.error);
 
-    // A nonexistent directory: from_file's connect fails outright.
+    // A nonexistent directory: from_file's connect fails outright (get only).
     {
         let state = app.state::<AppState>();
         *state.db_path.lock().await = Some("/nonexistent-dir-for-persona-tests/x.db".to_string());
@@ -880,9 +877,9 @@ async fn get_active_identity_without_db_path_degrades_loudly() {
     );
 }
 /// The precondition arms of the three active-identity commands: not
-/// initialized, locked, an illegal UUID, and a missing db_path — plus the
-/// success path of clear_active_identity (previously only the failure paths
-/// were covered).
+/// initialized, locked, an illegal UUID, and the db_path split after
+/// V1-SESSION-007 — set/clear ride the service layer and keep working without
+/// db_path, while get (still db-backed) reports the missing path.
 #[tokio::test]
 async fn active_identity_precondition_matrix() {
     // Not initialized: the None-service arm stops set before UUID parsing.
@@ -908,7 +905,7 @@ async fn active_identity_precondition_matrix() {
         .unwrap();
     assert_eq!(resp.error.as_deref(), Some("Service is locked"));
 
-    // Unlocked: UUID parsing comes before the db_path check, and an illegal UUID takes its own error arm.
+    // Unlocked: UUID parsing comes before the service call, and an illegal UUID takes its own error arm.
     let (app, identity_id) = app_with_identity().await;
     let resp = set_active_identity("bad-uuid".to_string(), app.state::<AppState>())
         .await
@@ -916,7 +913,8 @@ async fn active_identity_precondition_matrix() {
     assert!(!resp.success);
     assert_eq!(resp.error.as_deref(), Some("Invalid identity UUID format"));
 
-    // A missing db_path: set/clear both land on the same ApiResponse error.
+    // V1-SESSION-007: a missing db_path no longer blocks set/clear (the
+    // service owns the switch), but get still needs it.
     let original_db_path = {
         let state = app.state::<AppState>();
         let path = state.db_path.lock().await.clone();
@@ -926,21 +924,20 @@ async fn active_identity_precondition_matrix() {
     let resp = set_active_identity(identity_id.clone(), app.state::<AppState>())
         .await
         .unwrap();
-    assert!(!resp.success);
-    assert_eq!(
-        resp.error.as_deref(),
-        Some("Database path unavailable. Initialize the service first.")
-    );
+    assert!(resp.success, "{:?}", resp.error);
     let resp = clear_active_identity(app.state::<AppState>())
         .await
         .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
+    let resp = get_active_identity(app.state::<AppState>()).await.unwrap();
     assert!(!resp.success);
     assert_eq!(
         resp.error.as_deref(),
         Some("Database path unavailable. Initialize the service first.")
     );
 
-    // After the recovery path, clear walks the full success chain (ensure_workspace -> clear the pointer -> persist).
+    // Restore db_path: the service's writes are visible to get — set persists
+    // the pointer, clear removes it again.
     {
         let state = app.state::<AppState>();
         *state.db_path.lock().await = Some(original_db_path);
@@ -949,6 +946,8 @@ async fn active_identity_precondition_matrix() {
         .await
         .unwrap();
     assert!(resp.success, "{:?}", resp.error);
+    let resp = get_active_identity(app.state::<AppState>()).await.unwrap();
+    assert_eq!(resp.data, Some(Some(identity_id.clone())));
     let resp = clear_active_identity(app.state::<AppState>())
         .await
         .unwrap();

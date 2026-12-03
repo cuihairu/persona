@@ -363,20 +363,22 @@ pub async fn get_active_identity(
     ))
 }
 
-/// Set the active identity ID for this workspace.
+/// Set the active identity ID for this workspace (V1-SESSION-007: the
+/// service layer owns the switch — persona validation, the one-transaction
+/// write of the workspace authority + shared-row snapshot, and the contracted
+/// audit. The UI only updates after this returns success; on any failure the
+/// persisted state keeps the old persona).
 #[command(rename_all = "snake_case")]
 pub async fn set_active_identity(
     identity_id: String,
     state: State<'_, AppState>,
 ) -> std::result::Result<ApiResponse<bool>, String> {
-    let service_unlocked = {
-        let guard = state.service.lock().await;
-        match guard.as_ref() {
-            Some(service) => service.is_unlocked(),
-            None => return Ok(ApiResponse::error("Service not initialized".to_string())),
-        }
+    let guard = state.service.lock().await;
+    let service = match guard.as_ref() {
+        Some(service) => service,
+        None => return Ok(ApiResponse::error("Service not initialized".to_string())),
     };
-    if !service_unlocked {
+    if !service.is_unlocked() {
         return Ok(ApiResponse::error("Service is locked".to_string()));
     }
 
@@ -384,44 +386,33 @@ pub async fn set_active_identity(
         Uuid::from_str(&identity_id).map_err(|_| "Invalid identity UUID format".to_string())
     );
 
-    let db_path = db_path_or_return!(state);
-
-    let db = open_db_or_return!(db_path);
-
-    let workspace_path = workspace_path_for_db_path(&db_path);
-    let repo = WorkspaceRepository::new(db.clone());
-    let mut ws = workspace_or_return!(db, workspace_path);
-    ws.switch_identity(identity_id);
-    ok_or_error_response!(repo.update(&ws).await);
+    ok_or_error_response!(service
+        .set_active_identity(identity_id)
+        .await
+        .map_err(|e| e.to_string()));
 
     Ok(ApiResponse::success(true))
 }
 
-/// Clear the active identity for this workspace.
+/// Clear the active identity for this workspace (service-owned since
+/// V1-SESSION-007 — same contract as [`set_active_identity`]).
 #[command]
 pub async fn clear_active_identity(
     state: State<'_, AppState>,
 ) -> std::result::Result<ApiResponse<bool>, String> {
-    let service_unlocked = {
-        let guard = state.service.lock().await;
-        match guard.as_ref() {
-            Some(service) => service.is_unlocked(),
-            None => return Ok(ApiResponse::error("Service not initialized".to_string())),
-        }
+    let guard = state.service.lock().await;
+    let service = match guard.as_ref() {
+        Some(service) => service,
+        None => return Ok(ApiResponse::error("Service not initialized".to_string())),
     };
-    if !service_unlocked {
+    if !service.is_unlocked() {
         return Ok(ApiResponse::error("Service is locked".to_string()));
     }
 
-    let db_path = db_path_or_return!(state);
-
-    let db = open_db_or_return!(db_path);
-
-    let workspace_path = workspace_path_for_db_path(&db_path);
-    let repo = WorkspaceRepository::new(db.clone());
-    let mut ws = workspace_or_return!(db, workspace_path);
-    ws.clear_active_identity();
-    ok_or_error_response!(repo.update(&ws).await);
+    ok_or_error_response!(service
+        .clear_active_identity()
+        .await
+        .map_err(|e| e.to_string()));
 
     Ok(ApiResponse::success(true))
 }
