@@ -195,7 +195,7 @@ message, and every vault-touching message converges on `open_unlocked_service` �
 `new_service` already carries the gate, so a lock refuses before any password source is
 read. `get_suggestions` reads repos directly (titles and usernames are still vault
 output) and rides the same gate. Bridge children declare `set_session_armer("bridge")`
-so `armed_by` stays truthful. `status` is a face that *reports* the shared row's state,
+so `armed_by` stays truthful. `status` is a face that _reports_ the shared row's state,
 not a protected request — it is built with the ungated constructor
 (`new_service_base`) and treats the gate's verdict as the answer: a lock set by any
 host surfaces as `locked: true` (the extension's locked CTA reads this face), and a
@@ -223,14 +223,14 @@ its bare-connection form, `PersonaService::ensure_shared_session_unlocked_on(&Da
 
 ## Mapping to tickets
 
-| Contract clause                                                                   | Implementing ticket                      | Acceptance anchor                                                                             |
-| --------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Ruling 3 (table + epoch + per-request re-read)                                    | `V1-SESSION-003`                         | old DB migrates, two connections observe advancement, state store holds session metadata only |
-| Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004`                         | one lock clears everything, repeat calls safe                                                 |
-| Unified predicate and timeout source (incl. the "never" tier)                     | `V1-SESSION-005`                         | same config, same result                                                                      |
-| identity_id semantics / does Connect follow                                       | `V1-SESSION-002` (decided, see Ruling 5); `V1-SESSION-009` (enforcement) | written down + enforcement test `connect_read_scope_is_independent_of_active_identity`        |
-| CLI / Bridge / Agent enforce this contract                                        | `V1-SESSION-010/011/012`                 | next protected request returns the contracted A1/A2 result (CLI, Bridge, and SSH Agent all enforced — see the three "where it executes" paragraphs above) |
-| Approval primitive merge and desktop approval                                     | `V1-SESSION-013/014`                     | A5/S16                                                                                        |
+| Contract clause                                                                   | Implementing ticket                                                      | Acceptance anchor                                                                                                                                         |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ruling 3 (table + epoch + per-request re-read)                                    | `V1-SESSION-003`                                                         | old DB migrates, two connections observe advancement, state store holds session metadata only                                                             |
+| Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004`                                                         | one lock clears everything, repeat calls safe                                                                                                             |
+| Unified predicate and timeout source (incl. the "never" tier)                     | `V1-SESSION-005`                                                         | same config, same result                                                                                                                                  |
+| identity_id semantics / does Connect follow                                       | `V1-SESSION-002` (decided, see Ruling 5); `V1-SESSION-009` (enforcement) | written down + enforcement test `connect_read_scope_is_independent_of_active_identity`                                                                    |
+| CLI / Bridge / Agent enforce this contract                                        | `V1-SESSION-010/011/012`                                                 | next protected request returns the contracted A1/A2 result (CLI, Bridge, and SSH Agent all enforced — see the three "where it executes" paragraphs above) |
+| Approval primitive merge and desktop approval                                     | `V1-SESSION-013/014`                                                     | A5/S16                                                                                                                                                    |
 
 ## Explicit non-goals and open points
 
