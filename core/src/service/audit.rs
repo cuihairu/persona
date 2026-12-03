@@ -116,58 +116,98 @@ impl PersonaService {
         error: Option<String>,
         metadata: Option<(&'static str, String)>,
     ) {
-        let action_kind = action.clone();
-        let mut log = AuditLog::new(action, resource_type, success)
+        let mut log = AuditLog::new(action.clone(), resource_type, success)
             .with_user_id(self.current_user.map(|u| u.to_string()))
             .with_error_message(error);
         if let Some((key, value)) = metadata {
             log = log.with_metadata(key.to_string(), value);
         }
-        if let Some(id) = identity_or_cred {
-            // Always store the raw resource identifier so deletion events can still be recorded
-            // without violating foreign key constraints.
-            log = log.with_resource_id(Some(id.to_string()));
+        let log = apply_resource_reference(log, &action, identity_or_cred, identity_id);
+        self.write_audit_row(log).await;
+    }
 
-            match action_kind {
-                AuditAction::IdentityDeleted => {
-                    // Identity no longer exists; don't set FK-backed fields.
-                }
-                AuditAction::PasskeyCreated
-                | AuditAction::PasskeyViewed
-                | AuditAction::PasskeyAsserted
-                | AuditAction::PasskeyExported
-                | AuditAction::PasskeyDeleted
-                | AuditAction::ConnectTokenCreated
-                | AuditAction::ConnectTokenRevoked
-                | AuditAction::ConnectTokenUsed => {
-                    // Passkey/Connect token ids are not credential/identity FKs;
-                    // resource_id carries the primary key, identity context only.
-                    if let Some(identity_id_val) = identity_id {
-                        log = log.with_identity_id(Some(identity_id_val));
-                    }
-                }
-                AuditAction::CredentialDeleted => {
-                    // Credential no longer exists; keep identity context if available.
-                    if let Some(identity_id_val) = identity_id {
-                        log = log.with_identity_id(Some(identity_id_val));
-                    }
-                }
-                _ => {
-                    // If identity_id provided, treat `id` as credential_id; else treat `id` as identity_id.
-                    if let Some(identity_id_val) = identity_id {
-                        log = log
-                            .with_identity_id(Some(identity_id_val))
-                            .with_credential_id(Some(id));
-                    } else {
-                        log = log.with_identity_id(Some(id));
-                    }
-                }
-            }
-        }
+    /// Same as [`Self::log_audit`] plus the structured ruling principal
+    /// (V1-AUDIT-001): the caller-class label ("local_session", ...) is
+    /// recorded with the event so authorization-relevant actions stay
+    /// attributable (V1-SESSION-006 uses it for the persona switch surface).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn log_audit_with_principal(
+        &self,
+        action: AuditAction,
+        resource_type: ResourceType,
+        success: bool,
+        identity_or_cred: Option<Uuid>,
+        identity_id: Option<Uuid>,
+        error: Option<String>,
+        principal: &str,
+    ) {
+        let log = AuditLog::new(action.clone(), resource_type, success)
+            .with_user_id(self.current_user.map(|u| u.to_string()))
+            .with_error_message(error)
+            .with_principal(Some(principal.to_string()));
+        let log = apply_resource_reference(log, &action, identity_or_cred, identity_id);
+        self.write_audit_row(log).await;
+    }
+
+    /// Shared audit tail: persist locally (source of record), then best-effort
+    /// remote replication (see events::Emitter).
+    async fn write_audit_row(&self, log: AuditLog) {
         let _ = self.audit_repo.create(&log).await;
-        // Best-effort remote replication (see events::Emitter): the local audit store is the source of record
         if let Some(emitter) = &self.event_emitter {
             emitter.emit(&log);
         }
     }
+}
+
+/// Shared resource-reference policy of the audit helpers: always store the raw
+/// resource identifier so deletion events can still be recorded without
+/// violating foreign key constraints, and attach FK-backed fields only where
+/// the action semantics allow it.
+fn apply_resource_reference(
+    mut log: AuditLog,
+    action: &AuditAction,
+    identity_or_cred: Option<Uuid>,
+    identity_id: Option<Uuid>,
+) -> AuditLog {
+    let Some(id) = identity_or_cred else {
+        return log;
+    };
+    log = log.with_resource_id(Some(id.to_string()));
+
+    match action {
+        AuditAction::IdentityDeleted => {
+            // Identity no longer exists; don't set FK-backed fields.
+        }
+        AuditAction::PasskeyCreated
+        | AuditAction::PasskeyViewed
+        | AuditAction::PasskeyAsserted
+        | AuditAction::PasskeyExported
+        | AuditAction::PasskeyDeleted
+        | AuditAction::ConnectTokenCreated
+        | AuditAction::ConnectTokenRevoked
+        | AuditAction::ConnectTokenUsed => {
+            // Passkey/Connect token ids are not credential/identity FKs;
+            // resource_id carries the primary key, identity context only.
+            if let Some(identity_id_val) = identity_id {
+                log = log.with_identity_id(Some(identity_id_val));
+            }
+        }
+        AuditAction::CredentialDeleted => {
+            // Credential no longer exists; keep identity context if available.
+            if let Some(identity_id_val) = identity_id {
+                log = log.with_identity_id(Some(identity_id_val));
+            }
+        }
+        _ => {
+            // If identity_id provided, treat `id` as credential_id; else treat `id` as identity_id.
+            if let Some(identity_id_val) = identity_id {
+                log = log
+                    .with_identity_id(Some(identity_id_val))
+                    .with_credential_id(Some(id));
+            } else {
+                log = log.with_identity_id(Some(id));
+            }
+        }
+    }
+    log
 }

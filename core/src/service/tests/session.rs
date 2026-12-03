@@ -672,28 +672,128 @@ async fn session_row_holds_only_contracted_metadata() {
     );
 }
 
-/// Identity snapshot observability (semantic owner 002/006): the service
-/// layer writes it, an independent connection reads it back.
+/// V1-SESSION-006: setting the active persona moves both surfaces (workspace
+/// authority + shared-row snapshot) in one transaction; an independent
+/// connection observes it; the contracted `identity_switched` audit is
+/// principal-tagged (V1-AUDIT-001).
 #[tokio::test]
-async fn identity_snapshot_is_observable_across_connections() {
+async fn set_active_identity_moves_both_surfaces_and_audits() {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::from_file(dir.path().join("identity.vault"))
         .await
         .unwrap();
     db.migrate().await.unwrap();
-    let service = PersonaService::new(db).await.unwrap();
+    let mut service = PersonaService::new(db.clone()).await.unwrap();
     let watcher_db = Database::from_file(dir.path().join("identity.vault"))
         .await
         .unwrap();
     let watcher = PersonaService::new(watcher_db).await.unwrap();
 
-    service.set_session_identity(Some("id-1")).await.unwrap();
-    let row = watcher.observe_session_state().await.unwrap();
-    assert_eq!(row.identity_id.as_deref(), Some("id-1"));
+    service.unlock("master-pin", &[0u8; 32]).unwrap();
+    // A workspace row so the authority surface is exercised too.
+    let workspace_repo = WorkspaceRepository::new(db.clone());
+    workspace_repo
+        .create(&crate::models::Workspace::new(
+            "/tmp/s006-ws",
+            "S006".to_string(),
+        ))
+        .await
+        .unwrap();
+    let identity = service
+        .create_identity("alpha".to_string(), crate::models::IdentityType::Personal)
+        .await
+        .unwrap();
 
-    service.set_session_identity(None).await.unwrap();
+    service.set_active_identity(identity.id).await.unwrap();
+
+    // Workspace authority moved.
+    let ws = Repository::find_all(&workspace_repo)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(ws.active_identity_id, Some(identity.id));
+    // Shared-row snapshot moved, observed by the independent connection.
+    let row = watcher.observe_session_state().await.unwrap();
+    assert_eq!(row.identity_id, Some(identity.id.to_string()));
+    // Contracted audit: identity_switched, principal-tagged.
+    let audits = service
+        .audit_repo
+        .find_by_action(&AuditAction::IdentitySwitched)
+        .await
+        .unwrap();
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0].principal.as_deref(), Some("local_session"));
+    assert_eq!(audits[0].identity_id, Some(identity.id));
+
+    service.clear_active_identity().await.unwrap();
+    let ws = Repository::find_all(&workspace_repo)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(ws.active_identity_id, None);
     let row = watcher.observe_session_state().await.unwrap();
     assert_eq!(row.identity_id, None);
+    let audits = service
+        .audit_repo
+        .find_by_action(&AuditAction::IdentitySwitched)
+        .await
+        .unwrap();
+    assert_eq!(audits.len(), 2);
+}
+
+/// V1-SESSION-006: an unknown persona and a locked service are both refused
+/// with the old value retained on every surface.
+#[tokio::test]
+async fn set_active_identity_rejects_unknown_identity_and_locked_service() {
+    let (_db, mut service) = unlocked_service().await;
+    let workspace_repo = WorkspaceRepository::new(_db.clone());
+    workspace_repo
+        .create(&crate::models::Workspace::new(
+            "/tmp/s006-r",
+            "R".to_string(),
+        ))
+        .await
+        .unwrap();
+    let identity = service
+        .create_identity("keep".to_string(), crate::models::IdentityType::Personal)
+        .await
+        .unwrap();
+    service.set_active_identity(identity.id).await.unwrap();
+
+    // Unknown persona: refused, both surfaces keep the old value.
+    let ghost = uuid::Uuid::new_v4();
+    let err = service.set_active_identity(ghost).await.unwrap_err();
+    assert!(
+        err.downcast_ref::<crate::PersonaError>()
+            .is_some_and(|e| matches!(e, crate::PersonaError::IdentityNotFound(_))),
+        "unexpected error: {err:?}"
+    );
+    let ws = Repository::find_all(&workspace_repo)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(ws.active_identity_id, Some(identity.id));
+    let row = service.observe_session_state().await.unwrap();
+    assert_eq!(row.identity_id, Some(identity.id.to_string()));
+
+    // Locked service: refused, old value still retained (both surfaces).
+    service.lock().await;
+    let err = service.set_active_identity(identity.id).await.unwrap_err();
+    assert!(err
+        .downcast_ref::<crate::PersonaError>()
+        .is_some_and(|e| matches!(e, crate::PersonaError::AuthenticationFailed(_))));
+    let err = service.clear_active_identity().await.unwrap_err();
+    assert!(err
+        .downcast_ref::<crate::PersonaError>()
+        .is_some_and(|e| matches!(e, crate::PersonaError::AuthenticationFailed(_))));
+    let ws = Repository::find_all(&workspace_repo)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(ws.active_identity_id, Some(identity.id));
+    let watcher = PersonaService::new(_db.clone()).await.unwrap();
+    let row = watcher.observe_session_state().await.unwrap();
+    assert_eq!(row.identity_id, Some(identity.id.to_string()));
 }
 
 /// V1-SESSION-004: one `lock()` call sweeps everything — the manager-side
