@@ -346,3 +346,166 @@ async fn retrieve_attachment_decrypt_defensive_arms() {
         "{err}"
     );
 }
+
+#[tokio::test]
+async fn attachment_rulings_refuse_out_of_scope_upload_download_and_delete() {
+    use crate::authz::{AuthzContext, AuthzPrincipal};
+
+    let (db, mut service) = unlocked_service().await;
+    let dir = tempfile::tempdir().unwrap();
+    service
+        .init_attachment_storage(dir.path(), db.clone())
+        .await
+        .unwrap();
+
+    let identity_a = service
+        .create_identity("Attach A".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let identity_b = service
+        .create_identity("Attach B".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let cred = seed_credential(
+        &service,
+        identity_a.id,
+        "with files",
+        CredentialType::Password,
+    )
+    .await;
+
+    // Out-of-scope token (identity B only) and an agent key bound to the
+    // very credential under test.
+    let token_b = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity_b.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+        },
+    };
+    let token_a = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity_a.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read],
+        },
+    };
+    let agent = AuthzPrincipal::AgentKey {
+        credential_id: cred.id,
+        identity_id: identity_a.id,
+    };
+
+    let file_path = dir.path().join("seed.txt");
+    std::fs::write(&file_path, b"attachment-bytes").unwrap();
+
+    // 1. Upload refused: no metadata row, no blob, no side effect.
+    let err = service
+        .attach_file_as(&token_b, AuthzContext::CONNECT, cred.id, &file_path, false)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+    assert!(service.get_attachments(&cred.id).await.unwrap().is_empty());
+
+    // Local upload through the same path still works.
+    let attachment_id = service
+        .attach_file_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            cred.id,
+            &file_path,
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("local attach must pass: {e}"));
+
+    // 2. Listing and single metadata read refused out of scope.
+    for label in ["list", "single"] {
+        let err = if label == "list" {
+            service
+                .get_attachments_as(&token_b, AuthzContext::CONNECT, &cred.id)
+                .await
+                .unwrap_err()
+        } else {
+            service
+                .get_attachment_as(&token_b, AuthzContext::CONNECT, &attachment_id)
+                .await
+                .unwrap_err()
+        };
+        assert!(
+            matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("outside token scope")),
+            "{label}: {err}"
+        );
+    }
+
+    // 3. Download refused before any byte or key material is touched.
+    let err = service
+        .retrieve_attachment_as(&token_b, AuthzContext::CONNECT, &attachment_id, false)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("outside token scope")),
+        "{err}"
+    );
+    // Export-to-file is refused too and writes nothing to disk.
+    let out_path = dir.path().join("must-not-exist.txt");
+    service
+        .save_attachment_as(
+            &token_b,
+            AuthzContext::CONNECT,
+            &attachment_id,
+            &out_path,
+            false,
+        )
+        .await
+        .unwrap_err();
+    assert!(!out_path.exists(), "refused export must not write a file");
+
+    // 4. Delete refused: the blob and row stay intact.
+    service
+        .delete_attachment_as(&token_b, AuthzContext::CONNECT, &attachment_id)
+        .await
+        .unwrap_err();
+    service
+        .delete_attachment_as(&agent, AuthzContext::AGENT, &attachment_id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        service.get_attachments(&cred.id).await.unwrap().len(),
+        1,
+        "refused deletes must not remove the attachment"
+    );
+    assert_eq!(
+        service
+            .retrieve_attachment(&attachment_id, false)
+            .await
+            .unwrap(),
+        b"attachment-bytes"
+    );
+
+    // 5. In-scope token (Read verb, identity A) downloads through the same
+    // gate — legitimate callers keep their behavior.
+    let content = service
+        .retrieve_attachment_as(&token_a, AuthzContext::CONNECT, &attachment_id, false)
+        .await
+        .unwrap_or_else(|e| panic!("in-scope download must pass: {e}"));
+    assert_eq!(content, b"attachment-bytes");
+    let listed = service
+        .get_attachments_as(&token_a, AuthzContext::CONNECT, &cred.id)
+        .await
+        .unwrap_or_else(|e| panic!("in-scope list must pass: {e}"));
+    assert_eq!(listed.len(), 1);
+
+    // 6. Local delete through the same path still works.
+    service
+        .delete_attachment_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &attachment_id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("local delete must pass: {e}"));
+    assert!(service.get_attachments(&cred.id).await.unwrap().is_empty());
+}
