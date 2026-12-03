@@ -15,6 +15,14 @@ use uuid::Uuid;
 use super::keyring;
 use crate::config::CliConfig;
 
+/// The sync-management ruling (`V1-AUTHZ-013`): authorize/revoke are judged
+/// before any local or remote state changes — a denied principal never
+/// reaches a side effect. The CLI face always acts as the local session.
+pub(super) fn ensure_sync_ruling(action: persona_core::authz::AuthzAction) -> Result<()> {
+    persona_core::authz::ensure_sync_management_allowed(action)
+        .map_err(|e| anyhow::anyhow!("sync management denied: {}", e))
+}
+
 /// The vault db_path text (the keyring entry key; same key as the desktop token_store).
 fn db_key(config: &CliConfig) -> String {
     config.get_database_path().to_string_lossy().to_string()
@@ -193,6 +201,7 @@ pub(crate) async fn list_devices(config: &CliConfig) -> Result<()> {
 /// envelope with the target's public key and upload. An unauthorized local machine (envelope
 /// cannot be unwrapped) fails closed.
 pub(crate) async fn authorize(config: &CliConfig, target: &str) -> Result<()> {
+    ensure_sync_ruling(persona_core::authz::AuthzAction::Create)?;
     let identity = match local_device(config) {
         LocalDevice::Joined(identity) => identity,
         LocalDevice::NotJoined | LocalDevice::Corrupted => {
@@ -233,6 +242,7 @@ pub(crate) async fn authorize(config: &CliConfig, target: &str) -> Result<()> {
 
 /// Revoke a device (server-side deletion of the registration + envelope, idempotent). To revoke yourself, use leave.
 pub(crate) async fn revoke(config: &CliConfig, target: &str) -> Result<()> {
+    ensure_sync_ruling(persona_core::authz::AuthzAction::Delete)?;
     let identity = match local_device(config) {
         LocalDevice::Joined(identity) => identity,
         LocalDevice::NotJoined | LocalDevice::Corrupted => {

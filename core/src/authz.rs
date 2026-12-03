@@ -249,6 +249,13 @@ pub enum AuthzResource {
     /// refused outright for every non-local principal (no backup endpoint
     /// exists on the Connect or agent faces, and none may launder one).
     Backup,
+    /// The E2EE sync group management surface (`V1-AUTHZ-013`): authorizing
+    /// a device into the group, revoking a device, and rotating the group
+    /// key — judged per operation (authorize→create, revoke→delete,
+    /// rotate→update) and refused outright for every non-local principal:
+    /// the Connect data plane (read/use of credentials) must never be able
+    /// to trigger a membership or key-material change.
+    Sync,
     /// A specific identity.
     Identity { id: Uuid },
     /// A credential entry under a specific identity.
@@ -362,6 +369,32 @@ pub fn ensure_backup_management_allowed(action: AuthzAction) -> Result<()> {
     ensure_backup_management_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, action)
 }
 
+/// The sync-management ruling (`V1-AUTHZ-013`): authorizing a device into
+/// the E2EE sync group, revoking one, and rotating the group key are each
+/// judged as the corresponding write action on [`AuthzResource::Sync`].
+/// Pure like [`ensure_backup_management_as`] — the admin surfaces run
+/// outside the service (the admin API client talks to the sync server
+/// directly), so the calling edge consults this ruling before any local or
+/// remote state changes: a data-plane credential (connect token) can never
+/// trigger a membership or key-material change.
+pub fn ensure_sync_management_as(
+    principal: &AuthzPrincipal,
+    ctx: AuthzContext,
+    action: AuthzAction,
+) -> Result<()> {
+    match denied_error(&authorize(principal, &AuthzResource::Sync, action, &ctx)) {
+        Some(err) => Err(err.into()),
+        None => Ok(()),
+    }
+}
+
+/// The local-face convenience of [`ensure_sync_management_as`]: the
+/// desktop/CLI sync admin edges always act as [`AuthzPrincipal::LocalSession`]
+/// in the [`AuthzContext::LOCAL`] context.
+pub fn ensure_sync_management_allowed(action: AuthzAction) -> Result<()> {
+    ensure_sync_management_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, action)
+}
+
 /// The single policy decision point.
 pub fn authorize(
     principal: &AuthzPrincipal,
@@ -467,6 +500,9 @@ fn authorize_token(
         AuthzResource::Backup => AuthzDecision::Denied {
             reason: "connect tokens cannot manage backups".to_string(),
         },
+        AuthzResource::Sync => AuthzDecision::Denied {
+            reason: "connect tokens cannot manage sync".to_string(),
+        },
     }
 }
 
@@ -530,6 +566,7 @@ fn resource_label(resource: &AuthzResource) -> &'static str {
     match resource {
         AuthzResource::Vault => "the vault",
         AuthzResource::Backup => "vault backups",
+        AuthzResource::Sync => "the sync group",
         AuthzResource::Identity { .. } => "an identity",
         AuthzResource::Credential { .. } => "credential data",
         AuthzResource::Passkey { .. } => "a passkey",
@@ -662,6 +699,64 @@ mod tests {
         };
         for action in [Create, Update, Delete] {
             let err = ensure_backup_management_as(&agent, AuthzContext::AGENT, action)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("only support signing"),
+                "{action:?}: unexpected refusal: {err}"
+            );
+        }
+    }
+
+    /// The sync management ruling (`V1-AUTHZ-013`): authorize, revoke and
+    /// group-key rotation are three separate judgments on the sync group;
+    /// the local face passes all of them, while a data-plane credential
+    /// (connect token) and an agent key are refused on every one — a
+    /// credential reader must never be able to trigger a membership or
+    /// key-material change.
+    #[test]
+    fn sync_management_is_local_only_per_operation() {
+        use AuthzAction::{Create, Delete, Update};
+
+        // The local face: all three management operations pass.
+        for action in [Create, Update, Delete] {
+            ensure_sync_management_allowed(action)
+                .unwrap_or_else(|e| panic!("local {action:?} must be allowed: {e}"));
+        }
+
+        // A connect token (the data-plane credential) cannot authorize,
+        // revoke, or rotate — the write actions die at the verb gate, and
+        // even a read probe is refused by the explicit local-only arm.
+        let wide = ConnectTokenScope {
+            identities: vec![Uuid::new_v4()],
+            item_types: vec![crate::connect::token::ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+        };
+        let token = AuthzPrincipal::ConnectToken { scope: wide };
+        for action in [Create, Update, Delete] {
+            let err = ensure_sync_management_as(&token, AuthzContext::CONNECT, action)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("is not grantable to connect tokens"),
+                "{action:?}: unexpected refusal: {err}"
+            );
+        }
+        let err = ensure_sync_management_as(&token, AuthzContext::CONNECT, AuthzAction::Read)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("cannot manage sync"),
+            "read probe: unexpected refusal: {err}"
+        );
+
+        // An agent key has no sync face either (sign-only principal).
+        let agent = AuthzPrincipal::AgentKey {
+            credential_id: Uuid::new_v4(),
+            identity_id: Uuid::new_v4(),
+        };
+        for action in [Create, Update, Delete] {
+            let err = ensure_sync_management_as(&agent, AuthzContext::AGENT, action)
                 .unwrap_err()
                 .to_string();
             assert!(

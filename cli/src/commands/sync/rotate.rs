@@ -17,6 +17,9 @@ use crate::utils::prompt::PromptUi;
 
 /// Rotate the group key: re-enqueue all group credentials under the new group key and push (same semantics as the desktop).
 pub(crate) async fn rotate(config: &CliConfig, ui: &dyn PromptUi) -> Result<()> {
+    // Ruling first (`V1-AUTHZ-013`): a denied rotation never opens a session
+    // or touches key material.
+    super::devices::ensure_sync_ruling(persona_core::authz::AuthzAction::Update)?;
     let (sess, service) = session::open_sync_session(config, ui).await?;
     let master = service
         .get_master_encryption_service()

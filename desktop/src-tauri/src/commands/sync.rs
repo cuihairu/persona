@@ -4,6 +4,18 @@ use super::*;
 use base64::Engine as _;
 use persona_core::sync::remote::GroupKeyStore as _;
 
+/// Consult the sync-management ruling (`V1-AUTHZ-013`) at the admin command
+/// edge: authorize/revoke/rotate are each judged before any local or remote
+/// state changes, so a denied principal never reaches a side effect. The
+/// desktop face always acts as the local session — the judgment keeps the
+/// membership/key-material surface ruled (a data-plane credential would be
+/// refused at the PDP).
+fn sync_ruling_denial(action: persona_core::authz::AuthzAction) -> Option<String> {
+    persona_core::authz::ensure_sync_management_allowed(action)
+        .err()
+        .map(|e| e.to_string())
+}
+
 /// Read the sync-server config section of the current vault (a vault that
 /// cannot be opened or a missing row yields None — attach is a best-effort
 /// side path and must not block the unlock main path).
@@ -889,6 +901,9 @@ pub async fn sync_authorize(
     target_device_id: String,
     state: State<'_, AppState>,
 ) -> std::result::Result<ApiResponse<bool>, String> {
+    if let Some(msg) = sync_ruling_denial(persona_core::authz::AuthzAction::Create) {
+        return Ok(ApiResponse::error(format!("Sync authorize denied: {msg}")));
+    }
     if let Some(message) = require_unlocked(&state).await {
         return Ok(ApiResponse::error(message));
     }
@@ -1076,6 +1091,9 @@ pub async fn sync_revoke(
     target_device_id: String,
     state: State<'_, AppState>,
 ) -> std::result::Result<ApiResponse<bool>, String> {
+    if let Some(msg) = sync_ruling_denial(persona_core::authz::AuthzAction::Delete) {
+        return Ok(ApiResponse::error(format!("Sync revoke denied: {msg}")));
+    }
     if let Some(message) = require_unlocked(&state).await {
         return Ok(ApiResponse::error(message));
     }
@@ -1476,6 +1494,9 @@ pub async fn sync_status(
 pub async fn sync_rotate(
     state: State<'_, AppState>,
 ) -> std::result::Result<ApiResponse<SyncRotateReport>, String> {
+    if let Some(msg) = sync_ruling_denial(persona_core::authz::AuthzAction::Update) {
+        return Ok(ApiResponse::error(format!("Sync rotation denied: {msg}")));
+    }
     let session = match open_sync_session(&state).await {
         Ok(session) => session,
         Err(message) => return Ok(ApiResponse::error(message)),
