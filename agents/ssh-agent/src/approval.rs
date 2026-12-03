@@ -126,6 +126,24 @@ pub struct DesktopApprovalClient {
     timeout: std::time::Duration,
 }
 
+/// Windows stub: the desktop side binds a Unix domain socket, so there is no
+/// bridge to attach to yet (a named-pipe transport would be its own surface).
+/// `AutoApprovalHandler` keeps its shape and is always pure terminal here.
+#[cfg(not(unix))]
+pub struct DesktopApprovalClient;
+
+#[cfg(not(unix))]
+impl DesktopApprovalClient {
+    pub fn new(_socket_path: std::path::PathBuf) -> Self {
+        Self
+    }
+
+    /// Always absent on Windows: the caller falls back to the terminal.
+    pub async fn try_confirm(&self, _request: &ApprovalRequest) -> Result<Option<bool>> {
+        Ok(None)
+    }
+}
+
 #[cfg(unix)]
 impl DesktopApprovalClient {
     pub fn new(socket_path: std::path::PathBuf) -> Self {
