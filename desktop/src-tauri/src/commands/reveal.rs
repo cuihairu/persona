@@ -143,6 +143,74 @@ pub async fn reveal_credential_secret(
     }
 }
 
+/// Copy a single secret field of a credential (`V1-AUTHZ-006`).
+///
+/// Clipboard export is its own ruling: this command runs the same `Copy`
+/// gate as the bridge `copy` command (`ensure_credential_copy_allowed_as`)
+/// **before** any decryption, so a "reveal but do not copy" policy bites
+/// both faces alike — a denied copy never yields the plaintext. The wallet
+/// item-password guard mirrors `reveal_credential_secret`; the value comes
+/// back so the frontend keeps its clipboard write + auto-clear UX.
+#[command(rename_all = "snake_case")]
+pub async fn copy_credential_secret(
+    request: RevealSecretRequest,
+    state: State<'_, AppState>,
+) -> std::result::Result<ApiResponse<SecretRevealResponse>, String> {
+    let uuid = match Uuid::from_str(&request.credential_id) {
+        Ok(u) => u,
+        Err(_) => return Ok(ApiResponse::error("Invalid UUID format".to_string())),
+    };
+    let service_guard = state.service.lock().await;
+    let Some(service) = service_guard.as_ref() else {
+        return Ok(ApiResponse::error("Service not initialized".to_string()));
+    };
+    // The Copy ruling fires before the Read-gated disclosure.
+    if let Err(e) = service
+        .ensure_credential_copy_allowed_as(
+            &persona_core::authz::AuthzPrincipal::LocalSession,
+            persona_core::authz::AuthzContext::LOCAL,
+            &uuid,
+        )
+        .await
+    {
+        let (code, msg) = map_persona_error(&e);
+        return Ok(match code {
+            Some(code) => ApiResponse::error_with_code(code, msg),
+            None => ApiResponse::error(format!("Copy denied: {}", msg)),
+        });
+    }
+    match service.get_credential_data(&uuid).await {
+        Ok(Some(data)) => {
+            if let Some((code, msg)) =
+                ensure_item_password_ok(&data, &request.field, request.item_password.as_deref())
+            {
+                if code.is_empty() {
+                    return Ok(ApiResponse::error(msg));
+                }
+                return Ok(ApiResponse::error_with_code(code, msg));
+            }
+            match extract_secret_field(&data, &request.field) {
+                Ok(value) => Ok(ApiResponse::success(SecretRevealResponse {
+                    field: request.field,
+                    value,
+                })),
+                Err(msg) => Ok(ApiResponse::error(msg)),
+            }
+        }
+        Ok(None) => Ok(ApiResponse::error("Credential not found".to_string())),
+        Err(e) => {
+            let (code, msg) = map_persona_error(&e);
+            match code {
+                Some(code) => Ok(ApiResponse::error_with_code(code, msg)),
+                None => Ok(ApiResponse::error(format!(
+                    "Failed to copy secret: {}",
+                    msg
+                ))),
+            }
+        }
+    }
+}
+
 /// Set/replace an independent password for a wallet item (CryptoWallet only).
 /// The password is Argon2id-hashed and stored alongside the item ciphertext;
 /// the hint is a plaintext low-sensitivity field. Once set, revealing the

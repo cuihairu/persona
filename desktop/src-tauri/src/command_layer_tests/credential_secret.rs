@@ -440,3 +440,58 @@ fn credential_data_request_conversion_extras() {
         other => panic!("wrong variant: {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn copy_credential_secret_gates_before_disclosure_and_returns_the_value() {
+    let (app, identity_id) = app_with_identity().await;
+    let resp = create_credential(
+        password_credential_request(&identity_id),
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    let cred = resp.data.expect("credential created");
+
+    // Unlocked local session: the Copy ruling passes and the value comes
+    // back for the frontend clipboard write.
+    let resp = copy_credential_secret(
+        RevealSecretRequest {
+            credential_id: cred.id.clone(),
+            field: "password".to_string(),
+            item_password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
+    let copied = resp.data.expect("copy returned");
+    assert_eq!(copied.field, "password");
+    assert_eq!(copied.value, "s3cret-password");
+
+    // Unknown fields are rejected after the gate, same shape as reveal.
+    let resp = copy_credential_secret(
+        RevealSecretRequest {
+            credential_id: cred.id.clone(),
+            field: "not_a_field".to_string(),
+            item_password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(!resp.success, "unknown field must not copy");
+
+    // Unknown credential: NotFound, not a silent success.
+    let resp = copy_credential_secret(
+        RevealSecretRequest {
+            credential_id: uuid::Uuid::new_v4().to_string(),
+            field: "password".to_string(),
+            item_password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(!resp.success, "unknown credential must not copy");
+}

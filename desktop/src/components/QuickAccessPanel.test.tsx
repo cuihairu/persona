@@ -8,6 +8,7 @@ import type { Credential, Identity } from '@/types';
 jest.mock('@/utils/api', () => ({
   personaAPI: {
     revealCredentialSecret: jest.fn(),
+    copyCredentialSecret: jest.fn(),
     getTotpCode: jest.fn(),
     quickAccessOpenCredential: jest.fn(),
     desktopFillCredential: jest.fn(),
@@ -52,7 +53,9 @@ jest.mock('@/components/FaviconImg', () => () => null);
 
 const mockService = usePersonaService as jest.Mock;
 const mockCopy = jest.requireMock('@/utils/clipboard').copyToClipboardWithToast as jest.Mock;
-const mockReveal = personaAPI.revealCredentialSecret as jest.Mock;
+// copySecret routes through the backend Copy ruling (V1-AUTHZ-006);
+// REAUTH_REQUIRED / SERVICE_LOCKED semantics are unchanged.
+const mockCopyApi = personaAPI.copyCredentialSecret as jest.Mock;
 const mockTotp = personaAPI.getTotpCode as jest.Mock;
 const mockOpenCred = personaAPI.quickAccessOpenCredential as jest.Mock;
 const mockFill = personaAPI.desktopFillCredential as jest.Mock;
@@ -183,7 +186,7 @@ describe('components/QuickAccessPanel', () => {
 
   it('Enter copies the primary secret field of the active row', async () => {
     setup([credential({})]);
-    mockReveal.mockResolvedValue({ success: true, data: { field: 'password', value: 's3cret' } });
+    mockCopyApi.mockResolvedValue({ success: true, data: { field: 'password', value: 's3cret' } });
     render(<QuickAccessPanel />);
 
     fireEvent.change(screen.getByTestId('quick-access-input'), { target: { value: 'git' } });
@@ -192,7 +195,7 @@ describe('components/QuickAccessPanel', () => {
     fireEvent.keyDown(screen.getByTestId('quick-access-panel'), { key: 'Enter' });
 
     await waitFor(() => {
-      expect(mockReveal).toHaveBeenCalledWith('c1', 'password');
+      expect(mockCopyApi).toHaveBeenCalledWith('c1', 'password');
     });
     expect(mockCopy).toHaveBeenCalledWith('s3cret', '密码');
   });
@@ -209,7 +212,7 @@ describe('components/QuickAccessPanel', () => {
     await waitFor(() => {
       expect(mockCopy).toHaveBeenCalledWith('octocat', '用户名');
     });
-    expect(mockReveal).not.toHaveBeenCalled();
+    expect(mockCopyApi).not.toHaveBeenCalled();
   });
 
   it('arrow keys move the active row and ⌘O opens it in the main window', async () => {
@@ -250,7 +253,7 @@ describe('components/QuickAccessPanel', () => {
 
   it('surfaces a failed reveal instead of copying', async () => {
     setup([credential({})]);
-    mockReveal.mockResolvedValue({ success: false, error: 'Service is locked' });
+    mockCopyApi.mockResolvedValue({ success: false, error: 'Service is locked' });
     render(<QuickAccessPanel />);
 
     fireEvent.change(screen.getByTestId('quick-access-input'), { target: { value: 'git' } });
@@ -258,7 +261,7 @@ describe('components/QuickAccessPanel', () => {
 
     fireEvent.keyDown(screen.getByTestId('quick-access-panel'), { key: 'Enter' });
 
-    await waitFor(() => expect(mockReveal).toHaveBeenCalled());
+    await waitFor(() => expect(mockCopyApi).toHaveBeenCalled());
     expect(mockCopy).not.toHaveBeenCalled();
   });
 
@@ -331,7 +334,7 @@ describe('components/QuickAccessPanel', () => {
 
     fireEvent.keyDown(screen.getByTestId('quick-access-panel'), { key: 'Enter' });
 
-    expect(mockReveal).not.toHaveBeenCalled();
+    expect(mockCopyApi).not.toHaveBeenCalled();
     expect(mockCopy).not.toHaveBeenCalled();
   });
 
@@ -523,7 +526,7 @@ describe('components/QuickAccessPanel', () => {
 
   it('hover and click set the active row; double-click copies its primary secret', async () => {
     setup();
-    mockReveal.mockResolvedValue({ success: true, data: { field: 'password', value: 's3cret2' } });
+    mockCopyApi.mockResolvedValue({ success: true, data: { field: 'password', value: 's3cret2' } });
     render(<QuickAccessPanel />);
 
     fireEvent.change(screen.getByTestId('quick-access-input'), { target: { value: 'git' } });
@@ -536,7 +539,7 @@ describe('components/QuickAccessPanel', () => {
     fireEvent.click(items[1]);
     fireEvent.doubleClick(items[1]);
 
-    await waitFor(() => expect(mockReveal).toHaveBeenCalledWith('c2', 'password'));
+    await waitFor(() => expect(mockCopyApi).toHaveBeenCalledWith('c2', 'password'));
     expect(mockCopy).toHaveBeenCalledWith('s3cret2', '密码');
   });
 
@@ -546,7 +549,7 @@ describe('components/QuickAccessPanel', () => {
     ['CryptoWallet', 'wallet_private_key'],
   ])('Enter copies the %s primary secret field', async (type, field) => {
     setup([credential({ credential_type: type })]);
-    mockReveal.mockResolvedValue({ success: true, data: { field, value: 'topsecret' } });
+    mockCopyApi.mockResolvedValue({ success: true, data: { field, value: 'topsecret' } });
     render(<QuickAccessPanel />);
 
     fireEvent.change(screen.getByTestId('quick-access-input'), { target: { value: 'git' } });
@@ -554,13 +557,13 @@ describe('components/QuickAccessPanel', () => {
 
     fireEvent.keyDown(screen.getByTestId('quick-access-panel'), { key: 'Enter' });
 
-    await waitFor(() => expect(mockReveal).toHaveBeenCalledWith('c1', field));
+    await waitFor(() => expect(mockCopyApi).toHaveBeenCalledWith('c1', field));
     expect(mockCopy).toHaveBeenCalledWith('topsecret', '密码');
   });
 
   it('REAUTH_REQUIRED re-verifies and retries the reveal', async () => {
     setup([credential({})]);
-    mockReveal
+    mockCopyApi
       .mockResolvedValueOnce({ success: false, error_code: 'REAUTH_REQUIRED', error: '需要重新验证' })
       .mockResolvedValueOnce({ success: true, data: { field: 'password', value: 's3cret' } });
     mockRequestReauth.mockResolvedValueOnce(true);
@@ -571,14 +574,14 @@ describe('components/QuickAccessPanel', () => {
 
     fireEvent.keyDown(screen.getByTestId('quick-access-panel'), { key: 'Enter' });
 
-    await waitFor(() => expect(mockReveal).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockCopyApi).toHaveBeenCalledTimes(2));
     expect(mockRequestReauth).toHaveBeenCalledTimes(1);
     expect(mockCopy).toHaveBeenCalledWith('s3cret', '密码');
   });
 
   it('declined re-verification leaves the secret unrevealed', async () => {
     setup([credential({})]);
-    mockReveal.mockResolvedValue({ success: false, error_code: 'REAUTH_REQUIRED', error: '需要重新验证' });
+    mockCopyApi.mockResolvedValue({ success: false, error_code: 'REAUTH_REQUIRED', error: '需要重新验证' });
     mockRequestReauth.mockResolvedValueOnce(false);
     render(<QuickAccessPanel />);
 
@@ -588,13 +591,13 @@ describe('components/QuickAccessPanel', () => {
     fireEvent.keyDown(screen.getByTestId('quick-access-panel'), { key: 'Enter' });
 
     await waitFor(() => expect(mockRequestReauth).toHaveBeenCalledTimes(1));
-    expect(mockReveal).toHaveBeenCalledTimes(1);
+    expect(mockCopyApi).toHaveBeenCalledTimes(1);
     expect(mockCopy).not.toHaveBeenCalled();
   });
 
   it('SERVICE_LOCKED surfaces the lock hint instead of copying', async () => {
     setup([credential({})]);
-    mockReveal.mockResolvedValue({ success: false, error_code: 'SERVICE_LOCKED', error: '服务已锁定' });
+    mockCopyApi.mockResolvedValue({ success: false, error_code: 'SERVICE_LOCKED', error: '服务已锁定' });
     render(<QuickAccessPanel />);
 
     fireEvent.change(screen.getByTestId('quick-access-input'), { target: { value: 'git' } });
@@ -602,7 +605,7 @@ describe('components/QuickAccessPanel', () => {
 
     fireEvent.keyDown(screen.getByTestId('quick-access-panel'), { key: 'Enter' });
 
-    await waitFor(() => expect(mockReveal).toHaveBeenCalled());
+    await waitFor(() => expect(mockCopyApi).toHaveBeenCalled());
     expect(mockCopy).not.toHaveBeenCalled();
   });
 });

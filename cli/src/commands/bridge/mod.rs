@@ -496,6 +496,20 @@ async fn handle_request(
                 ));
             }
 
+            // Clipboard export is its own ruling (`V1-AUTHZ-006`): the copy
+            // gate judges the row-matched credential before any field is
+            // resolved or decrypted — the same decision the desktop copy
+            // command runs, so a "reveal but do not copy" policy bites both
+            // faces alike.
+            use persona_core::authz::{AuthzContext, AuthzPrincipal};
+            service
+                .ensure_credential_copy_allowed_as(
+                    &AuthzPrincipal::LocalSession,
+                    AuthzContext::LOCAL,
+                    &item_id,
+                )
+                .await?;
+
             let text = match field.as_str() {
                 // Custom fields are addressed as `custom:<field-id>` (ids
                 // come from get_item_detail's fields[]). Concealed values

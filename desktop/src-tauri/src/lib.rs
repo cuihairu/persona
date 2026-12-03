@@ -523,6 +523,7 @@ pub fn build<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::App<R> {
             commands::passkey_export_private_key,
             commands::export_identity,
             commands::reveal_credential_secret,
+            commands::copy_credential_secret,
             commands::reauth_verify,
             commands::report_frontend_error,
         ])

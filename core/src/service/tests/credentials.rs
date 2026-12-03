@@ -1124,3 +1124,157 @@ async fn write_rulings_judge_the_concrete_target_and_refusals_change_nothing() {
     assert_eq!(rows, 1, "{label}: identity_a keeps exactly its own row");
     assert_eq!(created, 2, "{label}: only the local create audited");
 }
+
+#[tokio::test]
+async fn copy_is_a_distinct_ruling_from_reveal_and_both_faces_gate_through_it() {
+    use crate::authz::{authorize, AuthzAction, AuthzContext, AuthzPrincipal, AuthzResource};
+
+    // Ruling level: copy is decidable and separable from read — local
+    // allowed (v1 parity), tokens never (copy is not a remote verb), agent
+    // keys sign-only.
+    let resource = AuthzResource::Credential {
+        identity_id: Uuid::new_v4(),
+        credential_type: CredentialType::Password,
+    };
+    for ctx in [AuthzContext::LOCAL, AuthzContext::CONNECT] {
+        let d = authorize(
+            &AuthzPrincipal::LocalSession,
+            &resource,
+            AuthzAction::Copy,
+            &ctx,
+        );
+        assert!(matches!(d, crate::authz::AuthzDecision::Allowed), "{d:?}");
+    }
+    let token = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![],
+            item_types: vec![],
+            verbs: vec![ConnectVerb::Read, ConnectVerb::Use],
+        },
+    };
+    let d = authorize(&token, &resource, AuthzAction::Copy, &AuthzContext::CONNECT);
+    assert!(
+        matches!(&d, crate::authz::AuthzDecision::Denied { reason } if reason.contains("not grantable")),
+        "{d:?}"
+    );
+    let agent = AuthzPrincipal::AgentKey {
+        credential_id: Uuid::new_v4(),
+        identity_id: Uuid::new_v4(),
+    };
+    let d = authorize(&agent, &resource, AuthzAction::Copy, &AuthzContext::AGENT);
+    assert!(
+        matches!(d, crate::authz::AuthzDecision::Denied { .. }),
+        "{d:?}"
+    );
+    // The separability pin: identical inputs, only the action differs —
+    // read allowed where copy is denied. A "reveal but do not copy" policy
+    // is expressible because these are two different decisions.
+    let d_read = authorize(&token, &resource, AuthzAction::Read, &AuthzContext::CONNECT);
+    assert!(matches!(d_read, crate::authz::AuthzDecision::Allowed));
+
+    // Service level: the shared copy gate judges the row-matched target and
+    // copies through it decrypt (and audit) like any disclosure.
+    let (mut service, db) = connect_fixture().await;
+    let identity_a = service
+        .create_identity("Copy A".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let identity_b = service
+        .create_identity("Copy B".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let cred = service
+        .create_credential(
+            identity_a.id,
+            "Copy Target".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "copy-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+
+    // Unknown id: clean NotFound, no existence oracle via a lock bypass.
+    let err = service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &Uuid::new_v4(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::NotFound(_))
+        ),
+        "{err}"
+    );
+
+    // Local session copies: the gate passes and disclosure works.
+    let data = service
+        .copy_credential_data_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, &cred.id)
+        .await
+        .unwrap_or_else(|e| panic!("local copy must pass: {e}"))
+        .expect("the credential must exist");
+    match data {
+        CredentialData::Password(p) => assert_eq!(p.password, "copy-secret"),
+        other => panic!("unexpected payload: {other:?}"),
+    }
+
+    // Tokens can never take the copy path, even fully in scope.
+    let token_all = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity_b.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read],
+        },
+    };
+    let err = service
+        .copy_credential_data_as(&token_all, AuthzContext::CONNECT, &cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+
+    // Locked vault: the local copy is refused at the stateful gate and no
+    // extra `credential_decrypted` audit row appears.
+    let (decrypted_before,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'credential_decrypted'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    service.lock().await;
+    let err = service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &cred.id,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::VaultLocked(_)) | Some(PersonaError::AuthenticationFailed(_))
+        ),
+        "{err}"
+    );
+    let (decrypted_after,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'credential_decrypted'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        decrypted_before, decrypted_after,
+        "no decrypt behind a refusal"
+    );
+}

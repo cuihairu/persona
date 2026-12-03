@@ -206,14 +206,16 @@ const QuickAccessPanel: React.FC = () => {
     };
   }, [query, isUnlocked]);
 
-  /** Reveal and copy a sensitive field; REAUTH_REQUIRED goes through ReauthModal for one retry */
+  /** Copy a sensitive field through the backend Copy ruling (V1-AUTHZ-006);
+   * REAUTH_REQUIRED goes through ReauthModal for one retry. A refused copy
+   * never yields the value, so nothing reaches the clipboard. */
   const copySecret = useCallback(
     async (credential: Credential, field: SecretField) => {
-      const reveal = async (): Promise<string | null> => {
-        const res = await personaAPI.revealCredentialSecret(credential.id, field);
+      const copy = async (): Promise<string | null> => {
+        const res = await personaAPI.copyCredentialSecret(credential.id, field);
         if (res.success && res.data) return res.data.value;
         if (res.error_code === 'REAUTH_REQUIRED') {
-          if (await reauth.requestReauth()) return reveal();
+          if (await reauth.requestReauth()) return copy();
           return null;
         }
         if (res.error_code === 'SERVICE_LOCKED') {
@@ -224,7 +226,7 @@ const QuickAccessPanel: React.FC = () => {
         return null;
       };
 
-      const value = await reveal();
+      const value = await copy();
       if (value === null) return;
       await copyToClipboardWithToast(value, t('quickAccess.password'));
       setCopied(`${credential.id}:${field}`);

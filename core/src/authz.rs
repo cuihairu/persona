@@ -47,6 +47,11 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthzAction {
     Read,
+    /// The secret (or a field of it) leaves the vault into the OS clipboard.
+    /// Deliberately distinct from [`Self::Read`] (reveal in the UI): a
+    /// "reveal but do not copy" policy needs the two decisions to be
+    /// separable (`V1-AUTHZ-006`).
+    Copy,
     Use,
     Export,
     Sign,
@@ -63,15 +68,20 @@ impl AuthzAction {
         match self {
             Self::Read => Some(ConnectVerb::Read),
             Self::Use => Some(ConnectVerb::Use),
-            // Write actions are not Connect verbs either: the Connect write
+            // Copy is a local-face clipboard action (the NMH bridge
+            // adjudicates as a local session), not a remote API verb. Write
+            // actions are not Connect verbs either: the Connect write
             // surface is deliberately undecided, so tokens default-deny them.
-            Self::Export | Self::Sign | Self::Create | Self::Update | Self::Delete => None,
+            Self::Copy | Self::Export | Self::Sign | Self::Create | Self::Update | Self::Delete => {
+                None
+            }
         }
     }
 
     fn label(self) -> &'static str {
         match self {
             Self::Read => "read",
+            Self::Copy => "copy",
             Self::Use => "use",
             Self::Export => "export",
             Self::Sign => "sign",
@@ -221,6 +231,10 @@ fn authorize_local(
 ) -> AuthzDecision {
     match action {
         AuthzAction::Read
+        // v1 parity: a local session may copy wherever it may reveal. The
+        // distinction is decidable so the protection tiers can deny `copy`
+        // alone once a per-tier config lands (`V1-SEC-002`).
+        | AuthzAction::Copy
         | AuthzAction::Use
         | AuthzAction::Sign
         | AuthzAction::Create

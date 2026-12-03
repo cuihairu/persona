@@ -259,6 +259,60 @@ impl PersonaService {
         Ok(Some(credential_data))
     }
 
+    /// Copy-surface gate (`V1-AUTHZ-006`): judges [`AuthzAction::Copy`] on
+    /// the credential's row-matched resource. This is the one check both
+    /// clipboard faces share — the desktop copy command and the bridge
+    /// `copy` command — so a "reveal but do not copy" policy has a single
+    /// place to bite. Runs before any decryption or clipboard write.
+    pub async fn ensure_credential_copy_allowed_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<()> {
+        let credential = self
+            .credential_repo
+            .find_by_id(credential_id)
+            .await?
+            .ok_or_else(|| {
+                PersonaError::NotFound(format!("credential {credential_id} not found"))
+            })?;
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: credential.identity_id,
+                credential_type: credential.credential_type.clone(),
+            },
+            AuthzAction::Copy,
+        )
+        .await?;
+        // Stateful gating dispatches by principal class (same split as
+        // `ensure_authorized_as`): only a local session owns the in-process
+        // lock gate; remote principals already cleared the shared-row gate.
+        match principal {
+            AuthzPrincipal::LocalSession => self.ensure_unlocked()?,
+            AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {}
+        }
+        self.touch_activity();
+        Ok(())
+    }
+
+    /// Decrypt a credential's payload for a clipboard export (`V1-AUTHZ-006`):
+    /// the `Copy` ruling fires before the `Read`-gated disclosure, so a
+    /// principal allowed to reveal but not to copy never reaches plaintext.
+    pub async fn copy_credential_data_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<Option<CredentialData>> {
+        self.ensure_credential_copy_allowed_as(principal, ctx, credential_id)
+            .await?;
+        self.get_credential_data_as(principal, ctx, credential_id)
+            .await
+    }
+
     /// Decrypt a credential's payload without side effects (no access-time
     /// update, no per-credential audit entry, no re-auth gate).
     ///

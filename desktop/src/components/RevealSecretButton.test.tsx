@@ -26,10 +26,12 @@ jest.mock('@/utils/clipboard', () => ({
 jest.mock('@/utils/api', () => ({
   personaAPI: {
     revealCredentialSecret: jest.fn(),
+    copyCredentialSecret: jest.fn(),
   },
 }));
 
 const reveal = personaAPI.revealCredentialSecret as jest.Mock;
+const copySecret = personaAPI.copyCredentialSecret as jest.Mock;
 
 const resolveOk = (value: string) => ({
   success: true,
@@ -41,6 +43,7 @@ describe('components/RevealSecretButton', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (copyWithAutoClear as jest.Mock).mockClear().mockResolvedValue(true);
+    copySecret.mockResolvedValue(resolveOk('copy-me'));
     requestReauth.mockResolvedValue(false);
   });
 
@@ -172,8 +175,10 @@ describe('components/RevealSecretButton', () => {
     fireEvent.click(screen.getByLabelText('复制Password'));
     expect(onCopy).toHaveBeenCalledWith('copy-me');
     expect(copyWithAutoClear).not.toHaveBeenCalled();
+    expect(copySecret).not.toHaveBeenCalled();
 
-    // No custom handler → copyWithAutoClear (the first component already revealed, so there is no trigger)
+    // No custom handler → the backend Copy ruling (V1-AUTHZ-006), whose
+    // value feeds the auto-clearing clipboard fallback.
     render(
       <RevealSecretButton credentialId="c2" field="ssh_private_key" label="Private Key" />,
     );
@@ -182,6 +187,9 @@ describe('components/RevealSecretButton', () => {
       expect(screen.getAllByTestId('revealed-value')).toHaveLength(2);
     });
     fireEvent.click(screen.getByLabelText('复制Private Key'));
+    await waitFor(() => {
+      expect(copySecret).toHaveBeenCalledWith('c2', 'ssh_private_key', undefined);
+    });
     expect(copyWithAutoClear).toHaveBeenCalledWith('copy-me');
   });
 

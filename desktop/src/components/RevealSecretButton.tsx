@@ -104,12 +104,20 @@ const RevealSecretButton: React.FC<RevealSecretButtonProps> = ({
     return () => window.clearTimeout(timer);
   }, [remaining]);
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (revealed === null) return;
     if (onCopy) {
       onCopy(revealed);
+      return;
+    }
+    // Clipboard export goes through the backend Copy ruling (V1-AUTHZ-006):
+    // the gate fires before decryption, so a refused copy never yields the
+    // value again. Auto-clear stays client-side.
+    const res = await personaAPI.copyCredentialSecret(credentialId, field, rememberedItemPwd ?? undefined);
+    if (res.success && res.data) {
+      void copyWithAutoClear(res.data.value);
     } else {
-      void copyWithAutoClear(revealed);
+      setError(res.error ?? t('reveal.failed'));
     }
   };
 

@@ -174,4 +174,17 @@ export const credentialApi = {
       request: { credential_id: credentialId, field, item_password: itemPassword ?? null },
     });
   },
+
+  /** Copy a secret field through the backend Copy ruling (V1-AUTHZ-006): a
+   * "reveal but do not copy" policy refuses before the value ever leaves
+   * the vault; the caller writes the clipboard only on success. */
+  async copyCredentialSecret(
+    credentialId: string,
+    field: SecretField,
+    itemPassword?: string,
+  ): Promise<ApiResponse<SecretReveal>> {
+    return invoke('copy_credential_secret', {
+      request: { credential_id: credentialId, field, item_password: itemPassword ?? null },
+    });
+  },
 };
