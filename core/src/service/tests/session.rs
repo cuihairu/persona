@@ -1192,6 +1192,7 @@ async fn shared_gate_takes_all_three_principals_and_keeps_their_limits() {
             AuthzContext::CONNECT,
             &AuthzResource::SshKey {
                 credential_id: ssh_key.id,
+                identity_id: identity_a.id,
             },
             crate::authz::AuthzAction::Read,
         )
@@ -1210,6 +1211,7 @@ async fn shared_gate_takes_all_three_principals_and_keeps_their_limits() {
             AuthzContext::AGENT,
             &AuthzResource::SshKey {
                 credential_id: ssh_key.id,
+                identity_id: identity_a.id,
             },
             crate::authz::AuthzAction::Sign,
         )
@@ -1221,6 +1223,7 @@ async fn shared_gate_takes_all_three_principals_and_keeps_their_limits() {
             AuthzContext::AGENT,
             &AuthzResource::SshKey {
                 credential_id: ssh_key.id,
+                identity_id: identity_a.id,
             },
             crate::authz::AuthzAction::Sign,
         )
@@ -1228,6 +1231,28 @@ async fn shared_gate_takes_all_three_principals_and_keeps_their_limits() {
         .unwrap_err();
     assert!(
         matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("different key")),
+        "{err}"
+    );
+    // Cross-bound request (`V1-AUTHZ-008`): same key, but the principal's
+    // identity binding points elsewhere — the ruling judges both bindings.
+    let agent_cross_identity = || AuthzPrincipal::AgentKey {
+        credential_id: ssh_key.id,
+        identity_id: identity_b.id,
+    };
+    let err = service
+        .ensure_authorized_as(
+            &agent_cross_identity(),
+            AuthzContext::AGENT,
+            &AuthzResource::SshKey {
+                credential_id: ssh_key.id,
+                identity_id: identity_a.id,
+            },
+            crate::authz::AuthzAction::Sign,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("different identity")),
         "{err}"
     );
     let err = service
@@ -1309,6 +1334,7 @@ async fn locked_shared_row_refuses_token_and_agent_principals_at_the_gate() {
     };
     let key_resource = AuthzResource::SshKey {
         credential_id: ssh_key.id,
+        identity_id: identity_a.id,
     };
     let token_in_scope = AuthzPrincipal::ConnectToken {
         scope: ConnectTokenScope {

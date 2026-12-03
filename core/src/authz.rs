@@ -228,8 +228,13 @@ pub enum AuthzResource {
         identity_id: Uuid,
         credential_type: CredentialType,
     },
-    /// A signing key held by the SSH agent.
-    SshKey { credential_id: Uuid },
+    /// A signing key held by the SSH agent. Both bindings travel with the
+    /// resource (`V1-AUTHZ-008`): the ruling judges the key binding AND the
+    /// identity binding — an agent key cannot act across either.
+    SshKey {
+        credential_id: Uuid,
+        identity_id: Uuid,
+    },
 }
 
 /// Authorization context: the calling origin and interactivity. When
@@ -399,17 +404,24 @@ fn authorize_token(
     }
 }
 
-/// Agent key policy: the only capability is signing with its own key
-/// (conditional policy such as host rules / rate limits / confirmation counts
-/// is guarded at the mechanism layer by the agent's `PolicyEnforcer`); key
-/// material is never read or exported through the agent.
+/// Agent key policy: the only capability is signing with its own key under
+/// its own identity binding (`V1-AUTHZ-008` — a cross-bound request fails on
+/// either mismatch; conditional policy such as host rules / rate limits /
+/// confirmation counts is guarded at the mechanism layer by the agent's
+/// `PolicyEnforcer`); key material is never read or exported through the
+/// agent.
 fn authorize_agent_key(
     principal: &AuthzPrincipal,
     resource: &AuthzResource,
     action: AuthzAction,
     ctx: &AuthzContext,
 ) -> AuthzDecision {
-    let AuthzPrincipal::AgentKey { credential_id, .. } = principal else {
+    let AuthzPrincipal::AgentKey {
+        credential_id,
+        identity_id,
+        ..
+    } = principal
+    else {
         return AuthzDecision::Denied {
             reason: "internal: non-agent principal".to_string(),
         };
@@ -418,15 +430,20 @@ fn authorize_agent_key(
         (
             AuthzResource::SshKey {
                 credential_id: target,
+                identity_id: target_identity,
             },
             AuthzAction::Sign,
         ) => {
-            if target == credential_id {
-                AuthzDecision::Allowed
-            } else {
+            if target != credential_id {
                 AuthzDecision::Denied {
                     reason: "sign request targets a different key".to_string(),
                 }
+            } else if target_identity != identity_id {
+                AuthzDecision::Denied {
+                    reason: "sign request is bound to a different identity".to_string(),
+                }
+            } else {
+                AuthzDecision::Allowed
             }
         }
         (_, AuthzAction::Export) => {
@@ -517,6 +534,7 @@ mod tests {
                 &key,
                 &AuthzResource::SshKey {
                     credential_id: Uuid::new_v4(),
+                    identity_id: Uuid::new_v4(),
                 },
                 action,
                 &AuthzContext::AGENT,
@@ -584,7 +602,8 @@ mod tests {
             authorize(
                 &principal,
                 &AuthzResource::SshKey {
-                    credential_id: Uuid::new_v4()
+                    credential_id: Uuid::new_v4(),
+                    identity_id: Uuid::new_v4(),
                 },
                 AuthzAction::Read,
                 &AuthzContext::CONNECT
@@ -601,19 +620,42 @@ mod tests {
             authorize(
                 &key,
                 &AuthzResource::SshKey {
-                    credential_id: Uuid::new_v4()
+                    credential_id: Uuid::new_v4(),
+                    identity_id: Uuid::new_v4(),
                 },
                 AuthzAction::Sign,
                 &AuthzContext::AGENT
             ),
             AuthzDecision::Denied { .. }
         ));
-        // Signing its own key: allowed (conditional policy lives in the PolicyEnforcer).
-        let own = AuthzResource::SshKey {
-            credential_id: match key {
-                AuthzPrincipal::AgentKey { credential_id, .. } => credential_id,
-                _ => unreachable!(),
+        // Cross-bound request (`V1-AUTHZ-008`): the key matches but the
+        // identity binding does not — the ruling judges both bindings and
+        // names the crossed one.
+        let (own_key_id, own_identity_id) = match key {
+            AuthzPrincipal::AgentKey {
+                credential_id,
+                identity_id,
+            } => (credential_id, identity_id),
+            _ => unreachable!(),
+        };
+        let d = authorize(
+            &key,
+            &AuthzResource::SshKey {
+                credential_id: own_key_id,
+                identity_id: Uuid::new_v4(),
             },
+            AuthzAction::Sign,
+            &AuthzContext::AGENT,
+        );
+        assert!(
+            matches!(&d, AuthzDecision::Denied { reason } if reason.contains("different identity")),
+            "{d:?}"
+        );
+        // Signing its own key under its own identity: allowed (conditional
+        // policy lives in the PolicyEnforcer).
+        let own = AuthzResource::SshKey {
+            credential_id: own_key_id,
+            identity_id: own_identity_id,
         };
         assert!(authorize(&key, &own, AuthzAction::Sign, &AuthzContext::AGENT).is_allowed());
     }
@@ -649,6 +691,7 @@ mod tests {
             &key,
             &AuthzResource::SshKey {
                 credential_id: Uuid::new_v4(),
+                identity_id: Uuid::new_v4(),
             },
             AuthzAction::Export,
             &AuthzContext::AGENT,
@@ -788,7 +831,10 @@ mod tests {
             credential_id,
             identity_id,
         };
-        let own = AuthzResource::SshKey { credential_id };
+        let own = AuthzResource::SshKey {
+            credential_id,
+            identity_id,
+        };
 
         // Use (signing) allowed.
         assert!(authorize(&key, &own, AuthzAction::Sign, &AuthzContext::AGENT).is_allowed());
@@ -875,6 +921,7 @@ mod tests {
                 cred(Uuid::new_v4()),
                 AuthzResource::SshKey {
                     credential_id: Uuid::new_v4(),
+                    identity_id: Uuid::new_v4(),
                 },
             ];
             for resource in &resources {
@@ -917,6 +964,7 @@ mod tests {
             for resource in [
                 AuthzResource::SshKey {
                     credential_id: key_id,
+                    identity_id: Uuid::new_v4(),
                 },
                 resources[1].clone(),
                 resources[2].clone(),

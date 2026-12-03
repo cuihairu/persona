@@ -252,6 +252,7 @@ impl Agent {
             },
             &persona_core::authz::AuthzResource::SshKey {
                 credential_id: key.credential_id,
+                identity_id: key.identity_id,
             },
             persona_core::authz::AuthzAction::Sign,
             &persona_core::authz::AuthzContext::AGENT,
