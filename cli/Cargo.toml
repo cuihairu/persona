@@ -110,6 +110,10 @@ proptest = { workspace = true }
 sqlx = { workspace = true }
 # Generate the OpenSSH private key fixture on the fly for the import-file tests
 rand_core.workspace = true
+# Multi-client acceptance rig (cli/tests/qa_multiclient.rs): derive the ed25519
+# fixture key and drive the real agent daemon over its socket
+ed25519-dalek.workspace = true
+persona-ssh-agent = { path = "../agents/ssh-agent" }
 
 [features]
 default = ["interactive"]

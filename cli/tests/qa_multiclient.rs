@@ -1,0 +1,738 @@
+#![cfg(unix)]
+//! Same-vault multi-client acceptance rig (todo V1-QA-001 / V1-QA-003 / V1-QA-004).
+//!
+//! One temporary encrypted vault is created by the real `persona init`
+//! binary, then opened by three real clients:
+//!//! - the **CLI** as a `persona list` subprocess (workspace `config.toml`
+//!   discovery from the working directory, master password via env),
+//! - the **Bridge NMH host** as a `persona bridge` subprocess speaking the
+//!   real length-prefixed JSON frame protocol on stdio,
+//! - the **SSH agent daemon** via `run_agent_with_approval` bound to a real
+//!   Unix socket (the production load path, keys held in process memory;
+//!   the daemon's own cross-process socket suite lives in
+//!   `agents/ssh-agent/tests/daemon_test.rs`).
+//!
+//! A fourth in-process client plays the **desktop host** (the same
+//! `PersonaService` face the desktop command layer wraps, armed `desktop`;
+//! the desktop command layer's own session behavior is covered by
+//! `desktop/src-tauri` command layer tests).
+//!
+//! Contract under test: `docs/src/design/session-contract.md` —
+//! A1 (a desktop unlock is coordination, not capability: env-holding
+//! clients keep working, source-less clients stay on the prompt path) and
+//! A2 (after any host locks, every client's next protected request refuses
+//! with `vault_locked`, even one still holding its env password source;
+//! the desktop-embedded Connect data plane keeps returning 503 — covered by
+//! `core::service::tests::connect`).
+//!
+//! Every failure message names the client and the vault path so a red run
+//! pinpoints which face of which workspace broke (V1-QA-001 acceptance).
+//!
+//! The tests share one process (in-process env vars drive the agent daemon),
+//! so they serialize on [`ENV_LOCK`]; child processes receive their
+//! environment explicitly and an isolated `HOME`, and never touch the
+//! developer's real `~/.persona` or any live Connect server.
+
+use assert_cmd::Command;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
+use ed25519_dalek::SigningKey;
+use persona_core::models::{
+    CredentialData, CredentialType, IdentityType, SecurityLevel, SshKeyData,
+};
+use persona_core::{Database, PersonaService};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Mutex;
+use tempfile::TempDir;
+
+const PASSWORD: &str = "qa-rig-master-pin";
+
+/// Serializes every test in this binary: the agent daemon and the desktop
+/// host driver read process env vars, and a second test mutating them
+/// mid-run would redirect the first one's daemon or leak a password.
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+// ---------------------------------------------------------------- fixtures
+
+struct Rig {
+    _dir: TempDir,
+    /// Workspace directory holding `config.toml` + `identities.db` (the CLI
+    /// subprocess runs with this as its working directory).
+    ws: PathBuf,
+    db_path: PathBuf,
+    bridge_state_dir: PathBuf,
+    /// Isolated HOME for every subprocess so `dirs::home_dir()` lookups
+    /// (Connect port file, `~/.persona` defaults) resolve inside the tempdir.
+    home: PathBuf,
+    #[allow(dead_code)]
+    identity_id: String,
+    ssh_pub_blob: Vec<u8>,
+}
+
+fn write_ssh_string(out: &mut Vec<u8>, s: &[u8]) {
+    out.extend_from_slice(&(s.len() as u32).to_be_bytes());
+    out.extend_from_slice(s);
+}
+
+/// OpenSSH public key line + wire blob for an ed25519 test key.
+fn openssh_pub_line(seed: [u8; 32]) -> (String, Vec<u8>) {
+    let signing = SigningKey::from_bytes(&seed);
+    let pub_bytes = signing.verifying_key().to_bytes();
+    let mut blob = Vec::new();
+    write_ssh_string(&mut blob, b"ssh-ed25519");
+    write_ssh_string(&mut blob, &pub_bytes);
+    (
+        format!("ssh-ed25519 {} qa-rig@host", BASE64.encode(&blob)),
+        blob,
+    )
+}
+
+/// Create the vault with the real binary, then seed one identity with a
+/// password credential and an SSH key through the desktop host face.
+async fn seed_rig(tag: &str) -> Rig {
+    let dir = tempfile::tempdir().expect("tempdir for the qa rig");
+    let ws = dir.path().join("ws");
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&ws).expect("create workspace dir");
+    std::fs::create_dir_all(&home).expect("create isolated home");
+    let db_path = ws.join("identities.db");
+    let bridge_state_dir = dir.path().join("bridge-state");
+    std::fs::create_dir_all(&bridge_state_dir).expect("create bridge state dir");
+
+    // ---- client: real `persona init` binary ----
+    let out = persona_cmd(&ws, &home)
+        .args(["init", "--path"])
+        .arg(&ws)
+        .args(["--yes", "--encrypted", "--master-password"])
+        .arg(PASSWORD)
+        .output()
+        .expect("spawn persona init");
+    assert!(
+        out.status.success(),
+        "cli client (persona init) failed on workspace {}: {} {}",
+        ws.display(),
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        db_path.exists(),
+        "cli client (persona init) left no identities.db in {}",
+        ws.display()
+    );
+
+    // ---- desktop host face: seed identity + credentials ----
+    let db = Database::from_file(&db_path)
+        .await
+        .expect("desktop host face must open the vault the CLI binary created");
+    db.migrate()
+        .await
+        .expect("desktop host face must migrate the vault");
+    let mut desktop = PersonaService::new(db)
+        .await
+        .expect("desktop host face must construct its service");
+    desktop.set_session_armer("desktop");
+    assert_eq!(
+        desktop
+            .authenticate_user(PASSWORD)
+            .await
+            .expect("desktop host authenticate"),
+        persona_core::auth::authentication::AuthResult::Success,
+        "desktop host face failed to unlock {}",
+        db_path.display()
+    );
+
+    let identity = desktop
+        .create_identity(format!("qa-rig-{tag}"), IdentityType::Personal)
+        .await
+        .expect("desktop host face must create the identity");
+    desktop
+        .set_active_identity(identity.id)
+        .await
+        .expect("desktop host face must set the active identity");
+
+    let mut cred = desktop
+        .create_credential(
+            identity.id,
+            "Example Login".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(persona_core::models::PasswordCredentialData {
+                password: "seeded-password".to_string(),
+                email: Some("alice@example.com".to_string()),
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .expect("desktop host face must seed the password credential");
+    // The suggestion matcher reads the credential's url/username record
+    // fields (same convention as the bridge unit-test seeding).
+    cred.username = Some("alice@example.com".to_string());
+    cred.url = Some("https://example.com/login".to_string());
+    {
+        let db = Database::from_file(&db_path)
+            .await
+            .expect("reopen the vault for the credential record update");
+        use persona_core::storage::CredentialRepository;
+        use persona_core::Repository as _;
+        CredentialRepository::new(db)
+            .update(&cred)
+            .await
+            .expect("desktop host face must attach the url to the credential");
+    }
+
+    let seed = [0x5Au8; 32];
+    let (pub_line, pub_blob) = openssh_pub_line(seed);
+    desktop
+        .create_credential(
+            identity.id,
+            "qa-rig-signing".to_string(),
+            CredentialType::SshKey,
+            SecurityLevel::High,
+            &CredentialData::SshKey(SshKeyData {
+                private_key: BASE64.encode(seed),
+                public_key: pub_line,
+                key_type: "ed25519".to_string(),
+                passphrase: None,
+            }),
+        )
+        .await
+        .expect("desktop host face must seed the ssh credential");
+
+    drop(desktop);
+    Rig {
+        _dir: dir,
+        ws,
+        db_path,
+        bridge_state_dir,
+        home,
+        identity_id: identity.id.to_string(),
+        ssh_pub_blob: pub_blob,
+    }
+}
+
+/// A fresh `persona` subprocess command with the rig's isolated environment.
+/// Master password / db overrides are added per call site.
+fn persona_cmd(ws: &Path, home: &Path) -> Command {
+    let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("persona"));
+    cmd.current_dir(ws)
+        .env("HOME", home)
+        .env_remove("PERSONA_MASTER_PASSWORD")
+        .env_remove("PERSONA_DB_PATH")
+        .env_remove("PERSONA_CONNECT_PORT")
+        .env_remove("PERSONA_AGENT_IDENTITY")
+        .env_remove("PERSONA_AGENT_TARGET_HOST")
+        .env_remove("PERSONA_AGENT_TEST_KEY_SEED")
+        .env_remove("PERSONA_AGENT_TEST_KEY_COMMENT");
+    cmd
+}
+
+/// The desktop host face for an already-initialized vault: authenticate and
+/// return the service so the caller can `lock()` or re-authenticate.
+async fn desktop_host(rig: &Rig) -> PersonaService {
+    let db = Database::from_file(&rig.db_path)
+        .await
+        .expect("desktop host face must open the vault");
+    let mut service = PersonaService::new(db)
+        .await
+        .expect("desktop host face must construct its service");
+    service.set_session_armer("desktop");
+    assert_eq!(
+        service
+            .authenticate_user(PASSWORD)
+            .await
+            .expect("desktop host authenticate"),
+        persona_core::auth::authentication::AuthResult::Success,
+        "desktop host face failed to unlock {}",
+        rig.db_path.display()
+    );
+    service
+}
+
+fn output_text(out: &std::process::Output) -> String {
+    format!(
+        "{} {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+// ------------------------------------------------------------ bridge client
+
+/// One request/response exchange with the real bridge subprocess over the
+/// NMH stdio frame protocol (u32 little-endian length + JSON).
+fn bridge_exchange(
+    child: &mut std::process::Child,
+    kind: &str,
+    payload: Value,
+    rig: &Rig,
+) -> Value {
+    let request = json!({
+        "request_id": "qa-rig-req",
+        "type": kind,
+        "payload": payload,
+    });
+    let body = serde_json::to_vec(&request).expect("serialize bridge request");
+    {
+        let stdin = child.stdin.as_mut().expect("bridge child stdin");
+        stdin
+            .write_all(&(body.len() as u32).to_le_bytes())
+            .expect("write bridge frame length");
+        stdin.write_all(&body).expect("write bridge frame body");
+        stdin.flush().expect("flush bridge frame");
+    }
+    let stdout = child.stdout.as_mut().expect("bridge child stdout");
+    let mut len_buf = [0u8; 4];
+    stdout.read_exact(&mut len_buf).unwrap_or_else(|e| {
+        panic!(
+            "bridge client: no response header for `{kind}` on {}: {e}",
+            rig.db_path.display()
+        )
+    });
+    let len = u32::from_le_bytes(len_buf) as usize;
+    assert!(
+        len > 0 && len <= 10 * 1024 * 1024,
+        "bridge client: invalid response frame length {len} for `{kind}` on {}",
+        rig.db_path.display()
+    );
+    let mut buf = vec![0u8; len];
+    stdout.read_exact(&mut buf).unwrap_or_else(|e| {
+        panic!(
+            "bridge client: truncated response for `{kind}` on {}: {e}",
+            rig.db_path.display()
+        )
+    });
+    serde_json::from_slice(&buf).unwrap_or_else(|e| {
+        panic!(
+            "bridge client: non-JSON response for `{kind}` on {}: {e}",
+            rig.db_path.display()
+        )
+    })
+}
+
+fn spawn_bridge(rig: &Rig) -> std::process::Child {
+    std::process::Command::new(assert_cmd::cargo::cargo_bin("persona"))
+        .arg("bridge")
+        .env("HOME", &rig.home)
+        .env("PERSONA_DB_PATH", &rig.db_path)
+        .env("PERSONA_BRIDGE_STATE_DIR", &rig.bridge_state_dir)
+        .env("PERSONA_BRIDGE_REQUIRE_PAIRING", "0")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .env_remove("PERSONA_CONNECT_PORT")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn the bridge NMH host subprocess")
+}
+
+// ------------------------------------------------------------- agent client
+
+const SSH_AGENTC_SIGN_REQUEST: u8 = 13;
+const SSH_AGENT_SIGN_RESPONSE: u8 = 14;
+const SSH_AGENT_FAILURE: u8 = 5;
+
+fn sign_request_body(key_blob: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut p = vec![SSH_AGENTC_SIGN_REQUEST];
+    write_ssh_string(&mut p, key_blob);
+    write_ssh_string(&mut p, data);
+    p.extend_from_slice(&0u32.to_be_bytes()); // flags
+    p
+}
+
+/// One raw packet exchange with the agent daemon over its real socket.
+async fn agent_exchange(stream: &mut tokio::net::UnixStream, body: &[u8]) -> Vec<u8> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    stream
+        .write_all(&(body.len() as u32).to_be_bytes())
+        .await
+        .expect("write agent request length");
+    stream
+        .write_all(body)
+        .await
+        .expect("write agent request body");
+    let mut len_buf = [0u8; 4];
+    stream
+        .read_exact(&mut len_buf)
+        .await
+        .expect("read agent response length");
+    let len = u32::from_be_bytes(len_buf) as usize;
+    let mut buf = vec![0u8; len];
+    stream
+        .read_exact(&mut buf)
+        .await
+        .expect("read agent response body");
+    buf
+}
+
+/// Connect to the daemon socket, retrying while it binds.
+async fn connect_with_retry(socket_path: &Path) -> tokio::net::UnixStream {
+    for _ in 0..100 {
+        if let Ok(stream) = tokio::net::UnixStream::connect(socket_path).await {
+            return stream;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!(
+        "agent client: socket {} never came up",
+        socket_path.display()
+    );
+}
+
+/// Configure process env for the daemon (production load path: the vault db
+/// + master password), then spawn it. Returns the abort handle.
+fn spawn_agent_daemon(
+    rig: &Rig,
+    socket_path: &Path,
+    state_dir: &Path,
+) -> tokio::task::JoinHandle<anyhow::Result<()>> {
+    std::env::set_var("PERSONA_AGENT_SOCKET_PATH", socket_path);
+    std::env::set_var("PERSONA_AGENT_STATE_DIR", state_dir);
+    std::env::set_var("PERSONA_DB_PATH", &rig.db_path);
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+    // Keep the real vault path: no injected test key, no identity filter.
+    std::env::remove_var("PERSONA_AGENT_TEST_KEY_SEED");
+    std::env::remove_var("PERSONA_AGENT_TEST_KEY_COMMENT");
+    std::env::remove_var("PERSONA_AGENT_REQUIRE_CONFIRM");
+    tokio::spawn(persona_ssh_agent::run_agent_with_approval(None))
+}
+
+// ------------------------------------------------------------------ V1-QA-001
+
+/// The rig's own acceptance: one temp encrypted vault created by the real
+/// `persona init` binary serves the real CLI, Bridge and agent clients
+/// against the seeded data.
+#[tokio::test]
+// The std mutex deliberately spans the whole async body: the agent daemon
+// reads process env vars that must stay pinned for every await below (same
+// pattern as the bridge unit tests' ENV_LOCK).
+#[allow(clippy::await_holding_lock)]
+async fn qa001_same_vault_serves_real_cli_bridge_and_agent_clients() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = seed_rig("qa001").await;
+
+    // CLI subprocess: workspace discovery + env-sourced unlock.
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        out.status.success(),
+        "cli client (`persona list`) failed on workspace {}: {}",
+        rig.ws.display(),
+        output_text(&out)
+    );
+    assert!(
+        output_text(&out).contains("qa-rig-qa001"),
+        "cli client (`persona list`) on {} did not show the seeded identity: {}",
+        rig.ws.display(),
+        output_text(&out)
+    );
+
+    // Bridge subprocess: honest status face + vault-reading suggestions.
+    let mut bridge = spawn_bridge(&rig);
+    let status = bridge_exchange(&mut bridge, "status", json!({}), &rig);
+    assert!(
+        status["ok"].as_bool() == Some(true),
+        "bridge client (`status`) failed on {}: {:?}",
+        rig.db_path.display(),
+        status["error"]
+    );
+    assert_eq!(
+        status["payload"]["locked"].as_bool(),
+        Some(false),
+        "bridge client (`status`) must report the freshly seeded vault as unlocked on {}",
+        rig.db_path.display()
+    );
+    let suggestions = bridge_exchange(
+        &mut bridge,
+        "get_suggestions",
+        json!({ "origin": "https://example.com/login" }),
+        &rig,
+    );
+    assert!(
+        suggestions["ok"].as_bool() == Some(true),
+        "bridge client (`get_suggestions`) failed on {}: {:?}",
+        rig.db_path.display(),
+        suggestions["error"]
+    );
+    assert!(
+        suggestions["payload"]["items"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty()),
+        "bridge client (`get_suggestions`) on {} returned no suggestions for the seeded credential: {suggestions}",
+        rig.db_path.display()
+    );
+    let _ = bridge.kill();
+    let _ = bridge.wait();
+
+    // Agent daemon: production load path, then a real socket signature.
+    let agent_dir = rig._dir.path().join("agent");
+    std::fs::create_dir_all(&agent_dir).expect("agent state dir");
+    let socket_path = agent_dir.join("qa.sock");
+    let state_dir = agent_dir.join("state");
+    let daemon = spawn_agent_daemon(&rig, &socket_path, &state_dir);
+    let mut stream = connect_with_retry(&socket_path).await;
+    let resp = agent_exchange(
+        &mut stream,
+        &sign_request_body(&rig.ssh_pub_blob, b"qa-rig-payload"),
+    )
+    .await;
+    assert_eq!(
+        resp.first().copied(),
+        Some(SSH_AGENT_SIGN_RESPONSE),
+        "agent client: sign on {} did not return a signature packet: {:?}",
+        rig.db_path.display(),
+        &resp[..resp.len().min(4)]
+    );
+    assert!(
+        resp.len() > 4,
+        "agent client: empty signature payload on {}",
+        rig.db_path.display()
+    );
+    drop(stream);
+    daemon.abort();
+}
+
+// ------------------------------------------------------------------ V1-QA-003
+
+/// A1: the desktop unlock coordinates other clients but grants them nothing.
+/// The env-holding CLI keeps working without re-prompting; a CLI without a
+/// password source stays locked (its next request goes down the prompt path,
+/// not through a transferred key), and the shared row stays untouched.
+#[tokio::test]
+// ENV_LOCK deliberately spans the async body (see qa001).
+#[allow(clippy::await_holding_lock)]
+async fn qa003_desktop_unlock_coordinates_env_cli_and_leaves_sourceless_cli_locked() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = seed_rig("qa003").await;
+
+    // Desktop host unlocks the shared session row.
+    let _desktop = desktop_host(&rig).await;
+
+    // A1 env branch: the CLI holding its env source just works — no re-prompt
+    // (a prompt would fail on the piped stdio and fail the command).
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        out.status.success(),
+        "cli client (env source) must keep working after the desktop unlock on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+    assert!(
+        !output_text(&out).contains("Enter master password"),
+        "cli client (env source) must not fall back to the prompt after the desktop unlock on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+
+    // A1 no-source branch: the desktop unlock transfers no key material, so a
+    // source-less CLI is NOT unlocked — but the row is active, so its refusal
+    // is the ordinary missing-password prompt path, not a `vault_locked`
+    // gate verdict.
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        !out.status.success(),
+        "cli client (no source) must not succeed on a vault it holds no key for: {}",
+        output_text(&out)
+    );
+    assert!(
+        !output_text(&out).contains("The vault is locked"),
+        "cli client (no source) must hit the password prompt path (row active), not the lock gate, on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+
+    // The row is still active: the env-holding CLI's own success re-armed it
+    // tagged `cli` (A1's lawful source holder re-arming), and the failed
+    // source-less attempt — which never got past the password prompt —
+    // changed nothing.
+    let db = Database::from_file(&rig.db_path)
+        .await
+        .expect("reopen vault");
+    let service = PersonaService::new(db).await.expect("reopen service");
+    let row = service
+        .observe_session_state()
+        .await
+        .expect("read session row");
+    assert!(
+        !row.locked,
+        "a failed source-less CLI must not lock the shared row on {}",
+        rig.db_path.display()
+    );
+    assert_eq!(
+        row.armed_by.as_deref(),
+        Some("cli"),
+        "the env-holding CLI's success must be the last armer recorded on {}",
+        rig.db_path.display()
+    );
+}
+
+// ------------------------------------------------------------------ V1-QA-004
+
+/// A2: once the desktop host locks, every client's next protected request
+/// refuses — the CLI and bridge even though they still hold the env source,
+/// the agent through its per-sign gate on keys already in memory — and
+/// everything reopens when the desktop host unlocks again.
+#[tokio::test]
+// ENV_LOCK deliberately spans the async body (see qa001).
+#[allow(clippy::await_holding_lock)]
+async fn qa004_desktop_lock_refuses_cli_bridge_and_agent_then_reopens() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = seed_rig("qa004").await;
+
+    // Desktop host unlocks; the agent loads keys (authenticating, holding
+    // them in process memory); CLI and bridge prove the vault is open.
+    let mut desktop = desktop_host(&rig).await;
+
+    let agent_dir = rig._dir.path().join("agent");
+    std::fs::create_dir_all(&agent_dir).expect("agent state dir");
+    let socket_path = agent_dir.join("qa.sock");
+    let state_dir = agent_dir.join("state");
+    let daemon = spawn_agent_daemon(&rig, &socket_path, &state_dir);
+    let mut stream = connect_with_retry(&socket_path).await;
+    let resp = agent_exchange(
+        &mut stream,
+        &sign_request_body(&rig.ssh_pub_blob, b"qa-rig-before-lock"),
+    )
+    .await;
+    assert_eq!(
+        resp.first().copied(),
+        Some(SSH_AGENT_SIGN_RESPONSE),
+        "agent client: sign must work before the desktop lock on {}",
+        rig.db_path.display()
+    );
+
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        out.status.success(),
+        "cli client must work before the desktop lock on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+
+    // ---- desktop locks: A2 hits every client ----
+    desktop.lock().await;
+
+    // CLI: refused although the env source is still in its environment.
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        !out.status.success(),
+        "cli client must refuse after the desktop lock even with its env source on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+    assert!(
+        output_text(&out).contains("The vault is locked"),
+        "cli client refusal after the desktop lock must be the vault_locked verdict on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+
+    // Bridge: the status face answers honestly (locked=true, no re-arm) and
+    // the vault-reading face refuses.
+    let mut bridge = spawn_bridge(&rig);
+    let status = bridge_exchange(&mut bridge, "status", json!({}), &rig);
+    assert!(
+        status["ok"].as_bool() == Some(true),
+        "bridge client (`status`) must answer honestly on a locked row on {}: {:?}",
+        rig.db_path.display(),
+        status["error"]
+    );
+    assert_eq!(
+        status["payload"]["locked"].as_bool(),
+        Some(true),
+        "bridge client (`status`) must report locked=true after the desktop lock on {}",
+        rig.db_path.display()
+    );
+    let suggestions = bridge_exchange(
+        &mut bridge,
+        "get_suggestions",
+        json!({ "origin": "https://example.com/login" }),
+        &rig,
+    );
+    assert!(
+        suggestions["ok"].as_bool() == Some(false)
+            && suggestions["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("The vault is locked")),
+        "bridge client (`get_suggestions`) must refuse after the desktop lock even with its env source on {}: {suggestions}",
+        rig.db_path.display()
+    );
+
+    // Agent: the same in-memory keys now refuse on the per-sign gate.
+    let resp = agent_exchange(
+        &mut stream,
+        &sign_request_body(&rig.ssh_pub_blob, b"qa-rig-after-lock"),
+    )
+    .await;
+    assert_eq!(
+        resp.first().copied(),
+        Some(SSH_AGENT_FAILURE),
+        "agent client: sign must refuse after the desktop lock on {}",
+        rig.db_path.display()
+    );
+
+    // ---- recovery: the desktop host unlocks; every client reopens ----
+    drop(desktop_host(&rig).await);
+
+    let out = persona_cmd(&rig.ws, &rig.home)
+        .arg("list")
+        .env("PERSONA_MASTER_PASSWORD", PASSWORD)
+        .output()
+        .expect("spawn persona list");
+    assert!(
+        out.status.success(),
+        "cli client must work again after the desktop re-unlock on {}: {}",
+        rig.db_path.display(),
+        output_text(&out)
+    );
+
+    let suggestions = bridge_exchange(
+        &mut bridge,
+        "get_suggestions",
+        json!({ "origin": "https://example.com/login" }),
+        &rig,
+    );
+    assert!(
+        suggestions["ok"].as_bool() == Some(true),
+        "bridge client (`get_suggestions`) must work again after the desktop re-unlock on {}: {:?}",
+        rig.db_path.display(),
+        suggestions["error"]
+    );
+
+    let resp = agent_exchange(
+        &mut stream,
+        &sign_request_body(&rig.ssh_pub_blob, b"qa-rig-after-unlock"),
+    )
+    .await;
+    assert_eq!(
+        resp.first().copied(),
+        Some(SSH_AGENT_SIGN_RESPONSE),
+        "agent client: the same in-memory keys must sign again after the desktop re-unlock on {}",
+        rig.db_path.display()
+    );
+
+    drop(stream);
+    let _ = bridge.kill();
+    let _ = bridge.wait();
+    daemon.abort();
+}
