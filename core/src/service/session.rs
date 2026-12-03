@@ -416,16 +416,41 @@ impl PersonaService {
         resource: &AuthzResource,
         action: AuthzAction,
     ) -> Result<()> {
-        let decision = authorize(
+        self.ensure_authorized_as(
             &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
             resource,
             action,
-            &AuthzContext::LOCAL,
-        );
+        )
+        .await
+    }
+
+    /// The shared gate taking the caller's principal and context
+    /// (`V1-AUTHZ-002`): local sessions, connect tokens and agent keys go
+    /// through the same policy decision point ([`authz::authorize`], so each
+    /// principal keeps its own limits — token scope, agent sign-only) and then
+    /// the stateful gate that matches the principal class: a local session
+    /// carries the process-local auto-lock / sensitive re-auth gates, while
+    /// token and agent principals are guarded by the shared cross-process
+    /// session row (the contract's A2 — after any host locks, every client's
+    /// next protected request refuses, even one still holding credentials).
+    pub(crate) async fn ensure_authorized_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        resource: &AuthzResource,
+        action: AuthzAction,
+    ) -> Result<()> {
+        let decision = authorize(principal, resource, action, &ctx);
         if let Some(err) = denied_error(&decision) {
             return Err(err.into());
         }
-        self.ensure_sensitive_operation_allowed().await
+        match principal {
+            AuthzPrincipal::LocalSession => self.ensure_sensitive_operation_allowed().await,
+            AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {
+                self.ensure_shared_session_unlocked().await
+            }
+        }
     }
 
     pub(crate) fn ensure_unlocked(&self) -> Result<()> {
