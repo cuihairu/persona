@@ -78,7 +78,7 @@ impl AuthzAction {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Read => "read",
             Self::Copy => "copy",
@@ -143,13 +143,44 @@ pub struct TierProtectionPolicy {
     /// Whether fill (`AuthzAction::Use` through the fill gate) is granted
     /// for this tier. `true` in the v1 default for every tier.
     pub allow_fill: bool,
+    /// Operation re-auth window in seconds (`V1-SEC-003`): when set, the
+    /// copy/fill gates on this tier require a fresh operation-scoped
+    /// verification (master-password re-auth / a bridge user gesture) no
+    /// older than the window; an expired or missing verification makes the
+    /// gate return [`PersonaError::ReauthRequired`]. `None` = no
+    /// per-operation re-auth (the v1 uniform baseline). The window binds to
+    /// the action that was verified, not to the credential — and to local
+    /// faces only: tokens and agents keep their plain rulings.
+    pub reauth_window_secs: Option<u64>,
 }
+
+/// Default sensitive-operations re-auth window: five minutes, matching the
+/// auto-lock posture's sensitive timeout default
+/// (`sensitive_operation_timeout_secs`).
+pub const DEFAULT_SENSITIVE_REAUTH_WINDOW_SECS: u64 = 300;
 
 impl Default for TierProtectionPolicy {
     fn default() -> Self {
         Self {
             allow_copy: true,
             allow_fill: true,
+            reauth_window_secs: None,
+        }
+    }
+}
+
+impl TierProtectionPolicy {
+    /// The shipped default for a tier (`V1-SEC-003`): every knob granted,
+    /// and only the Sensitive tier carries an operation re-auth window.
+    /// RootSecret stays on the plain baseline until its independent unlock
+    /// lands (`V1-SEC-005`).
+    pub fn for_tier(tier: ProtectionTier) -> Self {
+        match tier {
+            ProtectionTier::Normal | ProtectionTier::RootSecret => Self::default(),
+            ProtectionTier::Sensitive => Self {
+                reauth_window_secs: Some(DEFAULT_SENSITIVE_REAUTH_WINDOW_SECS),
+                ..Self::default()
+            },
         }
     }
 }

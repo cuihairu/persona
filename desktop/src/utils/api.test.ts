@@ -405,7 +405,11 @@ describe('utils/api command mapping coverage', () => {
 
     await personaAPI.reauthVerify('pw');
     expect(mockInvoke).toHaveBeenCalledWith('reauth_verify', {
-      request: { master_password: 'pw' },
+      request: { master_password: 'pw', action: null },
+    });
+    await personaAPI.reauthVerify('pw', 'copy');
+    expect(mockInvoke).toHaveBeenCalledWith('reauth_verify', {
+      request: { master_password: 'pw', action: 'copy' },
     });
   });
 

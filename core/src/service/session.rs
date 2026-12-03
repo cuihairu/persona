@@ -34,18 +34,52 @@ impl PersonaService {
             sync_capture: RwLock::new(None),
             session_armer: String::from("unknown"),
             tier_policies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            operation_verifications: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
     }
 
     /// Read the effective protection policy for a tier (`V1-SEC-002`): an
-    /// unset tier falls back to the v1 uniform default (every knob granted).
+    /// unset tier falls back to the shipped per-tier default (every knob
+    /// granted; the Sensitive tier carries the `V1-SEC-003` re-auth window).
     pub fn tier_protection_policy(&self, tier: ProtectionTier) -> TierProtectionPolicy {
         self.tier_policies
             .lock()
             .unwrap()
             .get(&tier)
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_else(|| TierProtectionPolicy::for_tier(tier))
+    }
+
+    /// Record a fresh verification for `action` (`V1-SEC-003`). The calling
+    /// edge invokes this right after it authenticates the user for that
+    /// operation (master-password re-auth, or a bridge user gesture): gates
+    /// whose tier carries a re-auth window then accept the action until the
+    /// window expires. The grant binds to the action only — not to a
+    /// credential and not to other actions.
+    pub fn record_operation_verification(&self, action: AuthzAction) {
+        self.operation_verifications
+            .lock()
+            .unwrap()
+            .insert(action.label(), std::time::Instant::now());
+    }
+
+    /// Whether `action` carries a verification no older than `window_secs`.
+    pub(crate) fn operation_verification_fresh(
+        &self,
+        action: AuthzAction,
+        window_secs: u64,
+    ) -> bool {
+        self.operation_verifications
+            .lock()
+            .unwrap()
+            .get(action.label())
+            .is_some_and(|t| t.elapsed() <= std::time::Duration::from_secs(window_secs))
+    }
+
+    /// Drop every operation verification (the lock path): a locked vault has
+    /// no valid verification.
+    fn clear_operation_verifications(&self) {
+        self.operation_verifications.lock().unwrap().clear();
     }
 
     /// Configure a tier's protection policy (`V1-SEC-002`). In-memory: the
@@ -112,6 +146,7 @@ impl PersonaService {
         self.master_encryption = None;
         *self.last_activity.lock().unwrap() = None;
         self.current_user = None;
+        self.clear_operation_verifications();
     }
 
     /// Check if the service is unlocked

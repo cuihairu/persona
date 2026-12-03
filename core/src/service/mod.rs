@@ -120,6 +120,13 @@ pub struct PersonaService {
     /// single map operation (same shape as `connect_audit_marks`).
     tier_policies:
         std::sync::Mutex<std::collections::HashMap<ProtectionTier, TierProtectionPolicy>>,
+    /// Fresh operation verifications for tier re-auth windows (`V1-SEC-003`):
+    /// action label → the instant the caller authenticated for that action.
+    /// The window check reads it, [`PersonaService::lock`] clears it — a
+    /// locked vault carries no valid verification. Sync mutex, single map
+    /// operations (same shape as `tier_policies`).
+    operation_verifications:
+        std::sync::Mutex<std::collections::HashMap<&'static str, std::time::Instant>>,
 }
 
 #[cfg(test)]

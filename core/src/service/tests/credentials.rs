@@ -1215,7 +1215,10 @@ async fn copy_is_a_distinct_ruling_from_reveal_and_both_faces_gate_through_it() 
         "{err}"
     );
 
-    // Local session copies: the gate passes and disclosure works.
+    // Local session copies: the gate passes and disclosure works. The
+    // target is a High (Sensitive-tier) credential, so the V1-SEC-003
+    // window applies — the caller presents a fresh copy verification first.
+    service.record_operation_verification(crate::authz::AuthzAction::Copy);
     let data = service
         .copy_credential_data_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, &cred.id)
         .await
@@ -1308,7 +1311,10 @@ async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
         .unwrap();
 
     // Local session (both the bridge and the desktop fill adjudicate as
-    // local): the gate passes on an unlocked vault.
+    // local): the gate passes on an unlocked vault. The target is High
+    // (Sensitive tier) — the V1-SEC-003 window applies, so the caller
+    // presents a fresh fill verification first.
+    service.record_operation_verification(crate::authz::AuthzAction::Use);
     service
         .ensure_credential_fill_allowed_as(
             &AuthzPrincipal::LocalSession,
@@ -1472,6 +1478,7 @@ async fn normal_tier_protection_config_bites_at_the_gates_while_the_ruling_stays
         TierProtectionPolicy {
             allow_copy: false,
             allow_fill: true,
+            reauth_window_secs: None,
         },
     );
     let err = service
@@ -1548,5 +1555,190 @@ async fn normal_tier_protection_config_bites_at_the_gates_while_the_ruling_stays
             Some(PersonaError::Forbidden(_))
         ),
         "{err}"
+    );
+}
+
+#[tokio::test]
+async fn sensitive_tier_operations_demand_a_fresh_operation_scoped_verification() {
+    use crate::authz::TierProtectionPolicy;
+
+    // The shipped default: only the Sensitive tier carries a window, and it
+    // matches the auto-lock sensitive timeout posture (five minutes).
+    let (mut service, _db) = connect_fixture().await;
+    assert_eq!(
+        TierProtectionPolicy::for_tier(ProtectionTier::Normal).reauth_window_secs,
+        None
+    );
+    assert_eq!(
+        TierProtectionPolicy::for_tier(ProtectionTier::Sensitive).reauth_window_secs,
+        Some(crate::authz::DEFAULT_SENSITIVE_REAUTH_WINDOW_SECS)
+    );
+    assert_eq!(
+        service.tier_protection_policy(ProtectionTier::Sensitive),
+        TierProtectionPolicy::for_tier(ProtectionTier::Sensitive)
+    );
+
+    let identity = service
+        .create_identity("Sec Sensitive".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let sensitive = service
+        .create_credential(
+            identity.id,
+            "Sensitive Cred".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "sensitive-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+
+    // Expired (never granted) verification: both gated operations return
+    // the re-auth requirement, not a denial — the caller can fulfill it.
+    for (action, err) in [
+        (
+            "copy",
+            service
+                .ensure_credential_copy_allowed_as(
+                    &AuthzPrincipal::LocalSession,
+                    AuthzContext::LOCAL,
+                    &sensitive.id,
+                )
+                .await
+                .expect_err("copy without a verification must demand re-auth"),
+        ),
+        // The message carries the ruling label ("use"), not the surface name.
+        (
+            "use",
+            service
+                .ensure_credential_fill_allowed_as(
+                    &AuthzPrincipal::LocalSession,
+                    AuthzContext::LOCAL,
+                    &sensitive.id,
+                )
+                .await
+                .expect_err("fill without a verification must demand re-auth"),
+        ),
+    ] {
+        assert!(
+            matches!(
+                err.downcast_ref::<PersonaError>(),
+                Some(PersonaError::ReauthRequired(msg))
+                    if msg.contains(action) && msg.contains("sensitive credentials")
+            ),
+            "{action}: {err}"
+        );
+    }
+
+    // A fresh verification satisfies exactly the agreed operation: copy
+    // passes (value leaves the vault), fill still demands its own grant.
+    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    let data = service
+        .copy_credential_data_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &sensitive.id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("fresh copy verification must pass: {e}"))
+        .expect("the credential must exist");
+    match data {
+        CredentialData::Password(p) => assert_eq!(p.password, "sensitive-secret"),
+        other => panic!("unexpected payload: {other:?}"),
+    }
+    let err = service
+        .ensure_credential_fill_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &sensitive.id,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::ReauthRequired(_))
+        ),
+        "{err}"
+    );
+
+    // Remote faces keep their plain rulings — the window never bites there:
+    // an in-scope Use token fills without any verification.
+    let token = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Use],
+        },
+    };
+    service
+        .ensure_credential_fill_allowed_as(&token, AuthzContext::CONNECT, &sensitive.id)
+        .await
+        .unwrap_or_else(|e| panic!("token fill keeps its plain ruling: {e}"));
+
+    // Time window: a fresh grant passes inside the window, expires out of
+    // it, and only for the agreed action. One second keeps the test honest
+    // without slowing the suite meaningfully.
+    service.configure_tier_protection(
+        ProtectionTier::Sensitive,
+        TierProtectionPolicy {
+            allow_copy: true,
+            allow_fill: true,
+            reauth_window_secs: Some(1),
+        },
+    );
+    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &sensitive.id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("inside the window must pass: {e}"));
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let err = service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &sensitive.id,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::ReauthRequired(_))
+        ),
+        "{err}"
+    );
+
+    // A lock sweeps the ledger: record a fresh verification, lock, then
+    // re-unlock — no verification survives the sweep.
+    service.lock().await;
+    let salt = service.generate_salt();
+    service.unlock("test_password", &salt).unwrap();
+    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    service.lock().await;
+    let salt = service.generate_salt();
+    service.unlock("test_password", &salt).unwrap();
+    let err = service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &sensitive.id,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::ReauthRequired(_))
+        ),
+        "lock must sweep verifications: {err}"
     );
 }

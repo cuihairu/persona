@@ -452,8 +452,34 @@ async fn copy_credential_secret_gates_before_disclosure_and_returns_the_value() 
     .unwrap();
     let cred = resp.data.expect("credential created");
 
-    // Unlocked local session: the Copy ruling passes and the value comes
-    // back for the frontend clipboard write.
+    // The helper fixture is High = Sensitive tier: with no verification on
+    // record the copy gate demands re-auth first — and yields no value.
+    let resp = copy_credential_secret(
+        RevealSecretRequest {
+            credential_id: cred.id.clone(),
+            field: "password".to_string(),
+            item_password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resp.error_code.as_deref(), Some("REAUTH_REQUIRED"));
+    assert!(resp.data.is_none(), "denied copy returns no value");
+
+    // Re-authenticate for the copy operation (V1-SEC-003): reauth_verify
+    // records the fresh grant, and the retried gate passes — the value
+    // comes back for the frontend clipboard write.
+    let resp = reauth_verify(
+        ReauthRequest {
+            action: Some("copy".to_string()),
+            master_password: "correct-horse".to_string(),
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
     let resp = copy_credential_secret(
         RevealSecretRequest {
             credential_id: cred.id.clone(),

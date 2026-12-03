@@ -472,6 +472,11 @@ pub struct SecretRevealResponse {
 #[derive(Debug, Deserialize)]
 pub struct ReauthRequest {
     pub master_password: String,
+    /// The operation the caller is re-authorizing for the tier re-auth
+    /// window (`V1-SEC-003`): "copy" or "fill". `None` = plain session
+    /// re-auth with no operation grant.
+    #[serde(default)]
+    pub action: Option<String>,
 }
 
 /// Quick Access floating window's "open in Persona": the two ids for the

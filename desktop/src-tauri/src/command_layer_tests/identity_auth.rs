@@ -435,6 +435,7 @@ async fn auto_lock_and_reauth_commands_require_initialized_service() {
 
     let resp = reauth_verify(
         ReauthRequest {
+            action: None,
             master_password: "whatever".to_string(),
         },
         state.clone(),

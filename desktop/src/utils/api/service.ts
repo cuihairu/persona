@@ -130,7 +130,12 @@ export const serviceApi = {
   },
 
 
-  async reauthVerify(masterPassword: string): Promise<ApiResponse<boolean>> {
-    return invoke('reauth_verify', { request: { master_password: masterPassword } });
+  /** `action` names the operation being re-authorized for the tier
+   * re-auth window (V1-SEC-003: "copy" / "fill"); a successful verification
+   * records the fresh grant so the retried gate passes. */
+  async reauthVerify(masterPassword: string, action?: string): Promise<ApiResponse<boolean>> {
+    return invoke('reauth_verify', {
+      request: { master_password: masterPassword, action: action ?? null },
+    });
   },
 };

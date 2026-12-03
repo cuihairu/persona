@@ -59,6 +59,7 @@ async fn service_lifecycle_through_init_reauth_and_lock() {
 
     let resp = reauth_verify(
         ReauthRequest {
+            action: None,
             master_password: "wrong-password".to_string(),
         },
         app.state::<AppState>(),
@@ -70,6 +71,7 @@ async fn service_lifecycle_through_init_reauth_and_lock() {
 
     let resp = reauth_verify(
         ReauthRequest {
+            action: None,
             master_password: "correct-horse".to_string(),
         },
         app.state::<AppState>(),
@@ -432,6 +434,7 @@ async fn export_identity_and_audit_cleanup_gates() {
     assert_eq!(resp.error.as_deref(), Some("Service not initialized"));
     let resp = reauth_verify(
         ReauthRequest {
+            action: None,
             master_password: "x".to_string(),
         },
         app.state::<AppState>(),

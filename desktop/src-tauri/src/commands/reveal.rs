@@ -355,6 +355,26 @@ pub async fn reauth_verify(
                     tracing::warn!("unlock_session after re-auth failed: {}", e);
                 }
                 service.touch_activity();
+                // Tier re-auth window (`V1-SEC-003`): a successful
+                // master-password verification doubles as the fresh
+                // operation verification for the action the caller is
+                // re-authorizing ("copy" / "fill"). An unknown label is
+                // rejected so a typo can never mint a silent no-op grant.
+                if let Some(action) = request.action.as_deref() {
+                    let parsed = match action.trim().to_ascii_lowercase().as_str() {
+                        "copy" => Some(persona_core::authz::AuthzAction::Copy),
+                        "fill" | "use" => Some(persona_core::authz::AuthzAction::Use),
+                        _ => None,
+                    };
+                    match parsed {
+                        Some(action) => service.record_operation_verification(action),
+                        None => {
+                            return Ok(ApiResponse::error(format!(
+                                "unknown re-auth action: {action}"
+                            )));
+                        }
+                    }
+                }
                 Ok(ApiResponse::success(true))
             }
             Ok(persona_core::AuthResult::PasswordChangeRequired) => {

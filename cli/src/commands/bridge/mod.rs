@@ -261,8 +261,11 @@ async fn handle_request(
             // Fill is its own ruling (`V1-AUTHZ-007`): the same `Use` gate the
             // desktop fill command runs, so one resource policy constrains both
             // faces. Origin/target validation stays above and below. A ghost
-            // item keeps the wire-facing `not_found` string.
+            // item keeps the wire-facing `not_found` string. The gesture is
+            // the user verification for the tier re-auth window
+            // (`V1-SEC-003`), recorded ahead of the gate.
             use persona_core::authz::{AuthzContext, AuthzPrincipal};
+            service.record_operation_verification(persona_core::authz::AuthzAction::Use);
             if let Err(e) = service
                 .ensure_credential_fill_allowed_as(
                     &AuthzPrincipal::LocalSession,
@@ -523,8 +526,11 @@ async fn handle_request(
             // gate judges the row-matched credential before any field is
             // resolved or decrypted — the same decision the desktop copy
             // command runs, so a "reveal but do not copy" policy bites both
-            // faces alike.
+            // faces alike. The gesture above is the user verification for
+            // the tier re-auth window (`V1-SEC-003`): record it so a
+            // Sensitive-tier copy passes with exactly this request's proof.
             use persona_core::authz::{AuthzContext, AuthzPrincipal};
+            service.record_operation_verification(persona_core::authz::AuthzAction::Copy);
             service
                 .ensure_credential_copy_allowed_as(
                     &AuthzPrincipal::LocalSession,

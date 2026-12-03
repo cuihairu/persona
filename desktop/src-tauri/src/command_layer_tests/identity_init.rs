@@ -288,6 +288,7 @@ async fn reauth_verify_surfaces_db_errors_from_garbage_vault() {
     // With a bad db, authenticate_user cannot find the user table -> Err -> map_persona_error routes it.
     let resp = reauth_verify(
         ReauthRequest {
+            action: None,
             master_password: "correct-horse".to_string(),
         },
         app.state::<AppState>(),
@@ -345,6 +346,7 @@ async fn reauth_gate_round_trip_through_configure_and_reauth_verify() {
     // the gate straight through.
     let resp = reauth_verify(
         ReauthRequest {
+            action: None,
             master_password: "correct-horse".to_string(),
         },
         state.clone(),
@@ -395,6 +397,7 @@ async fn reauth_gate_round_trip_through_configure_and_reauth_verify() {
     // Re-authenticating -> release resumes.
     let resp = reauth_verify(
         ReauthRequest {
+            action: None,
             master_password: "correct-horse".to_string(),
         },
         state.clone(),

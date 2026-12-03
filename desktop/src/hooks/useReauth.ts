@@ -16,8 +16,13 @@ export const useReauth = () => {
   const [error, setError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const resolveRef = useRef<((ok: boolean) => void) | null>(null);
+  const actionRef = useRef<string | undefined>(undefined);
 
-  const requestReauth = useCallback((): Promise<boolean> => {
+  /** `action` names the operation being re-authorized (tier re-auth window,
+   * V1-SEC-003: "copy" / "fill") so the backend records the grant for
+   * exactly that operation on success. */
+  const requestReauth = useCallback((action?: string): Promise<boolean> => {
+    actionRef.current = action;
     setError(null);
     setIsOpen(true);
     return new Promise<boolean>((resolve) => {
@@ -29,7 +34,7 @@ export const useReauth = () => {
     setIsVerifying(true);
     setError(null);
     try {
-      const res = await personaAPI.reauthVerify(masterPassword);
+      const res = await personaAPI.reauthVerify(masterPassword, actionRef.current);
       if (res.success) {
         setIsOpen(false);
         resolveRef.current?.(true);

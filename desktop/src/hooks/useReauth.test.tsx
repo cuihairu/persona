@@ -27,7 +27,7 @@ describe('hooks/useReauth', () => {
     await waitFor(async () => {
       expect(promise).resolves.toBe(true);
     });
-    expect(verify).toHaveBeenCalledWith('master-pw');
+    expect(verify).toHaveBeenCalledWith('master-pw', undefined);
     expect(result.current.isOpen).toBe(false);
     expect(result.current.error).toBeNull();
     expect(result.current.isVerifying).toBe(false);

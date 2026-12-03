@@ -215,7 +215,7 @@ const QuickAccessPanel: React.FC = () => {
         const res = await personaAPI.copyCredentialSecret(credential.id, field);
         if (res.success && res.data) return res.data.value;
         if (res.error_code === 'REAUTH_REQUIRED') {
-          if (await reauth.requestReauth()) return copy();
+          if (await reauth.requestReauth('copy')) return copy();
           return null;
         }
         if (res.error_code === 'SERVICE_LOCKED') {
@@ -309,7 +309,7 @@ const QuickAccessPanel: React.FC = () => {
         const res = await personaAPI.desktopFillCredential(credential.id, true, snapshotId);
         if (res.success) return res;
         if (res.error_code === 'REAUTH_REQUIRED') {
-          if (await reauth.requestReauth()) return doFill();
+          if (await reauth.requestReauth('fill')) return doFill();
           return null;
         }
         if (res.error_code === 'SERVICE_LOCKED') {

@@ -865,6 +865,7 @@ async fn locked_service_credential_error_surface() {
     // After unlocking and recovering, statistics return normally (proving the failures above came only from being locked).
     let resp = reauth_verify(
         ReauthRequest {
+            action: None,
             master_password: "correct-horse".to_string(),
         },
         app.state::<AppState>(),

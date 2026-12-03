@@ -294,6 +294,22 @@ impl PersonaService {
             ))
             .into());
         }
+        // Tier re-auth window (`V1-SEC-003`): local faces only — tokens and
+        // agents keep their plain rulings (the bridge proves the user by
+        // gesture per request; an unattended surface has no re-auth edge,
+        // so demanding one there would strand it).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            if let Some(window) = self.tier_protection_policy(tier).reauth_window_secs {
+                if !self.operation_verification_fresh(AuthzAction::Copy, window) {
+                    return Err(PersonaError::ReauthRequired(format!(
+                        "{} on {} credentials requires re-authentication",
+                        AuthzAction::Copy.label(),
+                        tier.label()
+                    ))
+                    .into());
+                }
+            }
+        }
         self.ensure_authorized_as(
             principal,
             ctx,
@@ -345,6 +361,21 @@ impl PersonaService {
                 tier.label()
             ))
             .into());
+        }
+        // Tier re-auth window (`V1-SEC-003`): local faces only, the same
+        // shape as the copy gate. The grant is action-scoped — a fresh copy
+        // verification says nothing about fill.
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            if let Some(window) = self.tier_protection_policy(tier).reauth_window_secs {
+                if !self.operation_verification_fresh(AuthzAction::Use, window) {
+                    return Err(PersonaError::ReauthRequired(format!(
+                        "{} on {} credentials requires re-authentication",
+                        AuthzAction::Use.label(),
+                        tier.label()
+                    ))
+                    .into());
+                }
+            }
         }
         self.ensure_authorized_as(
             principal,
