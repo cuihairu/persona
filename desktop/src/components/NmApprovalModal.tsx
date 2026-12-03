@@ -112,6 +112,23 @@ const NmApprovalModal: React.FC<NmApprovalModalProps> = ({
                 {item.context.operation}
               </dd>
             </div>
+            {item.context.relying_party && (
+              <div className="flex gap-2">
+                <dt className="text-gray-500 dark:text-gray-400 w-28 shrink-0">
+                  {t('nmApproval.relyingParty')}
+                </dt>
+                <dd
+                  className="text-gray-900 dark:text-gray-100 break-all"
+                  data-testid="nm-context-rp"
+                >
+                  {item.context.relying_party.client_name}
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    {item.context.relying_party.client_id} ·{' '}
+                    {t('nmApproval.fromIp', { ip: item.context.relying_party.originating_ip })}
+                  </span>
+                </dd>
+              </div>
+            )}
             <div className="flex gap-2">
               <dt className="text-gray-500 dark:text-gray-400 w-28 shrink-0">
                 {t('nmApproval.time')}

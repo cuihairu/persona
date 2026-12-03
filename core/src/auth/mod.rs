@@ -7,6 +7,7 @@ pub mod biometric_wrap;
 #[cfg(feature = "remote-auth")]
 pub mod nm_http;
 pub mod number_matching;
+pub mod oidc;
 pub mod permissions;
 pub mod remote;
 #[cfg(feature = "remote-auth")]

@@ -77,6 +77,8 @@ const sidebarZh = [
       { text: "Principal 与 Action 授权", link: "/zh/design/principal-action" },
       { text: "跨进程会话与授权中心", link: "/zh/design/session-center" },
       { text: "数字匹配授权", link: "/zh/design/number-matching" },
+      { text: "OIDC Provider（第三方登录）", link: "/zh/design/oidc-provider" },
+      { text: "Passkey 终局", link: "/zh/design/passkey-endgame" },
       { text: "Steam Guard 令牌", link: "/zh/design/steam-guard" },
       {
         text: "桌面应用内填充注入（Windows）",
@@ -195,6 +197,11 @@ const sidebar = [
         text: "Number Matching Authorization",
         link: "/design/number-matching",
       },
+      {
+        text: "OIDC Provider (third-party login)",
+        link: "/design/oidc-provider",
+      },
+      { text: "Passkey Endgame", link: "/design/passkey-endgame" },
       { text: "Steam Guard Tokens", link: "/design/steam-guard" },
       {
         text: "Desktop Fill Injection (Windows)",

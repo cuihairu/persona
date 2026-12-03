@@ -94,6 +94,21 @@ pub fn generate_challenge(digits: u8) -> PersonaResult<String> {
 
 // ---- Context and digests ----
 
+/// Relying-party block bound into the context digest when the sensitive
+/// operation is an OIDC authorization: the approver must see WHICH third-party
+/// client asked, from WHERE (peer IP of the authorization request), not just
+/// that "a login was requested".
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NmRpContext {
+    /// Opaque client id issued by the provider's registration face.
+    pub client_id: String,
+    /// Registered display name shown on the approver screen.
+    pub client_name: String,
+    /// Peer IP the authorization request came from (provider-observed, not
+    /// client-claimed).
+    pub originating_ip: String,
+}
+
 /// Human-meaningful context shown on both devices and bound by the signature.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NmContext {
@@ -103,6 +118,12 @@ pub struct NmContext {
     pub operation: String,
     /// Initiation instant (RFC3339, UTC).
     pub initiated_at: String,
+    /// The relying-party request behind the authorization, present only for
+    /// OIDC authorizations. `None` serializes to nothing, so pre-existing
+    /// contexts — and their digests — stay bit-identical: older senders and
+    /// receivers interoperate unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relying_party: Option<NmRpContext>,
 }
 
 /// Canonical JSON of a context (struct field order is fixed, so serialization

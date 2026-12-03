@@ -401,6 +401,8 @@ pub fn build<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::App<R> {
             commands::nm_decide,
             commands::nm_status,
             commands::nm_alerts,
+            commands::oidc_pending,
+            commands::oidc_decide,
             commands::get_travel_status,
             commands::set_travel_marked,
             commands::enter_travel_mode,

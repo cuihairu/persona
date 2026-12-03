@@ -5,6 +5,7 @@ fn context() -> NmContext {
         device_name: "workstation".into(),
         operation: "export_credentials".into(),
         initiated_at: "2026-12-03T10:00:00Z".into(),
+        relying_party: None,
     }
 }
 
@@ -292,4 +293,79 @@ fn verify_key_parsing_roundtrip_and_rejects_garbage() {
     assert_eq!(parsed.to_bytes(), key.verifying_key().to_bytes());
     assert!(parse_verify_key("not-base64!!").is_err());
     assert!(parse_verify_key(&B64.encode([0u8; 31])).is_err());
+}
+
+// ---- RP context binding (OIDC) + canonical-format stability ----
+
+#[test]
+fn context_without_rp_keeps_canonical_bytes_and_digest() {
+    // The digest is cross-checked against an independent Python reference:
+    // base64(sha256(canonical JSON)). The canonical bytes of a context without
+    // a relying-party block must stay byte-identical to the pre-extension
+    // format, so pre-existing challenges/digests remain valid.
+    let canonical = serde_json::to_vec(&context()).expect("serialize");
+    assert_eq!(
+        String::from_utf8(canonical).unwrap(),
+        r#"{"device_name":"workstation","operation":"export_credentials","initiated_at":"2026-12-03T10:00:00Z"}"#
+    );
+    assert_eq!(
+        context_digest(&context()),
+        "ADqYdnnDDG2Dh0myWijHodOhe5ypekEHU11fM7YeCCE="
+    );
+}
+
+#[test]
+fn pre_extension_json_parses_with_no_relying_party() {
+    // Wire shape sent by builds before the relying_party field existed.
+    let ctx: NmContext = serde_json::from_str(
+        r#"{"device_name":"workstation","operation":"export_credentials","initiated_at":"2026-12-03T10:00:00Z"}"#,
+    )
+    .expect("old wire shape must parse");
+    assert_eq!(ctx, context());
+    assert!(ctx.relying_party.is_none());
+}
+
+#[test]
+fn rp_context_is_bound_into_the_digest() {
+    let rp = || NmRpContext {
+        client_id: "cli_abc".into(),
+        client_name: "Test RP".into(),
+        originating_ip: "203.0.113.7".into(),
+    };
+    let with_rp = NmContext {
+        operation: "oidc_authorize".into(),
+        relying_party: Some(rp()),
+        ..context()
+    };
+    assert_eq!(
+        context_digest(&with_rp),
+        "ZSH9HHzO6ixD9oB3wriWSbfPqg8naEK6KNXwv7FG0M0="
+    );
+
+    // Any RP field change flips the digest: a phishing relay cannot swap the
+    // client shown on the approver screen behind a matching signature.
+    for mutate in [
+        |mut c: NmRpContext| {
+            c.client_id = "cli_other".into();
+            c
+        },
+        |mut c: NmRpContext| {
+            c.client_name = "Evil RP".into();
+            c
+        },
+        |mut c: NmRpContext| {
+            c.originating_ip = "198.51.100.9".into();
+            c
+        },
+    ] {
+        let mutated = NmContext {
+            relying_party: Some(mutate(rp())),
+            ..with_rp.clone()
+        };
+        assert_ne!(
+            context_digest(&with_rp),
+            context_digest(&mutated),
+            "digest must be sensitive to RP field changes"
+        );
+    }
 }

@@ -25,9 +25,20 @@ use axum::{middleware, Router};
 pub use state::AppState;
 
 /// Build the application router (full surface: events/backups/auth/
-/// accounts/sync/pairing). `persona-server` entry.
+/// accounts/sync/pairing + the OIDC provider face). `persona-server` entry.
 pub fn build_router(state: AppState) -> Router {
-    with_base(full_api(&state), state)
+    // Browser face nests at /oidc/* and the discovery documents sit at the
+    // server ROOT (the issuer URL in /.well-known/openid-configuration is
+    // just the origin). The management face rides /api/v1 like the other
+    // bearer-gated surfaces. build_relay_router serves none of this.
+    let browser_face = Router::new()
+        .nest("/oidc", api::oidc_browser_routes())
+        .route(
+            "/.well-known/openid-configuration",
+            get(api::oidc_discovery),
+        )
+        .route("/.well-known/jwks.json", get(api::oidc_jwks));
+    with_base(full_api(&state), browser_face, state)
 }
 
 /// Build the relay-only router (`persona-relay` entry): just the E2EE sync
@@ -40,7 +51,7 @@ pub fn build_relay_router(state: AppState) -> Router {
     let api = Router::new()
         .nest("/sync", sync_routes(&state))
         .nest("/pairing", pairing_routes());
-    with_base(api, state)
+    with_base(api, Router::new(), state)
 }
 
 /// Full `/api/v1` sub-routes: events/backups/auth/accounts/sync/nm/pairing.
@@ -198,6 +209,11 @@ fn full_api(state: &AppState) -> Router<AppState> {
         )
         .nest("/sync", sync_routes(state))
         .nest("/pairing", pairing_routes())
+        // OIDC management face (单3): the desktop's pending-authorization
+        // queue + approval decisions + the client review toggle. Carries its
+        // own require_bearer layer (below the api-wide one, which only wraps
+        // the routes registered before it).
+        .nest("/oidc", api::oidc_management_routes(state))
 }
 
 /// E2EE sync sub-routes (phase 2 batch 3, E2EE_SYNC_DESIGN §5/§6): ciphertext relay +
@@ -279,12 +295,16 @@ fn pairing_routes() -> Router<AppState> {
 /// after routing, so MatchedPath is available. The fallback is wrapped by the same layer,
 /// so a 404 without MatchedPath naturally counts as "unmatched" (405 passes through no
 /// layer at all — a bounded omission).
-fn with_base(api: Router<AppState>, state: AppState) -> Router {
+fn with_base(api: Router<AppState>, root_face: Router<AppState>, state: AppState) -> Router {
     Router::new()
         .route("/", get(root))
         .route("/health", get(health_check))
         .route("/metrics", get(metrics_handler))
         .nest("/api/v1", api)
+        // Root-level extra routes (the OIDC browser face + discovery):
+        // merged BEFORE the fallback/layers so they are matched normally
+        // and inherit the metrics/CORS stack like everything else.
+        .merge(root_face)
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(state.clone(), track_metrics))
         .layer(tower_http::cors::CorsLayer::permissive())

@@ -478,7 +478,17 @@
 - [x] **NM-CLI-001** core HTTP 客户端（core/src/auth/nm_http.rs，feature remote-auth）：enroll/create/inbox/respond/status/alerts 六路 Typed 客户端，错误带中继状态+消息；3 测试（mock 中继往返/429+401 错误映射/bad URL fail-closed）。
 - [x] **NM-MOB-001** 移动桥（mobile/rust/src/remote.rs）：verify_key/enroll/poll/open_challenge/sign/respond/alerts 七出口（C ABI JSON 信封，私钥不过桥）；README 补七行条目。三端宿主接入留 MOBILE 各端工单。
 - [x] **NM-DESK-001** 桌面接线（desktop/src-tauri/src/commands/nm.rs）：六命令（凭据全 state 侧解析，前端只传意图）；`persona://nm-challenge` 事件；前端双面——审批模态（context 展示+强制键入数字+拒绝/「不是本人」；同设备降级为纯 Approve/Deny）与发起方大数字展示模态（`useNmAuthorization` 门禁，仅 verified 批准放行）；备份导出流已接门禁（多设备同步组时唯一其他设备为审批人；单设备/多设备歧义组暂跳过门禁，桌面 QA 批次收口）。tsc 全绿；真机 UI 走查归 DESKTOP-QA 批次。
-- [ ] **NM-DOCS-001** 单3（OIDC Provider + RP 上下文 challenge + passkey 终局）排队中：见 docs/src/zh/design/number-matching.md「安全边界」——number matching 不抗实时钓鱼（Okta/微软官方承认），passkey 为终点，数字匹配为过渡。
+- [x] **NM-DOCS-001** 单3 交付，见下方「OIDC Provider + RP 上下文授权」节；number matching 不抗实时钓鱼（Okta/微软官方承认）、passkey 为终点的规范性结论已入双语文档并互链。
+
+## OIDC Provider + RP 上下文授权（2026-12-03，用户单③；docs/src/design/oidc-provider.md）
+
+第三方 RP 走标准 authorization_code+PKCE 登录 persona 账号；批准环节=数字匹配（RP 注册名+提供方观测源 IP 绑进签名上下文，改一字签名失效）。自研依据（crate 评估入文档）：oxide-auth 无 OIDC 面/2.5 年无发版；oauth-as 只有 AS 且钉死冲突版 ed25519-dalek。Kanidm 先例：axum handler+纯协议模块+EdDSA JWS；server 不依赖 dalek（core 出 seed 三助手）。
+
+- [x] **OIDC-CORE-001** 协议层（core/src/auth/oidc/）：EdDSA compact JWS（sign/verify/kid/JWK + `sign_eddsa_seed`/`kid_from_seed`/`jwk_from_seed`）；PKCE S256（RFC 7636 Appx B 钉向量，plain 拒绝）；RFC 7591 注册校验；discovery 文档；IdTokenClaims（iss/sub/aud/azp/nonce/auth_time/amr）；码/密钥存 SHA-256 哈希+constant_time 比较；审计常量九事件。12 测试绿。
+- [x] **OIDC-SRV-001** Provider 面（server/src/api/oidc/{authorize,token,issuer,registration}.rs + migrations/0013_oidc.sql）：浏览器面（authorize JSON/HTML 双形态、轮询页 302 领码、token 三种客户端认证（RFC 6749 §2.3.1 Basic/body 归一）、userinfo 仅 {sub}、discovery+jwks、动态注册默认 pending）+管理面（/api/v1/oidc/* 设备 Bearer：客户端列表/审核开关、pending 队列 account_id 可选、NM 绑定决策）。安全线：redirect 精确匹配先于一切校验；PKCE 仅 S256；决策核验挑战须 approved 且 requesting_device=提交设备（403 旁观）；码 256 位存哈希 120s 一次性原子消费；authorize 每客户端 10/分钟；`PERSONA_OIDC_ISSUER` 未设全面 503 fail-closed；`PERSONA_OIDC_AUTO_APPROVE` 默认关。E2E 全流程（注册→激活→authorize→E2EE NM 批准→决策→302 code+state→token 交换→id_token 对 JWKS 验签→userinfo→重放拒绝→审计链）+10 反例，11 测试绿；server lib 199/0。
+- [x] **OIDC-CLI-001** 管理客户端（core/src/auth/oidc/management_client.rs）：OidcManagementClient pending/decide（`account_id=None` 全队列；线级 TCP mock 往返+查询串编码断言+ApiError/RFC6749 双错误形态映射，2 测试绿）。
+- [x] **OIDC-DESK-001** 桌面接线：desktop/src-tauri/src/commands/oidc.rs（oidc_pending/oidc_decide；approve 缺 NM 证据本地预检拒发）；nm_create 增可选 relying_party（上下文摘要绑定 RP 三元组，None 序列化缺席=既有摘要逐位不变）；TS 面（types/oidc.ts + utils/api/oidc.ts + NmApprovalModal 展示客户端名+源 IP（nm-context-rp）+ zh-CN/en 文案 relyingParty/fromIp）；tsc 全绿；desktop/src-tauri check/clippy 绿；真机 UI 走查归 DESKTOP-QA。
+- [x] **OIDC-DOCS-001** 文档四页（docs/src/design/oidc-provider.md + passkey-endgame.md，EN+zh 双语）+侧边栏两语言+number-matching 双语互链（relying_party 上下文段）；passkey 终局研究（手机=漫游认证器；amr:["passkey"] 零协议改动接入；双因子共存可度量迁移）；VitePress 构建 BUILD_EXIT=0，6 页 h2 数比对全对齐，无 `{{` 泄漏。
 
 ## Steam Guard TOTP（2026-12-03，用户单②；docs/src/zh/design/steam-guard.md）
 

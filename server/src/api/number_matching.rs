@@ -670,6 +670,7 @@ mod tests {
             device_name: "desktop".into(),
             operation: op.into(),
             initiated_at: "2026-12-03T10:00:00Z".into(),
+            relying_party: None,
         }
     }
 

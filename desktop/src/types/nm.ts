@@ -5,6 +5,17 @@
  * relay sees its hash and the E2EE-sealed envelope.
  */
 
+/** The relying-party request behind an OIDC authorization (approver screen
+ * shows the client name + source IP; the context digest binds them). */
+export interface NmRpContext {
+  /** Opaque client id issued by the provider's registration face */
+  client_id: string;
+  /** Registered display name shown on the approver screen */
+  client_name: string;
+  /** Provider-observed source IP of the authorize request */
+  originating_ip: string;
+}
+
 /** Authorization context shown on BOTH screens (requester + approver). */
 export interface NmContext {
   /** Sync device name of the requesting device */
@@ -13,6 +24,9 @@ export interface NmContext {
   operation: string;
   /** RFC3339 initiation time */
   initiated_at: string;
+  /** Present only for OIDC authorizations (absent otherwise — pre-existing
+   * context digests stay bit-identical) */
+  relying_party?: NmRpContext;
 }
 
 /** A pending challenge opened from the approver inbox (nm_open). */

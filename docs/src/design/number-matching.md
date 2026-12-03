@@ -26,7 +26,7 @@ IETF [cross-device security BCP draft](https://datatracker.ietf.org/doc/draft-ie
 
 **Conclusion (normative)**: number matching is a **transition form**; the destination is
 WebAuthn passkeys (origin binding + user-presence verification — structurally
-anti-phishing). The passkey endgame is a separate work item; this document makes no
+anti-phishing); see [Passkey Endgame](./passkey-endgame). This document makes no
 anti-phishing claim.
 
 ## Roles
@@ -57,9 +57,16 @@ the relay sees hashes and ciphertext only.
 
 ### ② Context digest
 
-`NmContext { device_name, operation, initiated_at }` → canonical JSON → SHA-256 (base64).
-The phone **must display** the same context and signs the digest — changing one character
-of the context breaks the signature.
+`NmContext { device_name, operation, initiated_at, relying_party? }` → canonical JSON →
+SHA-256 (base64). The phone **must display** the same context and signs the digest —
+changing one character of the context breaks the signature.
+
+`relying_party` is present only when the sensitive operation is an OIDC third-party login
+([OIDC Provider](./oidc-provider)): the approver screen then shows the registered client
+name and the provider-observed source IP of the authorize request, and the digest binds
+both — a swapped or forged "website you are logging into" line invalidates the signature.
+`None` serializes to nothing, so pre-existing contexts (and their digests) stay
+bit-identical: older senders and receivers interoperate unchanged.
 
 ### ③ Push leg (E2EE envelope)
 
@@ -145,6 +152,8 @@ to the silence period.
 
 ## Related
 
+- [OIDC Provider](./oidc-provider) (the third-party login that rides this approval leg)
+- [Passkey Endgame](./passkey-endgame) (the destination factor)
 - [Same-Vault Cross-Process Session Contract](./session-contract) (the host of the
   sensitive-operation gate)
 - [Sync-group pairing relay](https://github.com/cuihairu/persona/blob/main/docs/sync-group-mode.md)

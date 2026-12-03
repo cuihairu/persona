@@ -9,6 +9,7 @@ export * from './backup';
 export * from './account';
 export * from './credential';
 export * from './nm';
+export * from './oidc';
 export * from './ssh';
 export * from './wallet';
 export * from './health';

@@ -5,6 +5,7 @@ mod auth;
 mod backups;
 mod events;
 mod number_matching;
+mod oidc;
 mod pairing;
 mod sync;
 
@@ -29,6 +30,13 @@ pub use events::{ingest, query};
 pub use number_matching::{
     alerts as nm_alerts, challenge_status as nm_challenge_status, create_challenge as nm_create,
     enroll_key as nm_enroll_key, inbox as nm_inbox, submit_response as nm_submit_response,
+};
+// OIDC provider face (单3): routers instead of handlers — the browser face
+// mounts at the server root, management under /api/v1/oidc, discovery at
+// /.well-known/* (lib.rs wires them; build_relay_router omits all three).
+pub(crate) use oidc::{
+    browser_routes as oidc_browser_routes, discovery as oidc_discovery, jwks as oidc_jwks,
+    management_routes as oidc_management_routes,
 };
 pub use pairing::{
     create_session as pairing_create_session, delete_session as pairing_delete_session,

@@ -107,6 +107,28 @@ async fn main() {
     .with_backup_settings(backup_dir, backup_max_versions)
     .with_retention_settings(oplog_retention_days, events_retention_days);
 
+    // OIDC provider face (docs/src/zh/design/oidc-provider.md). Issuer unset
+    // = the face stays disabled (fail-closed 503 on all /oidc + /.well-known
+    // routes). Auto-approve defaults OFF: registrations wait for operator
+    // review under the zero-trust posture.
+    let app_state = match std::env::var("PERSONA_OIDC_ISSUER") {
+        Ok(issuer) if !issuer.trim().is_empty() => {
+            let auto_approve = std::env::var("PERSONA_OIDC_AUTO_APPROVE")
+                .map(|v| v.eq_ignore_ascii_case("1") || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false);
+            info!(
+                issuer = %issuer,
+                auto_approve,
+                "OIDC provider face enabled"
+            );
+            app_state.with_oidc(issuer.trim(), auto_approve)
+        }
+        _ => {
+            info!("PERSONA_OIDC_ISSUER unset: OIDC provider face disabled (fail-closed)");
+            app_state
+        }
+    };
+
     // Login awareness (PERSONA-DEVALERT-001): an optional Herald gateway for
     // NOTICE/ALERT fan-out. URL unset = ledger only, notifications off.
     let app_state = match std::env::var("PERSONA_HERALD_URL") {

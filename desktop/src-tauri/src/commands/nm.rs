@@ -112,12 +112,15 @@ pub struct NmCreateOutcome {
 /// Create a challenge for a sensitive operation and show the number.
 /// `approver_device` is the paired phone's sync device name; passing this
 /// device's own name selects the same-device downgrade (plain Approve/Deny,
-/// no number). `digits` defaults to 3 (3..=6 allowed).
+/// no number). `digits` defaults to 3 (3..=6 allowed). `relying_party` is
+/// present only for OIDC authorizations — the approver screen shows the
+/// client name + originating IP, and the context digest binds them.
 #[command]
 pub async fn nm_create(
     approver_device: String,
     operation: String,
     digits: Option<u8>,
+    relying_party: Option<nm::NmRpContext>,
     state: State<'_, AppState>,
 ) -> std::result::Result<ApiResponse<NmCreateOutcome>, String> {
     if let Some(message) = require_unlocked(&state).await {
@@ -150,6 +153,7 @@ pub async fn nm_create(
         device_name: env.device.clone(),
         operation,
         initiated_at: chrono::Utc::now().to_rfc3339(),
+        relying_party,
     };
     let txid = uuid::Uuid::new_v4().to_string();
     let expires_at =

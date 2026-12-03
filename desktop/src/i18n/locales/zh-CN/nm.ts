@@ -7,6 +7,8 @@ export default {
     sameDeviceDescription: '本设备正在请求敏感操作授权。',
     device: '设备',
     operation: '操作',
+    relyingParty: '网站 / 应用',
+    fromIp: '来自 {{ip}}',
     time: '时间',
     enterNumber: '请输入发起设备显示的 {{digits}} 位数字',
     expiresIn: '{{seconds}} 秒后过期',

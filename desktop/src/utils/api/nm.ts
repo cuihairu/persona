@@ -8,6 +8,7 @@ import type {
   NmDecideOutcome,
   NmEnrollOutcome,
   NmOpenItem,
+  NmRpContext,
   NmStatusOutcome,
 } from '@/types';
 
@@ -25,17 +26,21 @@ export const nmApi = {
   /**
    * Create a challenge for a sensitive operation. `approverDevice` is the
    * paired phone's sync device name; passing this device's own name selects
-   * the same-device downgrade (no number). Returns the number to display.
+   * the same-device downgrade (no number). `relyingParty` is present only
+   * for OIDC authorizations (shown on the approver screen, bound by the
+   * context digest). Returns the number to display.
    */
   async nmCreate(
     approverDevice: string,
     operation: string,
     digits?: number,
+    relyingParty?: NmRpContext | null,
   ): Promise<ApiResponse<NmCreateOutcome>> {
     return invoke('nm_create', {
       approverDevice,
       operation,
       digits: digits ?? null,
+      relyingParty: relyingParty ?? null,
     });
   },
 

@@ -49,6 +49,17 @@ pub struct AppState {
     /// Audit event copy retention in days (rolling cleanup by received_at_ms); 0 = no cleanup
     /// (PERSONA_SERVER_EVENTS_RETENTION_DAYS).
     pub events_retention_days: u32,
+    /// OIDC provider face (docs/src/zh/design/oidc-provider.md): the issuer
+    /// base URL (`PERSONA_OIDC_ISSUER`, e.g. `https://id.example.com`).
+    /// `None` = the whole OIDC face is disabled (fail-closed 503, same
+    /// discipline as `auth: None`).
+    pub oidc_issuer: Option<Arc<String>>,
+    /// Auto-activate dynamically registered OIDC clients
+    /// (PERSONA_OIDC_AUTO_APPROVE). Default false: registrations land in
+    /// `pending` until an operator activates them — the zero-trust review
+    /// toggle. Only sane for single-operator deployments that pre-share the
+    /// device tokens; never enable on a multi-tenant server.
+    pub oidc_auto_approve: bool,
     /// Uptime origin (monotonic clock).
     pub started_at: Instant,
     /// Used for `process_start_time_seconds` (Unix seconds).
@@ -77,9 +88,19 @@ impl AppState {
             max_backup_bytes: MAX_BACKUP_BYTES,
             oplog_retention_days: 0,
             events_retention_days: 0,
+            oidc_issuer: None,
+            oidc_auto_approve: false,
             started_at: Instant::now(),
             start_time_unix,
         }
+    }
+
+    /// Enables the OIDC provider face (main reads PERSONA_OIDC_ISSUER /
+    /// PERSONA_OIDC_AUTO_APPROVE from env; tests inject a loopback issuer).
+    pub fn with_oidc(mut self, issuer: &str, auto_approve: bool) -> Self {
+        self.oidc_issuer = Some(Arc::new(issuer.to_string()));
+        self.oidc_auto_approve = auto_approve;
+        self
     }
 
     /// Overrides the backup directory and retention policy (main reads from env; tests use a tempdir).

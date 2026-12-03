@@ -23,7 +23,7 @@ IETF [cross-device authentication BCP 草案](https://datatracker.ietf.org/doc/d
 | 端侧键盘记录 / 屏幕窥探           | ❌       | 超出本机制目标                                                                |
 
 **结论（规范性）**：number matching 是**过渡形态**，终点是 WebAuthn passkey（origin 绑定 +
-用户在场验证，结构性抗钓鱼）。passkey 终局面另行立项；本文不声称抗钓鱼。
+用户在场验证，结构性抗钓鱼）；见 [Passkey 终局](/zh/design/passkey-endgame)。本文不声称抗钓鱼。
 
 ## 角色
 
@@ -48,8 +48,13 @@ IETF [cross-device authentication BCP 草案](https://datatracker.ietf.org/doc/d
 
 ### ② 上下文摘要
 
-`NmContext { device_name, operation, initiated_at }` 规范化 JSON 后取 SHA-256（base64）。
-手机端**必须展示**同一上下文，签名绑定摘要——改一个字的上下文即签名失效。
+`NmContext { device_name, operation, initiated_at, relying_party? }` 规范化 JSON 后取
+SHA-256（base64）。手机端**必须展示**同一上下文，签名绑定摘要——改一个字的上下文即签名失效。
+
+`relying_party` 仅在敏感操作是一次 OIDC 第三方登录时出现（[OIDC Provider](/zh/design/oidc-provider)）：
+审批屏此时额外展示注册的客户端名与提供方观测到的 authorize 请求源 IP，且摘要同时绑定两者——
+被调换或伪造的「你正在登录的网站」行会让签名失效。`None` 序列化时不产出该字段，既有上下文
+（及其摘要）保持逐位一致：老发送端与老接收端互通不变。
 
 ### ③ 推送腿（E2EE 信封）
 
@@ -125,6 +130,8 @@ Approve/Deny（无数字、无推送）——用户就在这块屏幕前，输�
 
 ## 关联
 
+- [OIDC Provider（第三方登录）](/zh/design/oidc-provider)（骑在这条批准腿上的第三方登录）
+- [Passkey 终局](/zh/design/passkey-endgame)（终点认证因子）
 - [跨进程会话契约](./session-contract)（敏感操作门禁的宿主）
 - [同步组配对信箱](https://github.com/cuihairu/persona/blob/main/docs/sync-group-mode.md)（E2EE 骨架的来源）
 - [Principal 与 Action 授权体系设计](./principal-action)（后续 AUTHZ 批次把 NM 作为其中一种裁决原语）

@@ -8,6 +8,8 @@ export default {
     sameDeviceDescription: 'This device is requesting authorization for a sensitive operation.',
     device: 'Device',
     operation: 'Operation',
+    relyingParty: 'Website / app',
+    fromIp: 'from {{ip}}',
     time: 'Time',
     enterNumber: 'Type the {{digits}}-digit number shown on the requesting device',
     expiresIn: 'Expires in {{seconds}}s',
