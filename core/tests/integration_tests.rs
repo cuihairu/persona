@@ -80,7 +80,11 @@ async fn test_full_persona_workflow() {
             personal_identity.id,
             "Bitcoin Wallet".to_string(),
             CredentialType::CryptoWallet,
-            SecurityLevel::Critical,
+            // High, not Critical: this workflow's salt-unlock has no user row,
+            // so the independent root-secret verification (`V1-SEC-005`) has
+            // no edge to run through — the reveal face below stays off the
+            // root tier (its coverage lives in the service tests).
+            SecurityLevel::High,
             &wallet_data,
         )
         .await

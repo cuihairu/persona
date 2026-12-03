@@ -103,6 +103,11 @@ async fn test_credential_encryption() -> Result<()> {
 
     let mut service = PersonaService::new(db).await?;
     let _user_id = service.initialize_user("encryption_test_password").await?;
+    // The round trip below reads Critical-tier material back (`V1-SEC-005`):
+    // lift the independent root-secret layer first.
+    service
+        .unlock_root_secrets("encryption_test_password")
+        .await?;
 
     // Create identity
     let identity = service
