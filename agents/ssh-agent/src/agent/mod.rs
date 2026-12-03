@@ -106,6 +106,9 @@ impl Agent {
         // #9). The pool stays alive via the Arc reference count.
         self.audit_db = Arc::new(Some(db.clone()));
         let mut service = PersonaService::new(db.clone()).await?;
+        // This process is the SSH agent: its unlock arms the shared session row
+        // tagged `agent` (session contract ruling 3 write path, V1-SESSION-012).
+        service.set_session_armer("agent");
         let mut unlocked = true;
         if service.has_users().await? {
             // Host-injected password first (taken so it never outlives key
@@ -256,6 +259,23 @@ impl Agent {
         if !entry.is_allowed() {
             warn!("Signature rejected at unified authz entry: {:?}", entry);
             return Ok(failure_packet());
+        }
+
+        // Shared-session gate (session contract ruling 3 / A2, V1-SESSION-012):
+        // the keys sit in this process's memory, but a lock set by any host
+        // applies to the agent too — the next signing request is refused. The
+        // row is read per sign through the connection captured at key load
+        // (never cached); the agent has no unlock face, so the lock lifts when
+        // a host holding the master password unlocks. No audit connection means
+        // the test-key path (no vault behind it) — no cross-process state to
+        // enforce, same pass-through as a legacy vault without the table.
+        if let Some(db) = self.audit_db.as_ref().as_ref() {
+            if let Err(e) =
+                persona_core::PersonaService::ensure_shared_session_unlocked_on(db).await
+            {
+                warn!("Signature refused by the shared session gate: {e}");
+                return Ok(failure_packet());
+            }
         }
 
         // Policy enforcement using PolicyEnforcer: check + record happen

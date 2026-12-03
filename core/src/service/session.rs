@@ -491,39 +491,46 @@ fn absolute_deadline_expired(
         .then(|| deadline.to_rfc3339())
 }
 
+/// Per-request re-read of the shared row against a bare connection (the
+/// connection-free shape of [`PersonaService::observe_session_state`], shared
+/// by the bare-connection gate below).
+async fn observe_session_state_on(db: &Database) -> Result<SessionRow> {
+    let row = sqlx::query_as::<
+        _,
+        (
+            i64,
+            i64,
+            Option<String>,
+            i64,
+            Option<String>,
+            Option<String>,
+            String,
+        ),
+    >(
+        "SELECT unlock_epoch, locked, armed_at, absolute_timeout_secs, identity_id,
+                armed_by, updated_at
+         FROM vault_sessions WHERE id = 1",
+    )
+    .fetch_one(db.pool())
+    .await
+    .map_err(|e| PersonaError::Database(e.to_string()))?;
+    Ok(SessionRow {
+        unlock_epoch: row.0,
+        locked: row.1 != 0,
+        armed_at: row.2,
+        absolute_timeout_secs: row.3,
+        identity_id: row.4,
+        armed_by: row.5,
+        updated_at: row.6,
+    })
+}
+
 impl PersonaService {
     /// Per-request re-read of the shared session row — never cached (the
     /// same no-cache-window discipline the Connect token path already uses;
     /// no file watching is introduced).
     pub async fn observe_session_state(&self) -> Result<SessionRow> {
-        let row = sqlx::query_as::<
-            _,
-            (
-                i64,
-                i64,
-                Option<String>,
-                i64,
-                Option<String>,
-                Option<String>,
-                String,
-            ),
-        >(
-            "SELECT unlock_epoch, locked, armed_at, absolute_timeout_secs, identity_id,
-                    armed_by, updated_at
-             FROM vault_sessions WHERE id = 1",
-        )
-        .fetch_one(self.db.pool())
-        .await
-        .map_err(|e| PersonaError::Database(e.to_string()))?;
-        Ok(SessionRow {
-            unlock_epoch: row.0,
-            locked: row.1 != 0,
-            armed_at: row.2,
-            absolute_timeout_secs: row.3,
-            identity_id: row.4,
-            armed_by: row.5,
-            updated_at: row.6,
-        })
+        observe_session_state_on(&self.db).await
     }
 
     /// Contract read side (ruling 3 / A2, `V1-SESSION-010..012`): does the shared
@@ -539,16 +546,26 @@ impl PersonaService {
     /// nothing: there is no cross-process state to enforce yet, so hosts gating on
     /// this keep working on legacy vaults.
     pub async fn ensure_shared_session_unlocked(&self) -> Result<()> {
+        Self::ensure_shared_session_unlocked_on(&self.db).await
+    }
+
+    /// [`Self::ensure_shared_session_unlocked`] against a bare connection: the
+    /// shape hosts whose service does not live across requests use. The SSH
+    /// agent keeps only the database it opened at key load (its audit
+    /// connection) — the shared row is read through it on every signing
+    /// request, never cached, so a lock set by any host applies to the agent's
+    /// next sign even though the keys themselves are already in memory.
+    pub async fn ensure_shared_session_unlocked_on(db: &Database) -> Result<()> {
         let present: (i64,) = sqlx::query_as(
             "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'vault_sessions'",
         )
-        .fetch_one(self.db.pool())
+        .fetch_one(db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
         if present.0 == 0 {
             return Ok(());
         }
-        let row = self.observe_session_state().await?;
+        let row = observe_session_state_on(db).await?;
         let armer = row
             .armed_by
             .clone()

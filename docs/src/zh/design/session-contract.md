@@ -160,16 +160,24 @@ authenticate（统一入口会武装=变相解锁）；只在行活跃时才走 
 （活跃行 status 认证并按 bridge 武装→桌面宿主锁定→status 如实 locked=true 且行仍锁、
 armed_by 仍 desktop→get_suggestions/request_fill 虽持 env 仍拒→持主密码宿主重解锁→三面复原）。
 
+**SSH Agent 侧（`V1-SESSION-012`）**：agent 在装钥匙时经统一入口认证（武装共享行，自报
+`agent`），此后钥匙驻留进程内存——锁定的强制点因此是**逐签名请求**：`sign_response` 通过装钥匙
+时捕获的连接逐请求调用 `ensure_shared_session_unlocked_on`（共享行永缓存外），任何宿主设的锁
+让下一次签名拒绝为 SSH_AGENT_FAILURE（A2），钥匙本身不必重载；持主密码的宿主重新解锁后签名
+即恢复。无审计连接＝测试钥匙路径（其后无库），与旧库无表同义放行。判定函数以裸连接形态
+`PersonaService::ensure_shared_session_unlocked_on(&Database)` 暴露（服务方法委托它）。
+验收测试：`agents/ssh-agent/src/tests/sign.rs::sign_refused_after_another_host_locks_and_released_on_unlock`。
+
 ## 与工单的映射
 
-| 契约条款                                  | 实施工单                                                       | 验收锚                                                                                                                       |
-| ----------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 裁决三（表 + epoch + 逐请求重读）         | `V1-SESSION-003`                                               | 旧库可迁移、两连接可观测推进、状态存储仅含会话元数据                                                                         |
-| 锁定收口（清上下文/停监控/解绑采集/幂等） | `V1-SESSION-004`                                               | 一次锁定全清、重复调用安全                                                                                                   |
-| 统一谓词与超时来源（含「从不」档）        | `V1-SESSION-005`                                               | 同配置同结果                                                                                                                 |
-| identity_id 语义 / Connect 是否跟随       | `V1-SESSION-002`（已裁决，见裁决五）；`V1-SESSION-009`（执行） | 切换后 Connect 行为有明文；执行测试 `connect_read_scope_is_independent_of_active_identity`                                   |
-| CLI / Bridge / Agent 执行本契约           | `V1-SESSION-010/011/012`                                       | 下一次受保护请求按 A1/A2 返回约定结果（`V1-SESSION-010` CLI 侧、`V1-SESSION-011` Bridge 侧已执行，见上"执行位置"；012 待接） |
-| 审批原语合并与桌面审批                    | `V1-SESSION-013/014`                                           | A5/S16                                                                                                                       |
+| 契约条款                                  | 实施工单                             | 验收锚                                                                                     |
+| ----------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| 裁决三（表 + epoch + 逐请求重读）         | `V1-SESSION-003`                     | 旧库可迁移、两连接可观测推进、状态存储仅含会话元数据                                       |
+| 锁定收口（清上下文/停监控/解绑采集/幂等） | `V1-SESSION-004`                     | 一次锁定全清、重复调用安全                                                                 |
+| 统一谓词与超时来源（含「从不」档）        | `V1-SESSION-005`                     | 同配置同结果                                                                               |
+| identity_id 语义 / Connect 是否跟随       | `V1-SESSION-002`（已裁决，见裁决五）；`V1-SESSION-009`（执行） | 切换后 Connect 行为有明文；执行测试 `connect_read_scope_is_independent_of_active_identity` |
+| CLI / Bridge / Agent 执行本契约           | `V1-SESSION-010/011/012`             | 下一次受保护请求按 A1/A2 返回约定结果（`V1-SESSION-010` CLI 侧、`V1-SESSION-011` Bridge 侧、`V1-SESSION-012` SSH Agent 侧均已执行，见上"执行位置"） |
+| 审批原语合并与桌面审批                    | `V1-SESSION-013/014`                 | A5/S16                                                                                     |
 
 ## 明确不做与开放点
 

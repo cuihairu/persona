@@ -173,3 +173,106 @@ async fn sign_response_require_confirm_without_hostname_prompts_generically() {
     let prompts = allow.prompts.lock().unwrap();
     assert_eq!(prompts[0], "Allow SSH signature? [y/N] ");
 }
+
+/// V1-SESSION-012: after any host locks the vault, the agent's next signing
+/// request is refused (A2) even though the keys already sit in this process's
+/// memory — the shared row is re-read per sign through the connection captured
+/// at key load, never cached. The agent's own unlock at key load arms the row
+/// tagged `agent` (ruling 3 write path), and once a host holding the master
+/// password unlocks again, signing works without reloading the keys.
+#[tokio::test]
+async fn sign_refused_after_another_host_locks_and_released_on_unlock() {
+    let _guard = env_lock();
+    clear_test_key_env();
+    for var in [
+        "PERSONA_AGENT_TARGET_HOST",
+        "PERSONA_AGENT_TARGET_HOST_HINT",
+        "PERSONA_AGENT_SSH_DEST",
+        "SSH_CONNECTION",
+        "SSH_CLIENT",
+    ] {
+        std::env::remove_var(var);
+    }
+    std::env::set_var("PERSONA_MASTER_PASSWORD", "master-pin");
+
+    // Seed a vault holding one SSH credential.
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("identities.db");
+    let db = persona_core::Database::from_file(&db_path).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut service = persona_core::PersonaService::new(db).await.unwrap();
+    service.initialize_user("master-pin").await.unwrap();
+    let identity = service
+        .create_identity(
+            "agent-lock-test".to_string(),
+            persona_core::models::IdentityType::Personal,
+        )
+        .await
+        .unwrap();
+    let seed = [31u8; 32];
+    let (pub_line, pub_blob) = openssh_pub_line(seed);
+    let _cred = service
+        .create_credential(
+            identity.id,
+            "locked-signing".to_string(),
+            persona_core::models::CredentialType::SshKey,
+            persona_core::models::SecurityLevel::High,
+            &ssh_credential_data(seed, &pub_line),
+        )
+        .await
+        .unwrap();
+    drop(service);
+
+    // Load through the production path: the agent authenticates (arming the
+    // shared row tagged `agent`) and holds the key in memory.
+    let mut agent = Agent::default();
+    agent.load_keys_from_persona(&db_path).await.unwrap();
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+    assert_eq!(agent.keys.len(), 1);
+    assert_eq!(agent.keys[0].public_blob, pub_blob);
+
+    let payload = {
+        let mut p = Vec::new();
+        write_ssh_string(&mut p, &agent.keys[0].public_blob).unwrap();
+        write_ssh_string(&mut p, b"locked-vault-data").unwrap();
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p
+    };
+
+    // Active row: the sign answers with a signature.
+    let pkt = agent.sign_response(&payload).await.unwrap();
+    assert_eq!(pkt[4], 14u8, "signing works while the row is active");
+
+    // Another host locks the vault.
+    {
+        let db = persona_core::Database::from_file(&db_path).await.unwrap();
+        let mut desktop = persona_core::PersonaService::new(db).await.unwrap();
+        desktop.set_session_armer("desktop");
+        assert_eq!(
+            desktop.authenticate_user("master-pin").await.unwrap(),
+            persona_core::auth::authentication::AuthResult::Success
+        );
+        desktop.lock().await;
+        drop(desktop);
+    }
+
+    // A2: the next sign is refused — an SSH_AGENT_FAILURE packet, no
+    // signature, and the in-memory key is not consumed for one.
+    let pkt = agent.sign_response(&payload).await.unwrap();
+    assert_eq!(pkt[4], 5u8, "a lock set by any host refuses the next sign");
+
+    // Recovery: a host holding the master password unlocks; signs work again
+    // with the same in-memory keys (no reload needed).
+    {
+        let db = persona_core::Database::from_file(&db_path).await.unwrap();
+        let mut desktop = persona_core::PersonaService::new(db).await.unwrap();
+        desktop.set_session_armer("desktop");
+        assert_eq!(
+            desktop.authenticate_user("master-pin").await.unwrap(),
+            persona_core::auth::authentication::AuthResult::Success
+        );
+        drop(desktop);
+    }
+    let pkt = agent.sign_response(&payload).await.unwrap();
+    assert_eq!(pkt[4], 14u8, "signing resumes after another host unlocks");
+}
