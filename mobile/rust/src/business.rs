@@ -693,9 +693,13 @@ mod tests {
             persona_identity_create(cstr(r#"{"name":"Ops","identity_type":"Work"}"#).as_ptr())
         });
         let identity_id = identity["data"]["id"].as_str().unwrap().to_string();
+        // High, not Critical: this FFI fixture has no root-secret unlock
+        // edge (`V1-SEC-005`), so Critical would lock the data read below —
+        // the structured-payload assertion stays off the root tier (its
+        // coverage lives in the core service tests).
         let payload = format!(
             r#"{{"identity_id":"{}","name":"Admin 2FA","credential_type":"TwoFactor",
-                "security_level":"Critical",
+                "security_level":"High",
                 "credential_data":{{"TwoFactor":{{"secret_key":"JBSWY3DPEHPK3PXP",
                 "issuer":"Persona","account_name":"ops@persona.dev",
                 "algorithm":"SHA1","digits":6,"period":30}}}}}}"#,
