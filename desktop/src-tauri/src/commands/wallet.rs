@@ -490,6 +490,16 @@ pub async fn wallet_export(
                         None => ApiResponse::error(format!("Wallet export denied: {msg}")),
                     });
                 }
+                // Plaintext-export tier gate (`V1-SEC-004`): the wallet's
+                // mapped protection tier must grant export, or the
+                // disclosure of its key material is refused outright.
+                if let Err(e) = service.ensure_wallet_export_allowed(&wallet.security_level) {
+                    let (code, msg) = crate::error::map_persona_error(&e);
+                    return Ok(match code {
+                        Some(code) => ApiResponse::error_with_code(code, msg),
+                        None => ApiResponse::error(format!("Wallet export denied: {msg}")),
+                    });
+                }
             }
             None => return Ok(ApiResponse::error("Service not initialized".to_string())),
         }

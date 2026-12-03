@@ -71,6 +71,30 @@ impl PersonaService {
         .await
     }
 
+    /// Wallet-export tier gate (`V1-SEC-004`): the desktop wallet export
+    /// discloses plaintext key material, so it faces the same per-tier
+    /// export restriction as credentials. Wallets carry their own security
+    /// vocabulary ([`crate::models::wallet::WalletSecurityLevel`]);
+    /// [`ProtectionTier::for_wallet_level`] maps it with the same posture
+    /// as the credential levels. The level comes from the row the caller
+    /// fetched — core holds no wallet repository (the desktop reads
+    /// `CryptoWalletRepository` directly, an existing architectural
+    /// decision).
+    pub fn ensure_wallet_export_allowed(
+        &self,
+        level: &crate::models::wallet::WalletSecurityLevel,
+    ) -> Result<()> {
+        let tier = ProtectionTier::for_wallet_level(level);
+        if !self.tier_protection_policy(tier).allow_export {
+            return Err(PersonaError::Forbidden(format!(
+                "export is not granted for {} wallets by the protection policy",
+                tier.label()
+            ))
+            .into());
+        }
+        Ok(())
+    }
+
     /// Export identity data (for backup)
     pub async fn export_identity(&self, identity_id: &Uuid) -> Result<IdentityExport> {
         self.ensure_unlocked()?;

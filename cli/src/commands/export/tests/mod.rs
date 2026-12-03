@@ -187,6 +187,38 @@ async fn seed_passkey(config: &CliConfig, master: &str, export_allowed: bool) ->
     pk.id
 }
 
+/// Seed a High-tier password credential for `alice`; returns its id.
+async fn seed_high_credential(config: &CliConfig, master: &str) -> uuid::Uuid {
+    let db = Database::from_file(config.get_database_path())
+        .await
+        .unwrap();
+    let mut service = crate::commands::service::new_service(db).await.unwrap();
+    assert!(matches!(
+        service.authenticate_user(master).await.unwrap(),
+        AuthResult::Success
+    ));
+    let identity = service
+        .get_identity_by_name("alice")
+        .await
+        .unwrap()
+        .unwrap();
+    let cred = service
+        .create_credential(
+            identity.id,
+            "High Login".to_string(),
+            CredentialType::Password,
+            persona_core::models::credential::SecurityLevel::High,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "tier-gate-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+    cred.id
+}
+
 use super::output::compress_file;
 
 mod auth;

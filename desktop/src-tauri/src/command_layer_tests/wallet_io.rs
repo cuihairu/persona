@@ -594,3 +594,108 @@ async fn wallet_export_format_matrix() {
         resp.error
     );
 }
+
+/// The plaintext-export tier gate (`V1-SEC-004`): a Sensitive-tier wallet
+/// refuses the export face while the policy denies it (the identity ruling
+/// already passed), and the default baseline keeps exporting.
+#[tokio::test]
+async fn wallet_export_respects_the_tier_protection_knob() {
+    let (app, identity_id) = app_with_identity().await;
+
+    let resp = wallet_import(
+        identity_id.clone(),
+        WalletImportRequest {
+            name: "Knob ETH".to_string(),
+            network: "Ethereum".to_string(),
+            import_type: "mnemonic".to_string(),
+            data: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about".to_string(),
+            password: "wallet-pass-123".to_string(),
+            address_count: Some(1),
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
+    let wallet_id: uuid::Uuid = resp.data.expect("wallet").id.parse().unwrap();
+
+    // Default baseline: the export face stays open.
+    let resp = wallet_export(
+        WalletExportRequest {
+            wallet_id: wallet_id.to_string(),
+            format: "json".to_string(),
+            include_private: false,
+            password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
+
+    // Deny Sensitive export, then bump the wallet row to a High level.
+    {
+        let state = app.state::<AppState>();
+        let guard = state.service.lock().await;
+        guard.as_ref().unwrap().configure_tier_protection(
+            persona_core::authz::ProtectionTier::Sensitive,
+            persona_core::authz::TierProtectionPolicy {
+                allow_copy: true,
+                allow_fill: true,
+                allow_export: false,
+                reauth_window_secs: Some(persona_core::authz::DEFAULT_SENSITIVE_REAUTH_WINDOW_SECS),
+            },
+        );
+    }
+    let db_path = app
+        .state::<AppState>()
+        .db_path
+        .lock()
+        .await
+        .clone()
+        .expect("db path");
+    let db = persona_core::Database::from_file(&db_path).await.unwrap();
+    let repo = persona_core::storage::CryptoWalletRepository::new(Arc::new(db));
+    let mut row = repo.find_by_id(&wallet_id).await.unwrap().expect("row");
+    row.security_level = persona_core::models::wallet::WalletSecurityLevel::High;
+    repo.update(&row).await.unwrap();
+
+    let resp = wallet_export(
+        WalletExportRequest {
+            wallet_id: wallet_id.to_string(),
+            format: "json".to_string(),
+            include_private: false,
+            password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(&resp.error, Some(msg) if msg.contains("export is not granted for sensitive wallets")),
+        "sensitive-tier export must be refused: {:?}",
+        resp.error
+    );
+
+    // Reset restores the uniform baseline.
+    {
+        let state = app.state::<AppState>();
+        let guard = state.service.lock().await;
+        guard
+            .as_ref()
+            .unwrap()
+            .reset_tier_protection(persona_core::authz::ProtectionTier::Sensitive);
+    }
+    let resp = wallet_export(
+        WalletExportRequest {
+            wallet_id: wallet_id.to_string(),
+            format: "json".to_string(),
+            include_private: false,
+            password: None,
+        },
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(resp.success, "{:?}", resp.error);
+}

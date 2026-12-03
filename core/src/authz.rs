@@ -120,6 +120,19 @@ impl ProtectionTier {
         }
     }
 
+    /// Map a wallet's security level to its protection tier (`V1-SEC-004`):
+    /// wallets carry their own vocabulary (`WalletSecurityLevel`), and the
+    /// posture mirrors the credential mapping — a maximum-protection wallet
+    /// holds root-secret-grade material (mnemonics, private keys).
+    pub fn for_wallet_level(level: &crate::models::wallet::WalletSecurityLevel) -> Self {
+        use crate::models::wallet::WalletSecurityLevel as W;
+        match level {
+            W::Low | W::Medium => Self::Normal,
+            W::High => Self::Sensitive,
+            W::Maximum => Self::RootSecret,
+        }
+    }
+
     /// Stable label for structured audit rows and policy reasons.
     pub fn label(self) -> &'static str {
         match self {
@@ -140,6 +153,12 @@ pub struct TierProtectionPolicy {
     /// Whether clipboard export (`AuthzAction::Copy`) is granted for this
     /// tier. `true` in the v1 default for every tier.
     pub allow_copy: bool,
+    /// Whether plaintext export (`AuthzAction::Export` through the export
+    /// gates) is granted for this tier (`V1-SEC-004`). `true` in the v1
+    /// default for every tier; denying it refuses the plaintext export
+    /// faces (CLI `--include-sensitive`, desktop wallet export) while the
+    /// same credential's legitimate use stays open.
+    pub allow_export: bool,
     /// Whether fill (`AuthzAction::Use` through the fill gate) is granted
     /// for this tier. `true` in the v1 default for every tier.
     pub allow_fill: bool,
@@ -164,6 +183,7 @@ impl Default for TierProtectionPolicy {
         Self {
             allow_copy: true,
             allow_fill: true,
+            allow_export: true,
             reauth_window_secs: None,
         }
     }

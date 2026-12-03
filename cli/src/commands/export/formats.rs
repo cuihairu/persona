@@ -130,6 +130,14 @@ async fn export_json(
                     "is_favorite": cred.is_favorite,
                 });
                 if args.include_sensitive {
+                    // Plaintext export gate (`V1-SEC-004`): the tier
+                    // protection policy judges the row before any
+                    // decryption; a refusal aborts the whole export and no
+                    // file is written.
+                    service
+                        .ensure_credential_export_allowed(&cred.id)
+                        .await
+                        .map_err(|e| anyhow!("Export refused: {}", e))?;
                     if let Some(data) = service
                         .get_credential_data(&cred.id)
                         .await

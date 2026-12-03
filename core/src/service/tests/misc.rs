@@ -420,3 +420,83 @@ async fn export_ruling_gates_the_identity_surface_and_stays_principal_isolated()
         "{err}"
     );
 }
+
+/// The wallet-export tier knob (`V1-SEC-004`): the wallet security
+/// vocabulary maps onto the protection tiers with the credential posture,
+/// the default baseline grants export for every tier, and a denied tier
+/// refuses exactly the wallets it covers.
+#[tokio::test]
+async fn wallet_export_tier_knob_maps_wallet_levels_and_refuses_when_denied() {
+    use crate::authz::{ProtectionTier, TierProtectionPolicy};
+    use crate::models::wallet::WalletSecurityLevel as W;
+
+    // Wallet vocabulary → protection tiers, same posture as credentials.
+    assert_eq!(
+        ProtectionTier::for_wallet_level(&W::Maximum),
+        ProtectionTier::RootSecret
+    );
+    assert_eq!(
+        ProtectionTier::for_wallet_level(&W::High),
+        ProtectionTier::Sensitive
+    );
+    assert_eq!(
+        ProtectionTier::for_wallet_level(&W::Medium),
+        ProtectionTier::Normal
+    );
+    assert_eq!(
+        ProtectionTier::for_wallet_level(&W::Low),
+        ProtectionTier::Normal
+    );
+
+    let (_db, service) = unlocked_service().await;
+
+    // v1 default: the plaintext wallet face stays open for every tier.
+    service
+        .ensure_wallet_export_allowed(&W::High)
+        .unwrap_or_else(|e| panic!("default policy must grant export: {e}"));
+    service
+        .ensure_wallet_export_allowed(&W::Maximum)
+        .unwrap_or_else(|e| panic!("default policy must grant export: {e}"));
+
+    // Denying the Sensitive tier refuses High wallets with the policy
+    // reason while Normal wallets keep exporting.
+    service.configure_tier_protection(
+        ProtectionTier::Sensitive,
+        TierProtectionPolicy {
+            allow_copy: true,
+            allow_fill: true,
+            allow_export: false,
+            reauth_window_secs: Some(crate::authz::DEFAULT_SENSITIVE_REAUTH_WINDOW_SECS),
+        },
+    );
+    let err = service.ensure_wallet_export_allowed(&W::High).unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("export is not granted for sensitive wallets")),
+        "{err}"
+    );
+    service
+        .ensure_wallet_export_allowed(&W::Medium)
+        .unwrap_or_else(|e| panic!("normal wallets must keep exporting: {e}"));
+
+    // Denying RootSecret covers the maximum-protection wallets.
+    service.configure_tier_protection(
+        ProtectionTier::RootSecret,
+        TierProtectionPolicy {
+            allow_copy: true,
+            allow_fill: true,
+            allow_export: false,
+            reauth_window_secs: None,
+        },
+    );
+    assert!(service.ensure_wallet_export_allowed(&W::Maximum).is_err());
+
+    // Reset restores the uniform baseline.
+    service.reset_tier_protection(ProtectionTier::Sensitive);
+    service.reset_tier_protection(ProtectionTier::RootSecret);
+    service
+        .ensure_wallet_export_allowed(&W::High)
+        .unwrap_or_else(|e| panic!("reset must restore export: {e}"));
+    service
+        .ensure_wallet_export_allowed(&W::Maximum)
+        .unwrap_or_else(|e| panic!("reset must restore export: {e}"));
+}

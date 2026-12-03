@@ -412,6 +412,72 @@ impl PersonaService {
             .await
     }
 
+    /// Export-surface gate (`V1-SEC-004`): judges the plaintext-export face
+    /// of a credential — the tier's export knob first, then the row-matched
+    /// [`AuthzAction::Export`] ruling. The plaintext export faces share this
+    /// one check — the CLI `--include-sensitive` branch today — so a "use
+    /// but do not export" protection policy has a single place to bite, and
+    /// the refusal lands before any decryption or file write. The Export
+    /// ruling comes back `InteractionRequired` under the local context:
+    /// consent is fulfilled at the calling edge (the export confirmation
+    /// prompt), exactly like the passkey private-key export.
+    pub async fn ensure_credential_export_allowed_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<()> {
+        // The lock gate stays first (no existence oracle for a locked vault).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
+        let credential = self
+            .credential_repo
+            .find_by_id(credential_id)
+            .await?
+            .ok_or_else(|| {
+                PersonaError::NotFound(format!("credential {credential_id} not found"))
+            })?;
+        let tier = ProtectionTier::for_level(&credential.security_level);
+        if !self.tier_protection_policy(tier).allow_export {
+            return Err(PersonaError::Forbidden(format!(
+                "export is not granted for {} credentials by the protection policy",
+                tier.label()
+            ))
+            .into());
+        }
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: credential.identity_id,
+                credential_type: credential.credential_type.clone(),
+            },
+            AuthzAction::Export,
+        )
+        .await?;
+        // Stateful gating dispatches by principal class (same split as
+        // `ensure_authorized_as`).
+        match principal {
+            AuthzPrincipal::LocalSession => self.ensure_unlocked()?,
+            AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {}
+        }
+        self.touch_activity();
+        Ok(())
+    }
+
+    /// Local-session export gate (`V1-SEC-004`): the
+    /// [`Self::ensure_credential_export_allowed_as`] shape for in-process
+    /// faces (the CLI export command).
+    pub async fn ensure_credential_export_allowed(&self, credential_id: &Uuid) -> Result<()> {
+        self.ensure_credential_export_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            credential_id,
+        )
+        .await
+    }
+
     /// Decrypt a credential's payload without side effects (no access-time
     /// update, no per-credential audit entry, no re-auth gate).
     ///

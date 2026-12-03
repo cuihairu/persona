@@ -129,3 +129,44 @@ async fn sensitive_export_skips_locked_passkey_private_keys() {
     std::env::remove_var("PERSONA_MASTER_PASSWORD");
     std::env::remove_var("PERSONA_PAYLOAD_PASSPHRASE");
 }
+
+/// The default tier baseline keeps the CLI plaintext face open (`V1-SEC-004`):
+/// a High-tier credential's secret flows into the export under the double
+/// confirmation — the export gate judges the row without stripping the
+/// plaintext (the refusal direction is pinned at the core gate and the
+/// desktop command).
+#[tokio::test]
+async fn sensitive_export_carries_high_tier_plaintext_through_the_tier_gate() {
+    let _env = lock_process_env();
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+    std::env::remove_var("PERSONA_PAYLOAD_PASSPHRASE");
+
+    let dir = TempDir::new().unwrap();
+    let config = authenticated_workspace(&dir, "master-pin").await;
+    seed_high_credential(&config, "master-pin").await;
+
+    let out = dir.path().join("high-tier.json");
+    let mut a = with_output(args(&["alice"], "json"), &out);
+    a.include_sensitive = true;
+    let ui = ScriptedUi::new()
+        .password("master-pin")
+        .confirm(true)
+        .confirm(true)
+        .password("master-pin");
+    execute_with(a, &config, &ui)
+        .await
+        .expect("high-tier sensitive export passes the default tier gate");
+    assert!(ui.exhausted());
+
+    let value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let credentials = value["identities"][0]["credentials"].as_array().unwrap();
+    assert_eq!(credentials.len(), 1);
+    assert_eq!(
+        credentials[0]["data"]["Password"]["password"],
+        "tier-gate-secret"
+    );
+
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+    std::env::remove_var("PERSONA_PAYLOAD_PASSPHRASE");
+}
