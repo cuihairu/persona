@@ -118,7 +118,7 @@ losing either loses the backup (no custody, no reset).
 The v1 backup/restore promise:
 
 - **Scope**: a backup captures the whole database (identities, credentials,
-  attachment *metadata*, audit and change-history rows) as a physical SQLite
+  attachment _metadata_, audit and change-history rows) as a physical SQLite
   snapshot. Attachment **file bodies live outside the database and are not
   part of v1 backups** — after a restore, credentials that had attachments
   are present, but their files must be re-added.
