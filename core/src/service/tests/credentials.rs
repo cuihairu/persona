@@ -1278,3 +1278,126 @@ async fn copy_is_a_distinct_ruling_from_reveal_and_both_faces_gate_through_it() 
         "no decrypt behind a refusal"
     );
 }
+
+#[tokio::test]
+async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
+    use crate::authz::{AuthzContext, AuthzPrincipal};
+
+    let (mut service, _db) = connect_fixture().await;
+    let identity_a = service
+        .create_identity("Fill A".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let identity_b = service
+        .create_identity("Fill B".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let cred = service
+        .create_credential(
+            identity_a.id,
+            "Fill Target".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "fill-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+
+    // Local session (both the bridge and the desktop fill adjudicate as
+    // local): the gate passes on an unlocked vault.
+    service
+        .ensure_credential_fill_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &cred.id,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("local fill gate must pass: {e}"));
+
+    // Unknown id: clean NotFound, no side channel.
+    let err = service
+        .ensure_credential_fill_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &Uuid::new_v4(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::NotFound(_))
+        ),
+        "{err}"
+    );
+
+    // A Use-granted token in scope passes — unlike copy, fill IS a connect
+    // verb, so the ruling judges the resource scope, not the verb.
+    let token_a = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity_a.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Use],
+        },
+    };
+    service
+        .ensure_credential_fill_allowed_as(&token_a, AuthzContext::CONNECT, &cred.id)
+        .await
+        .unwrap_or_else(|e| panic!("in-scope use-granted token fill must pass: {e}"));
+
+    // Out-of-scope token: resource-level refusal naming the scope.
+    let token_b = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity_b.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Use],
+        },
+    };
+    let err = service
+        .ensure_credential_fill_allowed_as(&token_b, AuthzContext::CONNECT, &cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("outside token scope")),
+        "{err}"
+    );
+
+    // Agent keys are sign-only: no fill.
+    let agent = AuthzPrincipal::AgentKey {
+        credential_id: cred.id,
+        identity_id: identity_a.id,
+    };
+    let err = service
+        .ensure_credential_fill_allowed_as(&agent, AuthzContext::AGENT, &cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::Forbidden(_))
+        ),
+        "{err}"
+    );
+
+    // Locked vault: the local fill is refused at the stateful gate.
+    service.lock().await;
+    let err = service
+        .ensure_credential_fill_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &cred.id,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::VaultLocked(_)) | Some(PersonaError::AuthenticationFailed(_))
+        ),
+        "{err}"
+    );
+}

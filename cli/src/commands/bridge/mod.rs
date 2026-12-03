@@ -257,6 +257,29 @@ async fn handle_request(
             // Fetch decrypted credential data.
             let item_id = uuid::Uuid::parse_str(&parsed.item_id)
                 .map_err(|e| anyhow!("invalid item_id uuid: {e}"))?;
+
+            // Fill is its own ruling (`V1-AUTHZ-007`): the same `Use` gate the
+            // desktop fill command runs, so one resource policy constrains both
+            // faces. Origin/target validation stays above and below. A ghost
+            // item keeps the wire-facing `not_found` string.
+            use persona_core::authz::{AuthzContext, AuthzPrincipal};
+            if let Err(e) = service
+                .ensure_credential_fill_allowed_as(
+                    &AuthzPrincipal::LocalSession,
+                    AuthzContext::LOCAL,
+                    &item_id,
+                )
+                .await
+            {
+                if matches!(
+                    e.downcast_ref::<PersonaError>(),
+                    Some(PersonaError::NotFound(_))
+                ) {
+                    return Err(anyhow!("not_found"));
+                }
+                return Err(e.into());
+            }
+
             let data = service
                 .get_credential_data(&item_id)
                 .await?

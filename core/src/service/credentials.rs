@@ -223,6 +223,11 @@ impl PersonaService {
         ctx: AuthzContext,
         credential_id: &Uuid,
     ) -> Result<Option<CredentialData>> {
+        // The lock gate stays first: a locked vault refuses the operation
+        // outright, even for an id that does not exist (no existence oracle).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
         let credential = match self.credential_repo.find_by_id(credential_id).await? {
             Some(cred) => cred,
             None => return Ok(None),
@@ -270,6 +275,10 @@ impl PersonaService {
         ctx: AuthzContext,
         credential_id: &Uuid,
     ) -> Result<()> {
+        // The lock gate stays first (no existence oracle for a locked vault).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
         let credential = self
             .credential_repo
             .find_by_id(credential_id)
@@ -290,6 +299,49 @@ impl PersonaService {
         // Stateful gating dispatches by principal class (same split as
         // `ensure_authorized_as`): only a local session owns the in-process
         // lock gate; remote principals already cleared the shared-row gate.
+        match principal {
+            AuthzPrincipal::LocalSession => self.ensure_unlocked()?,
+            AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {}
+        }
+        self.touch_activity();
+        Ok(())
+    }
+
+    /// Fill-surface gate (`V1-AUTHZ-007`): judges [`AuthzAction::Use`] on
+    /// the credential's row-matched resource. Both fill faces share this one
+    /// ruling — the browser bridge `request_fill` and the desktop fill
+    /// injection — while each entry point keeps its own origin/target
+    /// validation (gesture + origin binding on the bridge, confirmed target
+    /// snapshot on the desktop).
+    pub async fn ensure_credential_fill_allowed_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<()> {
+        // The lock gate stays first (no existence oracle for a locked vault).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
+        let credential = self
+            .credential_repo
+            .find_by_id(credential_id)
+            .await?
+            .ok_or_else(|| {
+                PersonaError::NotFound(format!("credential {credential_id} not found"))
+            })?;
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: credential.identity_id,
+                credential_type: credential.credential_type.clone(),
+            },
+            AuthzAction::Use,
+        )
+        .await?;
+        // Stateful gating dispatches by principal class (same split as
+        // `ensure_authorized_as`).
         match principal {
             AuthzPrincipal::LocalSession => self.ensure_unlocked()?,
             AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {}
@@ -451,6 +503,11 @@ impl PersonaService {
         credential_id: &Uuid,
         credential_data: &CredentialData,
     ) -> Result<Credential> {
+        // The lock gate stays first: a locked vault refuses the operation
+        // outright, even for an id that does not exist (no existence oracle).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
         let existing_row = self
             .credential_repo
             .find_by_id(credential_id)

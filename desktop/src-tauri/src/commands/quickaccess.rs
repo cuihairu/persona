@@ -362,6 +362,23 @@ pub async fn desktop_fill_credential(
     let Some(service) = service_guard.as_ref() else {
         return Ok(ApiResponse::error("Service not initialized".to_string()));
     };
+    // Fill is its own ruling (`V1-AUTHZ-007`): the same `Use` gate the bridge
+    // `request_fill` command runs, so one resource policy constrains both
+    // faces. The desktop target-snapshot validation stays below.
+    if let Err(e) = service
+        .ensure_credential_fill_allowed_as(
+            &persona_core::authz::AuthzPrincipal::LocalSession,
+            persona_core::authz::AuthzContext::LOCAL,
+            &uuid,
+        )
+        .await
+    {
+        let (code, msg) = map_persona_error(&e);
+        return Ok(ApiResponse::error_maybe_coded(
+            code,
+            format!("Fill denied: {msg}"),
+        ));
+    }
     // Username goes through metadata (low sensitivity), the password through the
     // decryption path (the same audit surface as reveal)
     let credential = match service.get_credential(&uuid).await {
