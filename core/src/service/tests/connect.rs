@@ -776,11 +776,18 @@ async fn connect_read_scope_is_independent_of_active_identity() {
         .unwrap();
     assert_eq!(listed.len(), 2);
 
-    // Switch the active identity to Y (the same write the desktop's
-    // set_active_identity performs).
-    let mut ws = repo.find_by_path("/tmp/a3-ws").await.unwrap().unwrap();
-    ws.switch_identity(id_y.id);
-    repo.update(&ws).await.unwrap();
+    // Switch the active identity to Y through the real contract entry point
+    // (V1-SESSION-009): the same write every host uses — workspace authority
+    // + shared-row snapshot in one transaction, with the switch audited.
+    service.set_active_identity(id_y.id).await.unwrap();
+    let ws = repo
+        .find_by_path("/tmp/a3-ws")
+        .await
+        .unwrap()
+        .expect("workspace row survives the switch");
+    assert_eq!(ws.active_identity_id, Some(id_y.id));
+    let row = service.observe_session_state().await.unwrap();
+    assert_eq!(row.identity_id, Some(id_y.id.to_string()));
 
     // The switch changes nothing for Connect: x_only STILL reads exactly
     // X's item (its scope), never Y's — not through the list, not by id.

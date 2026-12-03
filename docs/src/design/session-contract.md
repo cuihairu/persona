@@ -125,7 +125,9 @@ read surface, and the token never silently "follows" the new persona (A3 ruling:
 Enforcement test:
 `core::service::tests::connect::connect_read_scope_is_independent_of_active_identity`
 — an x-only token still reads exactly x's items after the active identity switches to
-another persona, and has no path to fetch y's item by id.
+another persona, and has no path to fetch y's item by id. The switch goes through the
+production entry (`PersonaService::set_active_identity`; `V1-SESSION-009`), and the test
+asserts both surfaces actually moved so "no effect on Connect" cannot pass vacuously.
 
 ## Behavior matrix (normative)
 
@@ -180,7 +182,7 @@ item); repeated locking is safe (idempotent); re-unlocking requires advancing th
 | Ruling 3 (table + epoch + per-request re-read)                                    | `V1-SESSION-003`                         | old DB migrates, two connections observe advancement, state store holds session metadata only |
 | Lock finalization (clear context / stop monitoring / detach capture / idempotent) | `V1-SESSION-004`                         | one lock clears everything, repeat calls safe                                                 |
 | Unified predicate and timeout source (incl. the "never" tier)                     | `V1-SESSION-005`                         | same config, same result                                                                      |
-| identity_id semantics / does Connect follow                                       | `V1-SESSION-002` (decided, see Ruling 5) | written down + enforcement test `connect_read_scope_is_independent_of_active_identity`        |
+| identity_id semantics / does Connect follow                                       | `V1-SESSION-002` (decided, see Ruling 5); `V1-SESSION-009` (enforcement) | written down + enforcement test `connect_read_scope_is_independent_of_active_identity`        |
 | CLI / Bridge / Agent enforce this contract                                        | `V1-SESSION-010/011/012`                 | next protected request returns the contracted A1/A2 result                                    |
 | Approval primitive merge and desktop approval                                     | `V1-SESSION-013/014`                     | A5/S16                                                                                        |
 
