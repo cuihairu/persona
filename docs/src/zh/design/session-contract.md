@@ -149,16 +149,27 @@ Connect token 的授权边界是**创建时固化的自身 scope**（identities/
 验收测试：`cli::commands::list::tests::list_refuses_a_locked_vault_even_with_env_and_releases_on_unlock`
 与 `core::service::tests::session::shared_session_gate_refuses_lock_and_deadline_and_releases_on_advance`。
 
+**Bridge 侧（`V1-SESSION-011`）**：桥宿主逐消息起短命子进程，所有触库消息汇聚于
+`open_unlocked_service`（其 `new_service` 已带闸门，故锁定在读取任何密码来源前拒绝）；
+`get_suggestions` 虽直读仓储（标题/用户名也是库的输出）也过同一闸门。子进程解锁时自报
+`set_session_armer("bridge")`，故 `armed_by` 始终如实。`status` 是**报告**共享行状态的face，
+不是受保护请求——它以未闸门构造器构建（`new_service_base`），把闸门判定本身当作答案：
+行被别宿主锁定时如实返回 `locked=true`（扩展的锁定 CTA 面来自这里），且**绝不**在被锁行上
+authenticate（统一入口会武装=变相解锁）；只在行活跃时才走 env 认证路径（成功即按 bridge
+武装）。验收测试：`cli::commands::bridge::tests::lock::bridge_faces_follow_the_shared_session_contract`
+（活跃行 status 认证并按 bridge 武装→桌面宿主锁定→status 如实 locked=true 且行仍锁、
+armed_by 仍 desktop→get_suggestions/request_fill 虽持 env 仍拒→持主密码宿主重解锁→三面复原）。
+
 ## 与工单的映射
 
-| 契约条款                                  | 实施工单                                                       | 验收锚                                                                                               |
-| ----------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 裁决三（表 + epoch + 逐请求重读）         | `V1-SESSION-003`                                               | 旧库可迁移、两连接可观测推进、状态存储仅含会话元数据                                                 |
-| 锁定收口（清上下文/停监控/解绑采集/幂等） | `V1-SESSION-004`                                               | 一次锁定全清、重复调用安全                                                                           |
-| 统一谓词与超时来源（含「从不」档）        | `V1-SESSION-005`                                               | 同配置同结果                                                                                         |
-| identity_id 语义 / Connect 是否跟随       | `V1-SESSION-002`（已裁决，见裁决五）；`V1-SESSION-009`（执行） | 切换后 Connect 行为有明文；执行测试 `connect_read_scope_is_independent_of_active_identity`           |
-| CLI / Bridge / Agent 执行本契约           | `V1-SESSION-010/011/012`                                       | 下一次受保护请求按 A1/A2 返回约定结果（`V1-SESSION-010` CLI 侧已执行，见上"执行位置"；011/012 待接） |
-| 审批原语合并与桌面审批                    | `V1-SESSION-013/014`                                           | A5/S16                                                                                               |
+| 契约条款                                  | 实施工单                             | 验收锚                                                                                     |
+| ----------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| 裁决三（表 + epoch + 逐请求重读）         | `V1-SESSION-003`                     | 旧库可迁移、两连接可观测推进、状态存储仅含会话元数据                                       |
+| 锁定收口（清上下文/停监控/解绑采集/幂等） | `V1-SESSION-004`                     | 一次锁定全清、重复调用安全                                                                 |
+| 统一谓词与超时来源（含「从不」档）        | `V1-SESSION-005`                     | 同配置同结果                                                                               |
+| identity_id 语义 / Connect 是否跟随       | `V1-SESSION-002`（已裁决，见裁决五）；`V1-SESSION-009`（执行） | 切换后 Connect 行为有明文；执行测试 `connect_read_scope_is_independent_of_active_identity` |
+| CLI / Bridge / Agent 执行本契约           | `V1-SESSION-010/011/012`             | 下一次受保护请求按 A1/A2 返回约定结果（`V1-SESSION-010` CLI 侧、`V1-SESSION-011` Bridge 侧已执行，见上"执行位置"；012 待接） |
+| 审批原语合并与桌面审批                    | `V1-SESSION-013/014`                 | A5/S16                                                                                     |
 
 ## 明确不做与开放点
 

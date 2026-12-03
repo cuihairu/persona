@@ -2,12 +2,24 @@ use super::*;
 
 pub(super) async fn compute_status(db_path: &Path) -> Result<(bool, Option<String>)> {
     let db = open_db(db_path).await?;
-    let mut service = crate::commands::service::new_service(db.clone())
+    // The status face *reports* the shared session state, so it is built ungated
+    // (V1-SESSION-011): the gate's verdict below is the answer, not a precondition —
+    // a lock set by any host must surface here as locked=true, and a status poll
+    // must never authenticate (arm) past a lock some other host set (A2: the row
+    // refuses every client, even one still holding its password source).
+    let mut service = crate::commands::service::new_service_base(db.clone())
         .await
         .map_err(|e| anyhow!("failed to create service: {e}"))?;
+    service.set_session_armer("bridge");
 
+    // The shared row is the contract's per-request truth (ruling 3): a lock or an
+    // expired absolute deadline answers "locked" without consulting — or consuming —
+    // this process's env. Only an active row lets the env-auth path run, whose
+    // success arms the row again, tagged `bridge` (a lawful source holder re-arming
+    // an active row is exactly the converged-entry semantics).
+    let shared_active = service.ensure_shared_session_unlocked().await.is_ok();
     let has_users = service.has_users().await?;
-    let locked = if !has_users {
+    let locked = if !has_users || !shared_active {
         true
     } else {
         // If a master password is available, try to authenticate to report "unlocked".
@@ -45,6 +57,15 @@ pub(super) async fn get_credential_suggestions(
     context: Option<&ContextSuggestion>,
 ) -> Result<Vec<SuggestionItem>> {
     let db = open_db(db_path).await?;
+    // get_suggestions is a vault read (titles and usernames leave the vault), so it
+    // rides the same shared-session gate as every protected bridge arm
+    // (V1-SESSION-011): a lock set by any host refuses the message although env
+    // still holds the password (A2). The gate lives on construction and the
+    // service is discarded — this function reads repos directly.
+    let gate = crate::commands::service::new_service(db.clone())
+        .await
+        .map_err(|e| anyhow!("failed to create service: {e}"))?;
+    drop(gate);
     let active_identity_id = get_active_identity_id(&db).await;
 
     // Stage 4: resolve the suggested identity (by name) so its credentials

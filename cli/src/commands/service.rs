@@ -108,22 +108,32 @@ fn event_emitter() -> Option<Emitter> {
 /// The host wrapper around [`PersonaService::new`]: injects the global reporter after
 /// construction (a no-op when disabled). Returns the core Result so the `.into_anyhow()`/
 /// `.unwrap()` chains at every call site stay unchanged.
-pub(crate) async fn new_service(db: Database) -> persona_core::Result<PersonaService> {
+///
+/// Ungated: this applies the process-level auto-lock configuration (which must happen
+/// before authenticate_user — the session is constructed with self.auto_lock_timeout,
+/// so a late setting would not govern the session created by this login) and the
+/// reporter, but not the shared-session read side. Most callers want [`new_service`],
+/// which gates. The exception is a face whose job is *reporting* the session state
+/// (the bridge `status` message): there the gate's verdict is the answer, not a
+/// precondition, and a lock must surface as `locked: true` instead of a refusal.
+pub(crate) async fn new_service_base(db: Database) -> persona_core::Result<PersonaService> {
     let mut service = PersonaService::new(db).await?;
-    // Apply the process-level auto-lock configuration. Must happen before authenticate_user —
-    // the session is constructed with self.auto_lock_timeout, so a late setting would not
-    // govern the session created by this login.
     service.set_auto_lock_timeout(auto_lock_duration(
         AUTO_LOCK_TIMEOUT_SECS.load(Ordering::Relaxed),
     ));
     if let Some(emitter) = event_emitter() {
         service.set_event_emitter(Some(emitter));
     }
-    // This process is the CLI: it tags its arms on the shared session row, and its very
-    // construction is the head of every protected request, so the contract's read side
-    // (session contract ruling 3 / A2, V1-SESSION-010) lands here — one gate covers
-    // every command, and it fires before the password source is even consulted, which is
-    // exactly what A2 demands (a lock refuses the request although env still holds it).
+    Ok(service)
+}
+
+/// [`new_service_base`] plus the contract's read side (session contract ruling 3 /
+/// A2, V1-SESSION-010): this process tags its arms on the shared session row, and its
+/// very construction is the head of every protected request, so one gate covers every
+/// command, and it fires before the password source is even consulted — exactly what
+/// A2 demands (a lock refuses the request although env still holds it).
+pub(crate) async fn new_service(db: Database) -> persona_core::Result<PersonaService> {
+    let mut service = new_service_base(db).await?;
     service.set_session_armer("cli");
     service.ensure_shared_session_unlocked().await?;
     Ok(service)

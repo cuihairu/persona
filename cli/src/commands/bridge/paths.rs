@@ -123,9 +123,14 @@ pub(super) async fn open_unlocked_service(
 
     let db = open_db(db_path).await?;
     let active_identity_id = get_active_identity_id(&db).await;
+    // `new_service` already ran the shared-session gate (ruling 3 / A2,
+    // V1-SESSION-010) — a lock refuses this message before the password source
+    // is consulted. This child *is* the bridge host, so its subsequent unlock
+    // must arm the row tagged `bridge`, not the CLI default `new_service` sets.
     let mut service = crate::commands::service::new_service(db.clone())
         .await
         .map_err(|e| anyhow!("failed to create service: {e}"))?;
+    service.set_session_armer("bridge");
     // Attachment blob storage: the desktop/serve convention (<db dir>/attachments).
     // An init failure only degrades the attachment arms (they answer
     // "Attachment storage not initialized") — unlock and the other
