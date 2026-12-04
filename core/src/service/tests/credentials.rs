@@ -1218,7 +1218,9 @@ async fn copy_is_a_distinct_ruling_from_reveal_and_both_faces_gate_through_it() 
     // Local session copies: the gate passes and disclosure works. The
     // target is a High (Sensitive-tier) credential, so the V1-SEC-003
     // window applies — the caller presents a fresh copy verification first.
-    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    service
+        .record_operation_verification(crate::authz::AuthzAction::Copy)
+        .await;
     let data = service
         .copy_credential_data_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, &cred.id)
         .await
@@ -1314,7 +1316,9 @@ async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
     // local): the gate passes on an unlocked vault. The target is High
     // (Sensitive tier) — the V1-SEC-003 window applies, so the caller
     // presents a fresh fill verification first.
-    service.record_operation_verification(crate::authz::AuthzAction::Use);
+    service
+        .record_operation_verification(crate::authz::AuthzAction::Use)
+        .await;
     service
         .ensure_credential_fill_allowed_as(
             &AuthzPrincipal::LocalSession,
@@ -1637,7 +1641,9 @@ async fn sensitive_tier_operations_demand_a_fresh_operation_scoped_verification(
 
     // A fresh verification satisfies exactly the agreed operation: copy
     // passes (value leaves the vault), fill still demands its own grant.
-    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    service
+        .record_operation_verification(crate::authz::AuthzAction::Copy)
+        .await;
     let data = service
         .copy_credential_data_as(
             &AuthzPrincipal::LocalSession,
@@ -1693,7 +1699,9 @@ async fn sensitive_tier_operations_demand_a_fresh_operation_scoped_verification(
             reauth_window_secs: Some(1),
         },
     );
-    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    service
+        .record_operation_verification(crate::authz::AuthzAction::Copy)
+        .await;
     service
         .ensure_credential_copy_allowed_as(
             &AuthzPrincipal::LocalSession,
@@ -1724,7 +1732,9 @@ async fn sensitive_tier_operations_demand_a_fresh_operation_scoped_verification(
     service.lock().await;
     let salt = service.generate_salt();
     service.unlock("test_password", &salt).unwrap();
-    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    service
+        .record_operation_verification(crate::authz::AuthzAction::Copy)
+        .await;
     service.lock().await;
     let salt = service.generate_salt();
     service.unlock("test_password", &salt).unwrap();
@@ -1833,7 +1843,9 @@ async fn export_tier_knob_refuses_the_plaintext_face_while_legit_use_stays_open(
         CredentialData::Password(p) => assert_eq!(p.password, "export-secret"),
         other => panic!("unexpected payload: {other:?}"),
     }
-    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    service
+        .record_operation_verification(crate::authz::AuthzAction::Copy)
+        .await;
     service
         .ensure_credential_copy_allowed_as(
             &AuthzPrincipal::LocalSession,

@@ -203,6 +203,76 @@ impl PersonaService {
         }
         self.write_audit_row(log).await;
     }
+
+    /// Extra-verification ruling row (`V1-AUDIT-003`): the re-auth demand
+    /// (`AuthzReauthRequested`) and its outcome (`AuthzReauthGranted`,
+    /// `AuthzReauthDenied`, `AuthzReauthTimedOut`), each correlated to the
+    /// original operation through `metadata.action` — the ruled
+    /// [`AuthzAction`] label — so a demand, its accepted/rejected/expired
+    /// verification and the retry all sit in one trace.
+    ///
+    /// `resource` is `Some` only at the trigger sites (the tier re-auth
+    /// window gates and the session-level sensitive gate know the ruled
+    /// resource); the outcome edges hold an action-scoped grant or a consent
+    /// deadline with no ruled resource, so they pass `None` and reference the
+    /// demand row through the action label. A grant is the success outcome
+    /// (`success = true`), everything else a refusal.
+    pub(crate) async fn log_reauth_ruling(
+        &self,
+        principal: &crate::authz::AuthzPrincipal,
+        outcome: AuditAction,
+        action: crate::authz::AuthzAction,
+        resource: Option<&crate::authz::AuthzResource>,
+        reason: Option<String>,
+    ) {
+        let granted = matches!(outcome, AuditAction::AuthzReauthGranted);
+        let (resource_type, resource_id, identity_id, credential_id) = match resource {
+            Some(resource) => authz_audit_refs(resource),
+            None => (ResourceType::System, None, None, None),
+        };
+        let mut log = AuditLog::new(outcome, resource_type, granted)
+            .with_user_id(self.current_user.map(|u| u.to_string()))
+            .with_principal(Some(principal.principal_label()))
+            .with_metadata("action".to_string(), action.label().to_string())
+            .with_resource_id(resource_id.map(|id| id.to_string()))
+            .with_identity_id(identity_id)
+            .with_credential_id(credential_id);
+        if let Some(reason) = reason {
+            log = log.with_reason(Some(reason));
+        }
+        self.write_audit_row(log).await;
+    }
+
+    /// Host edge reporting a rejected verification attempt (`V1-AUDIT-003`):
+    /// the desktop re-auth command's failure arms, where the refusal is
+    /// decided on the host side and core never sees it. Attributed to the
+    /// local session — the GUI host is that principal — and correlated to the
+    /// operation the request re-authorizes.
+    pub async fn log_reauth_denied(&self, action: crate::authz::AuthzAction, reason: &str) {
+        self.log_reauth_ruling(
+            &crate::authz::AuthzPrincipal::LocalSession,
+            AuditAction::AuthzReauthDenied,
+            action,
+            None,
+            Some(reason.to_string()),
+        )
+        .await;
+    }
+
+    /// Host edge reporting an expired consent deadline (`V1-AUDIT-003`): the
+    /// desktop approval registries (SSH signing, passkey consent) resolve to
+    /// a timeout refusal on the host side, so the outcome is reported back
+    /// here to sit in the same audit trace as the demand row.
+    pub async fn log_reauth_timed_out(&self, action: crate::authz::AuthzAction) {
+        self.log_reauth_ruling(
+            &crate::authz::AuthzPrincipal::LocalSession,
+            AuditAction::AuthzReauthTimedOut,
+            action,
+            None,
+            Some("the consent deadline expired".to_string()),
+        )
+        .await;
+    }
 }
 
 /// Map the ruled resource onto audit-row references: the row's resource type
