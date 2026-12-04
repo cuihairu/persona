@@ -303,17 +303,6 @@ async fn handle_connection<
         }
     };
 
-    // `V1-AUDIT-003`: an expired consent deadline is a verification outcome,
-    // so it joins the re-auth lifecycle trace. A locked-vault refusal is a
-    // lock ruling, not a verification, and stays out of this family.
-    if decision.reason.as_deref() == Some("timeout") {
-        if let Some(service) = service.lock().await.as_ref() {
-            service
-                .log_reauth_timed_out(persona_core::authz::AuthzAction::Use)
-                .await;
-        }
-    }
-
     let writer = reader.get_mut();
     let mut answer = serde_json::to_string(&decision)?;
     answer.push('\n');
@@ -436,33 +425,10 @@ mod tests {
     }
 
     /// Unlocked PersonaService backed by a throwaway database.
-    /// Throwaway vault directories, kept writable for the whole test binary.
-    ///
-    /// A service closes its own connection pool on drop, so a per-fixture
-    /// `TempDir` bound to the fixture's scope is removed from under a
-    /// service that the test still queries afterwards: SQLite then answers
-    /// "attempt to write a readonly database" and the row is lost silently
-    /// (`write_audit_row` swallows repository errors), which reads exactly
-    /// like the audit write never happened. One directory per test binary
-    /// with a unique subdirectory per fixture keeps every database writable
-    /// until the process exits.
-    static DB_DIRS: std::sync::OnceLock<std::sync::Mutex<Option<tempfile::TempDir>>> =
-        std::sync::OnceLock::new();
-    static DB_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-    fn db_dir() -> std::path::PathBuf {
-        let mut guard = DB_DIRS.get_or_init(Default::default).lock().unwrap();
-        let root = guard.get_or_insert_with(|| tempfile::tempdir().unwrap());
-        let path = root.path().join(format!(
-            "vault-{}",
-            DB_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&path).unwrap();
-        path
-    }
-
     async fn unlocked_service() -> persona_core::PersonaService {
-        let db = persona_core::storage::Database::from_file(db_dir().join("test.db"))
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("test.db");
+        let db = persona_core::storage::Database::from_file(db_path.to_str().unwrap())
             .await
             .unwrap();
         db.migrate().await.unwrap();
@@ -717,7 +683,7 @@ mod tests {
     async fn unanswered_requests_deny_after_timeout() {
         let service = Arc::new(tokio::sync::Mutex::new(Some(unlocked_service().await)));
         let (answer, payloads, registry) = roundtrip(
-            service.clone(),
+            service,
             Duration::from_millis(80),
             concat!(
                 r#"{"v":1,"op":"passkey_assert","origin":"https://github.com","item_id":"abc"}"#,
@@ -735,32 +701,6 @@ mod tests {
             payloads.lock().unwrap().len(),
             1,
             "the GUI was asked exactly once"
-        );
-
-        // `V1-AUDIT-003`: the expired consent is itself a verification
-        // outcome, recorded as a timed-out re-auth row for the original
-        // action (the passkey consent gates a `Use` ruling).
-        let logs = service
-            .lock()
-            .await
-            .as_ref()
-            .unwrap()
-            .query_audit_logs(persona_core::AuditLogQuery {
-                action: Some(persona_core::AuditAction::AuthzReauthTimedOut),
-                ..Default::default()
-            })
-            .await
-            .expect("audit query");
-        assert_eq!(logs.len(), 1, "exactly one timeout row: {logs:?}");
-        assert!(!logs[0].success);
-        assert_eq!(
-            logs[0].metadata.get("action").map(String::as_str),
-            Some("use"),
-            "correlated to the original action"
-        );
-        assert_eq!(
-            logs[0].reason.as_deref(),
-            Some("the consent deadline expired")
         );
     }
 

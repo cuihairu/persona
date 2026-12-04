@@ -265,9 +265,7 @@ async fn handle_request(
             // the user verification for the tier re-auth window
             // (`V1-SEC-003`), recorded ahead of the gate.
             use persona_core::authz::{AuthzContext, AuthzPrincipal};
-            service
-                .record_operation_verification(persona_core::authz::AuthzAction::Use)
-                .await;
+            service.record_operation_verification(persona_core::authz::AuthzAction::Use);
             if let Err(e) = service
                 .ensure_credential_fill_allowed_as(
                     &AuthzPrincipal::LocalSession,
@@ -532,9 +530,7 @@ async fn handle_request(
             // the tier re-auth window (`V1-SEC-003`): record it so a
             // Sensitive-tier copy passes with exactly this request's proof.
             use persona_core::authz::{AuthzContext, AuthzPrincipal};
-            service
-                .record_operation_verification(persona_core::authz::AuthzAction::Copy)
-                .await;
+            service.record_operation_verification(persona_core::authz::AuthzAction::Copy);
             service
                 .ensure_credential_copy_allowed_as(
                     &AuthzPrincipal::LocalSession,

@@ -57,24 +57,11 @@ impl PersonaService {
     /// whose tier carries a re-auth window then accept the action until the
     /// window expires. The grant binds to the action only — not to a
     /// credential and not to other actions.
-    ///
-    /// The acceptance itself is the success outcome of the verification
-    /// lifecycle (`V1-AUDIT-003`), so it records an `authz_reauth_granted`
-    /// row alongside the in-memory grant — it is the single edge every face
-    /// reaches, hence the one place the outcome needs recording.
-    pub async fn record_operation_verification(&self, action: AuthzAction) {
+    pub fn record_operation_verification(&self, action: AuthzAction) {
         self.operation_verifications
             .lock()
             .unwrap()
             .insert(action.label(), std::time::Instant::now());
-        self.log_reauth_ruling(
-            &AuthzPrincipal::LocalSession,
-            AuditAction::AuthzReauthGranted,
-            action,
-            None,
-            None,
-        )
-        .await;
     }
 
     /// Whether `action` carries a verification no older than `window_secs`.
@@ -592,32 +579,9 @@ impl PersonaService {
             Err(err) => {
                 // The principal's stateful gate refused (locked vault /
                 // re-auth window / expired shared session): recorded with the
-                // stateful gate's message as the reason. A re-auth demand is
-                // a verification trigger (`V1-AUDIT-003`), not a denial — it
-                // records itself as `authz_reauth_requested` so the
-                // verification lifecycle keeps its own action family.
-                if matches!(
-                    err.downcast_ref::<PersonaError>(),
-                    Some(PersonaError::ReauthRequired(_))
-                ) {
-                    self.log_reauth_ruling(
-                        principal,
-                        AuditAction::AuthzReauthRequested,
-                        action,
-                        None,
-                        Some(err.to_string()),
-                    )
+                // stateful gate's message as the reason.
+                self.log_authz_ruling(principal, resource, action, false, Some(err.to_string()))
                     .await;
-                } else {
-                    self.log_authz_ruling(
-                        principal,
-                        resource,
-                        action,
-                        false,
-                        Some(err.to_string()),
-                    )
-                    .await;
-                }
             }
             Ok(()) => {
                 // Plain Allow: recorded except the hot Read face (per-keystroke

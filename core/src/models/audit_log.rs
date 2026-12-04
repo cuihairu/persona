@@ -139,14 +139,6 @@ pub enum AuditAction {
     AuthzAllowed,
     AuthzDenied,
 
-    // Extra-verification rulings (V1-AUDIT-003): the re-auth trigger and its
-    // outcome (accepted, rejected, or the consent deadline expiring), each
-    // correlated to the original action through row metadata.
-    AuthzReauthRequested,
-    AuthzReauthGranted,
-    AuthzReauthDenied,
-    AuthzReauthTimedOut,
-
     // Custom operations
     Custom(String),
 }
@@ -202,10 +194,6 @@ impl std::fmt::Display for AuditAction {
             AuditAction::DataExfiltration => "data_exfiltration",
             AuditAction::AuthzAllowed => "authz_allowed",
             AuditAction::AuthzDenied => "authz_denied",
-            AuditAction::AuthzReauthRequested => "authz_reauth_requested",
-            AuditAction::AuthzReauthGranted => "authz_reauth_granted",
-            AuditAction::AuthzReauthDenied => "authz_reauth_denied",
-            AuditAction::AuthzReauthTimedOut => "authz_reauth_timed_out",
             AuditAction::Custom(action) => action,
         };
         write!(f, "{}", action_str)
@@ -265,10 +253,6 @@ impl std::str::FromStr for AuditAction {
             "data_exfiltration" => Ok(AuditAction::DataExfiltration),
             "authz_allowed" => Ok(AuditAction::AuthzAllowed),
             "authz_denied" => Ok(AuditAction::AuthzDenied),
-            "authz_reauth_requested" => Ok(AuditAction::AuthzReauthRequested),
-            "authz_reauth_granted" => Ok(AuditAction::AuthzReauthGranted),
-            "authz_reauth_denied" => Ok(AuditAction::AuthzReauthDenied),
-            "authz_reauth_timed_out" => Ok(AuditAction::AuthzReauthTimedOut),
             other => Ok(AuditAction::Custom(other.to_string())),
         }
     }
@@ -453,9 +437,6 @@ impl AuditLog {
                 | AuditAction::SuspiciousActivity
                 | AuditAction::DataExfiltration
                 | AuditAction::AuthzDenied
-                | AuditAction::AuthzReauthRequested
-                | AuditAction::AuthzReauthDenied
-                | AuditAction::AuthzReauthTimedOut
         )
     }
 
@@ -604,10 +585,6 @@ mod tests {
             AuditAction::DataExfiltration,
             AuditAction::AuthzAllowed,
             AuditAction::AuthzDenied,
-            AuditAction::AuthzReauthRequested,
-            AuditAction::AuthzReauthGranted,
-            AuditAction::AuthzReauthDenied,
-            AuditAction::AuthzReauthTimedOut,
         ];
 
         for action in actions {
@@ -666,10 +643,6 @@ mod tests {
             AuditAction::DataExfiltration,
             AuditAction::AuthzAllowed,
             AuditAction::AuthzDenied,
-            AuditAction::AuthzReauthRequested,
-            AuditAction::AuthzReauthGranted,
-            AuditAction::AuthzReauthDenied,
-            AuditAction::AuthzReauthTimedOut,
         ];
         for action in actions {
             let json = serde_json::to_string(&action).unwrap();
@@ -816,9 +789,6 @@ mod tests {
             AuditAction::SuspiciousActivity,
             AuditAction::DataExfiltration,
             AuditAction::AuthzDenied,
-            AuditAction::AuthzReauthRequested,
-            AuditAction::AuthzReauthDenied,
-            AuditAction::AuthzReauthTimedOut,
         ];
         for action in sensitive {
             let log = AuditLog::new(action, ResourceType::System, true);

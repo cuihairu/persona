@@ -339,39 +339,6 @@ pub async fn wallet_clear_item_password(
     }
 }
 
-/// The re-auth action a request names (`V1-AUDIT-003`): the same label
-/// parsing the grant path uses, so a rejected attempt and a later accepted
-/// verification for the same request carry one and the same original-action
-/// label. An un-named or misspelled label has no operation to correlate to
-/// and parses to `None`.
-fn reauth_action(action: Option<&str>) -> Option<persona_core::authz::AuthzAction> {
-    match action
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("copy") => Some(persona_core::authz::AuthzAction::Copy),
-        Some("fill") | Some("use") => Some(persona_core::authz::AuthzAction::Use),
-        _ => None,
-    }
-}
-
-/// Record a rejected verification attempt (`V1-AUDIT-003`): the denial
-/// outcome of the re-auth lifecycle, correlated to the action the caller is
-/// re-authorizing. Skipped when the request names no action — an unnamed
-/// verification has no original operation, and a row is better absent than
-/// mislabeled.
-async fn log_reauth_denied(
-    service: &persona_core::PersonaService,
-    action: Option<&str>,
-    reason: &str,
-) {
-    let Some(action) = reauth_action(action) else {
-        return;
-    };
-    service.log_reauth_denied(action, reason).await;
-}
-
 /// Verify the master password to re-authorize sensitive operations
 #[command]
 pub async fn reauth_verify(
@@ -406,7 +373,7 @@ pub async fn reauth_verify(
                         _ => None,
                     };
                     match parsed {
-                        Some(action) => service.record_operation_verification(action).await,
+                        Some(action) => service.record_operation_verification(action),
                         None => {
                             return Ok(ApiResponse::error(format!(
                                 "unknown re-auth action: {action}"
@@ -417,35 +384,16 @@ pub async fn reauth_verify(
                 Ok(ApiResponse::success(true))
             }
             Ok(persona_core::AuthResult::PasswordChangeRequired) => {
-                log_reauth_denied(
-                    service,
-                    request.action.as_deref(),
-                    "password change required",
-                )
-                .await;
                 Ok(ApiResponse::error_with_code(
                     crate::error::CODE_PASSWORD_CHANGE_REQUIRED.to_string(),
                     "Master password change required".to_string(),
                 ))
             }
-            Ok(persona_core::AuthResult::AccountLocked) => {
-                log_reauth_denied(service, request.action.as_deref(), "account locked").await;
-                Ok(ApiResponse::error(
-                    "Account is locked due to too many failed attempts".to_string(),
-                ))
-            }
-            Ok(_) => {
-                log_reauth_denied(
-                    service,
-                    request.action.as_deref(),
-                    "invalid master password",
-                )
-                .await;
-                Ok(ApiResponse::error("Invalid master password".to_string()))
-            }
+            Ok(persona_core::AuthResult::AccountLocked) => Ok(ApiResponse::error(
+                "Account is locked due to too many failed attempts".to_string(),
+            )),
+            Ok(_) => Ok(ApiResponse::error("Invalid master password".to_string())),
             Err(e) => {
-                let reason = format!("verification failed: {e}");
-                log_reauth_denied(service, request.action.as_deref(), &reason).await;
                 let (code, msg) = map_persona_error(&e);
                 match code {
                     Some(code) => Ok(ApiResponse::error_with_code(code, msg)),

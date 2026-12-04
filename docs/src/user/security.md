@@ -135,13 +135,13 @@ The v1 backup/restore promise:
 protection tiers — **normal** (`Low`, `Medium`), **sensitive** (`High`),
 **root secret** (`Critical`):
 
-| Action        | Normal / sensitive / root secret (v1 baseline)                                                                                |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Read metadata | Vault unlock gate (shared session row) — same for every tier                                                                  |
+| Action | Normal / sensitive / root secret (v1 baseline) |
+| --- | --- |
+| Read metadata | Vault unlock gate (shared session row) — same for every tier |
 | Reveal / copy | Unlock + policy decision (`Use`) — same for every tier in v1; per-tier re-auth windows land with the protection-config wiring |
-| Sign (SSH)    | Agent key binding + policy enforcer (host rules, rate limits, approval); key export is refused unattended                     |
-| Export        | Explicit confirmation (`InteractionRequired`) in interactive sessions; refused for unattended callers — every tier            |
-| Re-auth       | Inactivity-based sensitive-operation re-auth — uniform across tiers in v1                                                     |
+| Sign (SSH) | Agent key binding + policy enforcer (host rules, rate limits, approval); key export is refused unattended |
+| Export | Explicit confirmation (`InteractionRequired`) in interactive sessions; refused for unattended callers — every tier |
+| Re-auth | Inactivity-based sensitive-operation re-auth — uniform across tiers in v1 |
 
 Legacy and unknown values: a row whose `security_level` is not one of the
 four known values loads as `Medium` (the normal tier — unknown values are
