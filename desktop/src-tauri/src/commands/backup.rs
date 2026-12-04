@@ -107,8 +107,20 @@ pub async fn backup_export_to_file(
     let db_path = db_path_or_return!(state);
     let db = open_db_or_return!(db_path);
 
+    // Attachment bodies ride the backup (V1-BACKUP-003): the same
+    // `<db dir>/attachments` convention storage init uses.
+    let attachments_dir = std::path::Path::new(&db_path)
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("attachments");
     let blob = ok_or_error_response_ctx!(
-        persona_core::backup::create_backup_bytes(db.pool(), &request.passphrase, None).await,
+        persona_core::backup::create_backup_bytes_with_attachments(
+            db.pool(),
+            &request.passphrase,
+            None,
+            &attachments_dir
+        )
+        .await,
         "Failed to create backup: {}"
     );
 
@@ -363,8 +375,20 @@ pub async fn backup_push_to_server(
     let db_path = db_path_or_return!(state);
     let db = open_db_or_return!(db_path);
 
+    // Attachment bodies ride the backup (V1-BACKUP-003): the same
+    // `<db dir>/attachments` convention storage init uses.
+    let attachments_dir = std::path::Path::new(&db_path)
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("attachments");
     let blob = ok_or_error_response_ctx!(
-        persona_core::backup::create_backup_bytes(db.pool(), &request.passphrase, None).await,
+        persona_core::backup::create_backup_bytes_with_attachments(
+            db.pool(),
+            &request.passphrase,
+            None,
+            &attachments_dir
+        )
+        .await,
         "Failed to create backup: {}"
     );
 

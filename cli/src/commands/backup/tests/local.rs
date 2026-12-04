@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::utils::prompt::scripted::ScriptedUi;
+use persona_core::backup::create_backup_bytes;
 
 #[test]
 fn resolve_passphrase_prefers_explicit_env_var() {

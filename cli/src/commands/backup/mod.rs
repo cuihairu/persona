@@ -8,8 +8,9 @@
 //!
 //! push does not require unlocking the master passphrase (a physical snapshot is a
 //! file-level operation); restore keeps a `.bak` before swapping the database.
-//! Attachment blobs are not part of v1 backups (metadata survives a restore, the
-//! file bodies are missing).
+//! Attachment file bodies ride the backup when present under the device's
+//! blob root (`<vault dir>/attachments`, `V1-BACKUP-003`); bodies whose file
+//! is missing on this device restore as metadata-only, matching this device.
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
@@ -18,7 +19,7 @@ use colored::Colorize;
 use crate::config::CliConfig;
 use crate::utils::prompt::{PromptUi, TerminalUi};
 use env::{client_from_env, resolve_passphrase};
-use persona_core::backup::{create_backup_bytes, restore_backup_bytes};
+use persona_core::backup::{create_backup_bytes_with_attachments, restore_backup_bytes};
 use persona_core::Database;
 use std::path::PathBuf;
 
@@ -115,7 +116,17 @@ pub(crate) async fn execute_with(
             let client = client_from_env()?;
             let db = Database::from_file(&db_path).await?;
             println!("{}", "📤 Creating encrypted snapshot...".cyan().bold());
-            let blob = create_backup_bytes(db.pool(), &passphrase, None).await?;
+            let attachments_dir = db_path
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("attachments");
+            let blob = create_backup_bytes_with_attachments(
+                db.pool(),
+                &passphrase,
+                None,
+                &attachments_dir,
+            )
+            .await?;
             let result = client.push(&blob.bytes).await?;
             println!(
                 "{}",
