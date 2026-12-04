@@ -17,7 +17,8 @@ iOS（Swift）/ Android（Kotlin）/ 鸿蒙（ArkTS）三端**原生**开发。*
 - 业务层（`{"ok":bool,"error"?,"data"?}` 信封，与生命周期层的 `success` 键名不同，用 `parseBusiness` 解析）：
   `persona_credential_search`（凭据全文检索，仅元数据）；`persona_credential_update`
   （元数据补丁：仅传字段变更，`""` 清空 url/username/notes）；`persona_credential_update_data`
-  （替换密文 payload，用既有条目密钥重封，元数据不动）。
+  （替换密文 payload，用既有条目密钥重封，元数据不动）；`persona_generate_password`
+  （纯计算，无需解锁；选项全默认=16 位全字符集，非法组合返回错误信封）。
 - 远程登录感知层（同样 `{"ok",...}` 信封，PERSONA-MOBILE-002 / DEVALERT-001 联动；远程函数不触碰本地 vault 服务）：
   - `persona_remote_register_device(base_url, bearer, device_name, password)` — 引导令牌注册 SRP 设备；
   - `persona_remote_login(base_url, device_name, password)` — SRP 登录，**登录本身即设备指纹上报**（设备名 + 对端 IP + 时间落服务器台账）；`data` 含 `token`（15 分钟 TTL，仅内存持有）/`expires_in_secs`/`session_key_fingerprint`（裸 session_key 不过桥）；

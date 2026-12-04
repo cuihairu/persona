@@ -114,6 +114,13 @@ const char *persona_credential_update_data(const char *payload);
 /* Full-text search over metadata; "" returns every credential. */
 const char *persona_credential_search(const char *query);
 
+/* Generate password(s): payload JSON {"length"?, "include_lowercase"?,
+ * "include_uppercase"?, "include_numbers"?, "include_symbols"?,
+ * "pronounceable"?, "words"?, "count"?} (all fields optional, core
+ * defaults); data is {"passwords":[...]}. Pure computation — no unlock
+ * needed; invalid options return the error envelope. */
+const char *persona_generate_password(const char *payload);
+
 /* Current TOTP code for a TwoFactor credential: data is
  * {"code","remaining_seconds","period","digits","algorithm","issuer",
  * "account_name"} — the secret never leaves the Rust side. */
