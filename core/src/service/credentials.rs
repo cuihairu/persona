@@ -311,12 +311,26 @@ impl PersonaService {
         if matches!(principal, AuthzPrincipal::LocalSession) {
             if let Some(window) = self.tier_protection_policy(tier).reauth_window_secs {
                 if !self.operation_verification_fresh(AuthzAction::Copy, window) {
-                    return Err(PersonaError::ReauthRequired(format!(
+                    let reason = format!(
                         "{} on {} credentials requires re-authentication",
                         AuthzAction::Copy.label(),
                         tier.label()
-                    ))
-                    .into());
+                    );
+                    // `V1-AUDIT-003`: the demand is its own audit event, so
+                    // the verification lifecycle has a traceable trigger,
+                    // resource-scoped to the credential that demanded it.
+                    self.log_reauth_ruling(
+                        principal,
+                        AuditAction::AuthzReauthRequested,
+                        AuthzAction::Copy,
+                        Some(&AuthzResource::Credential {
+                            identity_id: credential.identity_id,
+                            credential_type: credential.credential_type.clone(),
+                        }),
+                        Some(reason.clone()),
+                    )
+                    .await;
+                    return Err(PersonaError::ReauthRequired(reason).into());
                 }
             }
         }
@@ -381,12 +395,25 @@ impl PersonaService {
         if matches!(principal, AuthzPrincipal::LocalSession) {
             if let Some(window) = self.tier_protection_policy(tier).reauth_window_secs {
                 if !self.operation_verification_fresh(AuthzAction::Use, window) {
-                    return Err(PersonaError::ReauthRequired(format!(
+                    let reason = format!(
                         "{} on {} credentials requires re-authentication",
                         AuthzAction::Use.label(),
                         tier.label()
-                    ))
-                    .into());
+                    );
+                    // `V1-AUDIT-003`: the demand is its own audit event,
+                    // resource-scoped to the credential that demanded it.
+                    self.log_reauth_ruling(
+                        principal,
+                        AuditAction::AuthzReauthRequested,
+                        AuthzAction::Use,
+                        Some(&AuthzResource::Credential {
+                            identity_id: credential.identity_id,
+                            credential_type: credential.credential_type.clone(),
+                        }),
+                        Some(reason.clone()),
+                    )
+                    .await;
+                    return Err(PersonaError::ReauthRequired(reason).into());
                 }
             }
         }

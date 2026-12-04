@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 /// List of security-sensitive audit actions (kept in sync with
 /// `AuditLogRepository::find_security_sensitive` for in-memory filtering in the service layer).
-pub const SECURITY_SENSITIVE_AUDIT_ACTIONS: [&str; 10] = [
+pub const SECURITY_SENSITIVE_AUDIT_ACTIONS: [&str; 13] = [
     "login",
     "login_failed",
     "password_change",
@@ -27,6 +27,13 @@ pub const SECURITY_SENSITIVE_AUDIT_ACTIONS: [&str; 10] = [
     // A refusal at the shared authorization gate (`V1-AUDIT-002`) is exactly
     // the overreach evidence the security-sensitive view exists for.
     "authz_denied",
+    // Extra-verification rulings (`V1-AUDIT-003`): a demand, a rejected
+    // attempt and an expired consent deadline are the same evidence chain the
+    // gate refusal belongs to (a granted verification is routine success, so
+    // it stays out of the sensitive view).
+    "authz_reauth_requested",
+    "authz_reauth_denied",
+    "authz_reauth_timed_out",
 ];
 
 /// Audit log repository for security monitoring
