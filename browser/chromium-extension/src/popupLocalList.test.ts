@@ -1,4 +1,12 @@
-import { localFaceErrorText, localFaceStatus, localRowFacts, localRowSubtitle, type LocalRowFacts } from './popupLocalList';
+import {
+    localFaceErrorText,
+    localFaceStatus,
+    localRowFacts,
+    localRowSubtitle,
+    localRowToCloudItem,
+    type LocalRowFacts
+} from './popupLocalList';
+import { collectTags, matchesTag, rowVisible } from './popupFilter';
 import type { ListItem } from './nativeBridge';
 
 function row(overrides: Partial<ListItem>): ListItem {
@@ -14,15 +22,38 @@ function row(overrides: Partial<ListItem>): ListItem {
 }
 
 describe('localRowFacts', () => {
-    it('maps kind/favorite and leaves tags empty (v11 carries no tag metadata)', () => {
+    it('maps kind/favorite and carries the row tags (EXT-1P-059)', () => {
         const facts = localRowFacts([
-            row({ credential_type: 'bank_card', is_favorite: true }),
-            row({})
+            row({ credential_type: 'bank_card', is_favorite: true, tags: ['ops', 'sre'] }),
+            row({}),
+            row({ tags: undefined })
         ]);
         expect(facts).toEqual([
-            { kind: 'bank_card', favorite: true, tags: [], hasAttachments: false },
+            { kind: 'bank_card', favorite: true, tags: ['ops', 'sre'], hasAttachments: false },
+            { kind: 'password', favorite: false, tags: [], hasAttachments: false },
             { kind: 'password', favorite: false, tags: [], hasAttachments: false }
         ] satisfies LocalRowFacts[]);
+    });
+
+    it('combines kind, favorite, tag and search filters as the popup applies them', () => {
+        // A real local vault face: tag-less rows, tagged rows, a favorite
+        const facts = localRowFacts([
+            row({ item_id: 'a', name: 'Portal', tags: ['work'] }),
+            row({ item_id: 'b', name: 'Mail', credential_type: 'totp', is_favorite: true, tags: ['sre'] }),
+            row({ item_id: 'c', name: 'Games' })
+        ]);
+
+        // tag navigation: only rows carrying 'sre' remain
+        expect(facts.filter((f) => matchesTag(f, 'sre')).map((f) => f.kind)).toEqual(['totp']);
+        // kind + favorite + tag combined on the same row (AND semantics)
+        expect(rowVisible(facts[1], 'Mail', 'totp', '', 'work')).toBe(false);
+        expect(rowVisible(facts[1], 'Mail', 'totp', '', 'sre')).toBe(true);
+        expect(rowVisible(facts[1], 'Mail', 'password', '', 'sre')).toBe(false);
+        // the search axis is independent of tags
+        expect(rowVisible(facts[0], 'Portal', 'all', 'port', 'work')).toBe(true);
+        expect(rowVisible(facts[0], 'Portal', 'all', 'zzz', null)).toBe(false);
+        // the tag bar shows the real distinct tags across visible rows
+        expect(collectTags(facts)).toEqual(['sre', 'work']);
     });
 
     it('uses the attachment predicate when given', () => {
@@ -33,6 +64,32 @@ describe('localRowFacts', () => {
         );
         expect(facts[0].hasAttachments).toBe(true);
         expect(facts[1].hasAttachments).toBe(false);
+    });
+});
+
+describe('localRowToCloudItem', () => {
+    it('maps a local row into the cloud item shape with real tags', () => {
+        const item = localRowToCloudItem(
+            row({ name: 'Portal', url: 'https://a.example', username_hint: 'u@x', tags: ['work'], is_favorite: true })
+        );
+        expect(item.kind).toBe('password');
+        expect(item.device_id).toBe('local');
+        expect(item.conflict_count).toBe(0);
+        expect(item.meta).toEqual({
+            identity_id: '',
+            name: 'Portal',
+            credential_type: 'password',
+            security_level: '',
+            url: 'https://a.example',
+            username: 'u@x',
+            tags: ['work'],
+            is_favorite: true,
+            is_active: true
+        });
+    });
+
+    it('falls back to empty tags when the bridge omits them', () => {
+        expect(localRowToCloudItem(row({})).meta?.tags).toEqual([]);
     });
 });
 

@@ -87,6 +87,7 @@ pub(super) async fn run_list_items(
             is_favorite: cred.is_favorite,
             has_totp: cred.credential_type == CredentialType::TwoFactor,
             updated_at: cred.updated_at.to_rfc3339(),
+            tags: cred.tags,
         })
         .collect();
 

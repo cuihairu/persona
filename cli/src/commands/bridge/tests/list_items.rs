@@ -231,6 +231,91 @@ async fn list_items_protocol_cases() {
     std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
 }
 
+/// Real vault tags ride the local rows (EXT-1P-059): a tagged item
+/// carries its tags, a tag-less row omits the field entirely (additive v11
+/// field — the original wire shape for untouched rows), and tags combine
+/// with the `query` filter without interfering with it.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn list_items_rows_carry_real_tags() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("PERSONA_BRIDGE_REQUIRE_PAIRING", "0");
+    std::env::set_var("PERSONA_MASTER_PASSWORD", PASSWORD);
+
+    let (_dir, db_path, state_dir, identity_id) = seeded_bridge().await;
+
+    let (service, _) = open_unlocked_service(&db_path).await.unwrap();
+    let mut tagged = service
+        .create_credential(
+            identity_id,
+            "Tagged Login".to_string(),
+            CredentialType::Password,
+            persona_core::models::SecurityLevel::High,
+            &password_data(),
+        )
+        .await
+        .unwrap();
+    tagged.tags = vec!["work".to_string(), "sre".to_string()];
+    service.update_credential(&tagged).await.unwrap();
+    service
+        .create_credential(
+            identity_id,
+            "Plain Login".to_string(),
+            CredentialType::Password,
+            persona_core::models::SecurityLevel::High,
+            &password_data(),
+        )
+        .await
+        .unwrap();
+    drop(service);
+
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request("list_items", serde_json::json!({})),
+    )
+    .await
+    .unwrap();
+    let rows = resp.payload.unwrap()["items"].as_array().unwrap().clone();
+    let tagged_row = rows
+        .iter()
+        .find(|r| r["name"] == "Tagged Login")
+        .expect("tagged row present");
+    assert_eq!(
+        tagged_row["tags"],
+        serde_json::json!(["work", "sre"]),
+        "real vault tags must ride the row"
+    );
+    let plain_row = rows
+        .iter()
+        .find(|r| r["name"] == "Plain Login")
+        .expect("tag-less row present");
+    assert!(
+        plain_row.get("tags").is_none(),
+        "tag-less rows keep the original wire shape (field omitted): {plain_row}"
+    );
+
+    // Tags and the text query are independent axes: the query still matches
+    // the tagged row by name, and a query that misses it excludes the row
+    // regardless of its tags.
+    let resp = handle_request(
+        &db_path,
+        &state_dir,
+        request("list_items", serde_json::json!({ "query": "tagged" })),
+    )
+    .await
+    .unwrap();
+    let payload = resp.payload.unwrap();
+    assert_eq!(payload["total"], 1);
+    assert_eq!(payload["items"][0]["name"], "Tagged Login");
+    assert_eq!(
+        payload["items"][0]["tags"],
+        serde_json::json!(["work", "sre"])
+    );
+
+    std::env::remove_var("PERSONA_BRIDGE_REQUIRE_PAIRING");
+}
+
 /// The 500-row defensive cap: with more rows than the cap the reply stops
 /// at 500, reports the real total and flags truncation; a `query` that
 /// narrows below the cap returns everything it matches.
