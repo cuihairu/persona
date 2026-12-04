@@ -365,6 +365,131 @@ pub unsafe extern "C" fn persona_credential_delete(credential_id: *const c_char)
     })
 }
 
+#[derive(serde::Deserialize)]
+struct UpdateCredentialPayload {
+    credential_id: Uuid,
+    #[serde(default)]
+    name: Option<String>,
+    /// Empty string clears the field (null / absent leaves it unchanged) —
+    /// the same contract as the desktop `UpdateCredentialRequest`.
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    /// Full replacement list (an empty array clears the tags).
+    #[serde(default)]
+    tags: Option<Vec<String>>,
+    #[serde(default)]
+    is_favorite: Option<bool>,
+    /// Preset enum name (Critical/High/Medium/Low); unrecognized names fail
+    /// loudly through the JSON deserializer instead of silently keeping the
+    /// old level.
+    #[serde(default)]
+    security_level: Option<SecurityLevel>,
+}
+
+/// Updates a credential's metadata (name/URL/username/notes/tags/favorite/
+/// security level). Only the provided fields change; the encrypted payload
+/// is untouched (secret edits go through `persona_credential_update_data`).
+/// The recommended flow is list → patch the wanted fields → send back.
+///
+/// # Safety
+/// `payload` must be a valid null-terminated UTF-8 JSON string pointer.
+#[no_mangle]
+pub unsafe extern "C" fn persona_credential_update(payload: *const c_char) -> *mut c_char {
+    let parsed = unsafe { parse_payload::<UpdateCredentialPayload>(payload) };
+    let payload = match parsed {
+        Ok(p) => p,
+        Err(e) => return err_envelope(&e),
+    };
+    runtime::block_on(async move {
+        let guard = match service_guard().await {
+            Ok(g) => g,
+            Err(e) => return err_envelope(&e),
+        };
+        let service = guard.as_ref().expect("service_guard ensures Some");
+        let mut credential = match service.get_credential(&payload.credential_id).await {
+            Ok(Some(c)) => c,
+            Ok(None) => return err_envelope("Credential not found"),
+            Err(e) => {
+                return err_envelope(&format!("Failed to get credential: {}", e));
+            }
+        };
+        if let Some(name) = payload.name {
+            credential.name = name;
+        }
+        // Trim + empty-clears mirrors the desktop command layer
+        if let Some(url) = payload.url {
+            let trimmed = url.trim().to_string();
+            credential.url = (!trimmed.is_empty()).then_some(trimmed);
+        }
+        if let Some(username) = payload.username {
+            let trimmed = username.trim().to_string();
+            credential.username = (!trimmed.is_empty()).then_some(trimmed);
+        }
+        if let Some(notes) = payload.notes {
+            let trimmed = notes.trim().to_string();
+            credential.notes = (!trimmed.is_empty()).then_some(trimmed);
+        }
+        if let Some(tags) = payload.tags {
+            credential.tags = tags;
+        }
+        if let Some(favorite) = payload.is_favorite {
+            credential.is_favorite = favorite;
+        }
+        if let Some(level) = payload.security_level {
+            credential.security_level = level;
+        }
+        credential.touch();
+        match service.update_credential(&credential).await {
+            Ok(updated) => ok_envelope(&updated),
+            Err(e) => err_envelope(&format!("Failed to update credential: {}", e)),
+        }
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct UpdateCredentialDataPayload {
+    credential_id: Uuid,
+    /// Externally tagged enum: {"Password": {...}} / {"TwoFactor": {...}} / …
+    /// (same shape as `persona_credential_create`).
+    credential_data: CredentialData,
+}
+
+/// Replaces a credential's encrypted payload (edit secret data). The new
+/// payload is re-sealed under the entry's existing item key; metadata is
+/// untouched. Critical-tier rows face the root-secret tier gate
+/// (`V1-SEC-005`) — the tier error is surfaced as the error envelope until
+/// that layer is lifted on the mobile host.
+///
+/// # Safety
+/// `payload` must be a valid null-terminated UTF-8 JSON string pointer.
+#[no_mangle]
+pub unsafe extern "C" fn persona_credential_update_data(payload: *const c_char) -> *mut c_char {
+    let parsed = unsafe { parse_payload::<UpdateCredentialDataPayload>(payload) };
+    let payload = match parsed {
+        Ok(p) => p,
+        Err(e) => return err_envelope(&e),
+    };
+    runtime::block_on(async move {
+        let guard = match service_guard().await {
+            Ok(g) => g,
+            Err(e) => return err_envelope(&e),
+        };
+        match guard
+            .as_ref()
+            .expect("service_guard ensures Some")
+            .update_credential_data(&payload.credential_id, &payload.credential_data)
+            .await
+        {
+            Ok(updated) => ok_envelope(&updated),
+            Err(e) => err_envelope(&format!("Failed to update credential data: {}", e)),
+        }
+    })
+}
+
 /// Full-text search over credentials (name/username/URL and similar
 /// metadata; does not decrypt payloads).
 ///
@@ -679,6 +804,161 @@ mod tests {
             expect_err(unsafe { persona_credential_data(cstr(&credential_id).as_ptr()) }),
             "Credential not found"
         );
+
+        assert_ok_shutdown();
+    }
+
+    fn create_password_credential(identity_id: &str, name: &str, password: &str) -> String {
+        let payload = format!(
+            r#"{{"identity_id":"{}","name":"{}","credential_type":"Password",
+                "security_level":"High",
+                "credential_data":{{"Password":{{"password":"{}",
+                "email":"me@persona.dev","security_questions":[]}}}}}}"#,
+            identity_id, name, password
+        );
+        let created = expect_ok(unsafe { persona_credential_create(cstr(&payload).as_ptr()) });
+        created["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn credential_update_round_trip_and_error_envelopes() {
+        let _guard = test_lock();
+        reset_state();
+        init_unlocked("biz-credential-update");
+
+        let identity = expect_ok(unsafe {
+            persona_identity_create(cstr(r#"{"name":"Dev","identity_type":"Personal"}"#).as_ptr())
+        });
+        let identity_id = identity["data"]["id"].as_str().unwrap().to_string();
+        let credential_id = create_password_credential(&identity_id, "GitHub", "hunter2");
+
+        // Metadata update: only the provided fields change
+        let update = format!(
+            r#"{{"credential_id":"{}","name":"GitHub Renamed",
+                "url":"  https://github.com  ","username":"octocat",
+                "notes":"work account","tags":["dev","work"],"is_favorite":true,
+                "security_level":"Medium"}}"#,
+            credential_id
+        );
+        let updated = expect_ok(unsafe { persona_credential_update(cstr(&update).as_ptr()) });
+        assert_eq!(updated["data"]["name"], json!("GitHub Renamed"));
+        assert_eq!(updated["data"]["url"], json!("https://github.com"));
+        assert_eq!(updated["data"]["username"], json!("octocat"));
+        assert_eq!(updated["data"]["notes"], json!("work account"));
+        assert_eq!(updated["data"]["tags"], json!(["dev", "work"]));
+        assert_eq!(updated["data"]["is_favorite"], json!(true));
+        assert_eq!(updated["data"]["security_level"], json!("Medium"));
+
+        // Read-back via the list surface (metadata) survives the update
+        let list = expect_ok(unsafe { persona_credential_list(cstr(&identity_id).as_ptr()) });
+        let row = &list["data"].as_array().unwrap()[0];
+        assert_eq!(row["id"], json!(credential_id));
+        assert_eq!(row["name"], json!("GitHub Renamed"));
+        assert_eq!(row["tags"], json!(["dev", "work"]));
+        // The listing never leaks the plaintext payload
+        assert!(!list.to_string().contains("hunter2"));
+
+        // Secret update: re-seal the payload, metadata stays as-is
+        let secret = format!(
+            r#"{{"credential_id":"{}","credential_data":{{"Password":{{"password":"n3w-s3cr3t",
+                "email":"me@persona.dev","security_questions":[]}}}}}}"#,
+            credential_id
+        );
+        expect_ok(unsafe { persona_credential_update_data(cstr(&secret).as_ptr()) });
+        let data = expect_ok(unsafe { persona_credential_data(cstr(&credential_id).as_ptr()) });
+        assert_eq!(data["data"]["Password"]["password"], json!("n3w-s3cr3t"));
+        let relisted = expect_ok(unsafe { persona_credential_list(cstr(&identity_id).as_ptr()) });
+        assert_eq!(relisted["data"][0]["name"], json!("GitHub Renamed"));
+        assert_eq!(relisted["data"][0]["is_favorite"], json!(true));
+
+        // Empty string clears optional metadata (desktop's contract)
+        let clear = format!(
+            r#"{{"credential_id":"{}","url":"","notes":""}}"#,
+            credential_id
+        );
+        let cleared = expect_ok(unsafe { persona_credential_update(cstr(&clear).as_ptr()) });
+        assert_eq!(cleared["data"]["url"], serde_json::Value::Null);
+        assert_eq!(cleared["data"]["notes"], serde_json::Value::Null);
+
+        // Input errors return the unified error envelope
+        assert!(
+            expect_err(unsafe { persona_credential_update(cstr("not-a-uuid").as_ptr()) })
+                .starts_with("Invalid JSON payload"),
+            "a non-UUID credential_id is a payload error"
+        );
+        let missing_id = Uuid::new_v4();
+        let missing = format!(r#"{{"credential_id":"{}","name":"Ghost"}}"#, missing_id);
+        assert_eq!(
+            expect_err(unsafe { persona_credential_update(cstr(&missing).as_ptr()) }),
+            "Credential not found"
+        );
+        let missing_secret = format!(
+            r#"{{"credential_id":"{}","credential_data":{{"Password":{{"password":"x",
+                "email":"e","security_questions":[]}}}}}}"#,
+            missing_id
+        );
+        assert!(
+            expect_err(unsafe { persona_credential_update_data(cstr(&missing_secret).as_ptr()) })
+                .contains("not found"),
+            "missing secret target must report not found"
+        );
+        assert!(
+            expect_err(unsafe { persona_credential_update(cstr("{oops").as_ptr()) })
+                .starts_with("Invalid JSON payload")
+        );
+        assert_eq!(
+            expect_err(unsafe { persona_credential_update(std::ptr::null()) }),
+            "null argument"
+        );
+
+        assert_ok_shutdown();
+    }
+
+    #[test]
+    fn locked_service_rejects_credential_updates() {
+        let _guard = test_lock();
+        reset_state();
+        init_unlocked("biz-credential-update-locked");
+
+        let identity = expect_ok(unsafe {
+            persona_identity_create(cstr(r#"{"name":"Dev","identity_type":"Personal"}"#).as_ptr())
+        });
+        let identity_id = identity["data"]["id"].as_str().unwrap().to_string();
+        let credential_id = create_password_credential(&identity_id, "Locked", "hunter2");
+
+        assert!(crate::persona_service_lock().success);
+        let update = format!(r#"{{"credential_id":"{}","name":"Nope"}}"#, credential_id);
+        let message = expect_err(unsafe { persona_credential_update(cstr(&update).as_ptr()) });
+        assert!(
+            message.to_lowercase().contains("lock"),
+            "unexpected error: {}",
+            message
+        );
+        let secret = format!(
+            r#"{{"credential_id":"{}","credential_data":{{"Password":{{"password":"x",
+                "email":"e","security_questions":[]}}}}}}"#,
+            credential_id
+        );
+        let message = expect_err(unsafe { persona_credential_update_data(cstr(&secret).as_ptr()) });
+        assert!(
+            message.to_lowercase().contains("lock"),
+            "unexpected error: {}",
+            message
+        );
+
+        // No existence oracle: the lock gate fires before the row lookup,
+        // so an unknown id is refused exactly like a real one
+        let ghost = format!(r#"{{"credential_id":"{}","name":"Ghost"}}"#, Uuid::new_v4());
+        let message = expect_err(unsafe { persona_credential_update(cstr(&ghost).as_ptr()) });
+        assert!(
+            message.to_lowercase().contains("lock"),
+            "locked vault must not reveal existence: {}",
+            message
+        );
+
+        // Works again after unlock is restored
+        assert!(unsafe { crate::persona_service_unlock(cstr("master-pin").as_ptr()) }.success);
+        expect_ok(unsafe { persona_credential_update(cstr(&update).as_ptr()) });
 
         assert_ok_shutdown();
     }

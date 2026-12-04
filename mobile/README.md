@@ -15,7 +15,9 @@ iOS（Swift）/ Android（Kotlin）/ 鸿蒙（ArkTS）三端**原生**开发。*
 - 生命周期：`service_init`（打开 vault → 迁移 → 首次建户或认证，成功即解锁）→ `service_unlock` / `service_lock` / `service_is_unlocked` → `shutdown`。
 - 同步上报：`configure_sync`（config 一半即 fail-closed，url+token 都非空才启用）。
 - 业务层（`{"ok":bool,"error"?,"data"?}` 信封，与生命周期层的 `success` 键名不同，用 `parseBusiness` 解析）：
-  `persona_credential_search`（凭据全文检索，仅元数据）。
+  `persona_credential_search`（凭据全文检索，仅元数据）；`persona_credential_update`
+  （元数据补丁：仅传字段变更，`""` 清空 url/username/notes）；`persona_credential_update_data`
+  （替换密文 payload，用既有条目密钥重封，元数据不动）。
 - 远程登录感知层（同样 `{"ok",...}` 信封，PERSONA-MOBILE-002 / DEVALERT-001 联动；远程函数不触碰本地 vault 服务）：
   - `persona_remote_register_device(base_url, bearer, device_name, password)` — 引导令牌注册 SRP 设备；
   - `persona_remote_login(base_url, device_name, password)` — SRP 登录，**登录本身即设备指纹上报**（设备名 + 对端 IP + 时间落服务器台账）；`data` 含 `token`（15 分钟 TTL，仅内存持有）/`expires_in_secs`/`session_key_fingerprint`（裸 session_key 不过桥）；
@@ -35,7 +37,7 @@ iOS（Swift）/ Android（Kotlin）/ 鸿蒙（ArkTS）三端**原生**开发。*
 |---|---|---|---|---|
 | vault 初始化/解锁/锁定 | ✅ | ✅（模拟器实测） | ✅（桥同语义） | ❌ stub |
 | 凭据列表（元数据浏览） | ✅ | ✅（仅 search+列表，无增删改 UI） | ✅（数据 tab：search 列表 + 条目详情解密视图，无增删改 UI） | ❌ |
-| 凭据增删改/密码生成 | ✅ | ❌（business FFI 未暴露） | ❌（同 Android；详情解密经 persona_credential_data） | ❌ |
+| 凭据增删改/密码生成 | ✅ | ❌（桥已暴露 `persona_credential_create/update/update_data/delete` + `persona_generate_password`，宿主增删改 UI 未接） | ❌（同 Android；详情解密经 persona_credential_data） | ❌ |
 | 服务器登录感知（注册/SRP 登录/设备清单） | ✅（CLI/服务器侧） | ✅（模拟器实测，herald 告警闭环） | ⚠️ 桥+UI 已就位（设置 tab：`Persona.h`/`PersonaBridge.swift`/`SettingsView.swift`，待 macOS 构建验收） | ❌ |
 | 同步上报（configure_sync） | ✅ | ✅（桥就位） | ✅ | ❌ |
 | 自动锁定/超时策略 | ✅ | ❌ | ❌ | ❌ |
