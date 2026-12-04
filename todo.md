@@ -440,8 +440,8 @@
 
 `MOBILE-003` 保留为父项。共享桥复用核心接口，各端用 Kotlin、Swift 或 ArkTS 提供原生交互。鸿蒙接线依据[桥设计](docs/MOBILE_HARMONY_BRIDGE.zh.md)。
 
-- [ ] **MOBILE-CORE-001** 补移动桥的条目更新接口。验收时，可经共享 C ABI 更新一个现有条目，验证锁定拒绝、输入错误和写后读回。
-- [ ] **MOBILE-CORE-002** 补移动桥的密码生成接口。验收时，三端共用的 C ABI 返回符合核心选项的密码，错误参数返回统一失败信封。
+- [x] **MOBILE-CORE-001** 补移动桥的条目更新接口。验收时，可经共享 C ABI 更新一个现有条目，验证锁定拒绝、输入错误和写后读回。（2026-12-05 落地 `6d9ecd6`：`mobile/rust/src/business.rs` 新增两个 C ABI 出口——`persona_credential_update`（元数据补丁：仅传字段变更，`""` 清空 url/username/notes，tags 全量替换，is_favorite/security_level 直改；security_level 未知名走 serde 响亮拒绝而非桌面侧的静默保旧）、`persona_credential_update_data`（替换密文 payload，core `update_credential_data` 既有条目密钥重封，元数据不动；Critical 档行受 V1-SEC-005 根秘密门，错误信封如实透出）。桌面 `UpdateCredentialRequest` 同款 trim/空串清空契约。`Persona.h` 补两声明 + README 桥语义/基线表更新。门禁：`cargo test -p persona-mobile --lib` 26/26（新增 `credential_update_round_trip_and_error_envelopes` 写后读回+空串清空+五类输入错误信封、`locked_service_rejects_credential_updates` 锁定拒绝+无存在性 oracle（未知 id 同样报 lock）+解锁恢复）；clippy `persona-mobile` 0 warning、fmt 干净。JNI/NAPI 宿主接线归 MOBILE-ANDROID-002 / MOBILE-HARMONY-005）
+- [x] **MOBILE-CORE-002** 补移动桥的密码生成接口。验收时，三端共用的 C ABI 返回符合核心选项的密码，错误参数返回统一失败信封。（2026-12-05 落地 `1189b84`：新文件 `mobile/rust/src/generator.rs` 出口 `persona_generate_password`——纯计算直调 core `PasswordGenerator::generate`，不碰 vault、无需解锁/初始化（测试钉住 reset_state 后即可用，与桌面 `generate_password_advanced` 同姿态）；payload 字段全可选（默认=core 默认 16 位全字符集），`count` 默认 1 封顶 10、`length` 上限 256（桌面滑条兜底口径），非法组合（长度<4/无字符集/words 越界/words+pronounceable/pronounceable 无字母）原样透出 core 校验错误信封，不做静默钳制；data=`{"passwords":[...]}`。`Persona.h` + README 更新。门禁：3 新测试（选项符合性四类模式/五类错误参数+null 指针/上下限钳制）+全套件 26/26 绿；clippy 0 warning、fmt 干净。坑注记：core pronounceable 模式会按启用集各注入一个数字/符号——断言纯字母必须显式关掉 include_numbers/include_symbols）
 - [ ] **MOBILE-ANDROID-001** 接通 Android 条目新建。验收时，从解锁后的列表创建测试登录条目并在重载后读回。
 - [ ] **MOBILE-ANDROID-002** 接通 Android 条目编辑（MOBILE-CORE-001）。验收时，编辑既有测试登录条目的字段，重载后读回；取消不变更。
 - [ ] **MOBILE-ANDROID-003** 接通 Android 密码生成器（MOBILE-CORE-002）。验收时，工具页能生成并复制符合所选规则的密码。
