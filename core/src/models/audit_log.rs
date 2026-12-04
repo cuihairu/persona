@@ -132,6 +132,13 @@ pub enum AuditAction {
     SuspiciousActivity,
     DataExfiltration,
 
+    // Authorization rulings (V1-AUDIT-002): the shared gate's own allow and
+    // deny outcomes — principal-tagged (V1-AUDIT-001 vocabulary), attributed
+    // to the ruled resource so a success and an overreach on the same
+    // resource stay traceable to the initiating principal.
+    AuthzAllowed,
+    AuthzDenied,
+
     // Custom operations
     Custom(String),
 }
@@ -185,6 +192,8 @@ impl std::fmt::Display for AuditAction {
             AuditAction::BruteForceDetected => "brute_force_detected",
             AuditAction::SuspiciousActivity => "suspicious_activity",
             AuditAction::DataExfiltration => "data_exfiltration",
+            AuditAction::AuthzAllowed => "authz_allowed",
+            AuditAction::AuthzDenied => "authz_denied",
             AuditAction::Custom(action) => action,
         };
         write!(f, "{}", action_str)
@@ -242,6 +251,8 @@ impl std::str::FromStr for AuditAction {
             "brute_force_detected" => Ok(AuditAction::BruteForceDetected),
             "suspicious_activity" => Ok(AuditAction::SuspiciousActivity),
             "data_exfiltration" => Ok(AuditAction::DataExfiltration),
+            "authz_allowed" => Ok(AuditAction::AuthzAllowed),
+            "authz_denied" => Ok(AuditAction::AuthzDenied),
             other => Ok(AuditAction::Custom(other.to_string())),
         }
     }
@@ -425,6 +436,7 @@ impl AuditLog {
                 | AuditAction::BruteForceDetected
                 | AuditAction::SuspiciousActivity
                 | AuditAction::DataExfiltration
+                | AuditAction::AuthzDenied
         )
     }
 
@@ -571,6 +583,8 @@ mod tests {
             AuditAction::BruteForceDetected,
             AuditAction::SuspiciousActivity,
             AuditAction::DataExfiltration,
+            AuditAction::AuthzAllowed,
+            AuditAction::AuthzDenied,
         ];
 
         for action in actions {
@@ -627,6 +641,8 @@ mod tests {
             AuditAction::BruteForceDetected,
             AuditAction::SuspiciousActivity,
             AuditAction::DataExfiltration,
+            AuditAction::AuthzAllowed,
+            AuditAction::AuthzDenied,
         ];
         for action in actions {
             let json = serde_json::to_string(&action).unwrap();
@@ -772,6 +788,7 @@ mod tests {
             AuditAction::BruteForceDetected,
             AuditAction::SuspiciousActivity,
             AuditAction::DataExfiltration,
+            AuditAction::AuthzDenied,
         ];
         for action in sensitive {
             let log = AuditLog::new(action, ResourceType::System, true);

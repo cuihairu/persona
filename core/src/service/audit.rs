@@ -157,6 +157,85 @@ impl PersonaService {
             emitter.emit(&log);
         }
     }
+
+    /// The shared gate's own ruling row (`V1-AUDIT-002`): one row per
+    /// [`Self::ensure_authorized_as`] outcome so a success and an overreach
+    /// on the same resource are both attributable to the initiating
+    /// principal. `AuthzDenied` (success=false, reason = the ruling's policy
+    /// reason or the stateful gate's refusal message) for every refusal;
+    /// `AuthzAllowed` (success=true) for plain Allow rulings except the hot
+    /// Read face — suggestion/detail reads fire per keystroke and would
+    /// flood the log, while Read refusals still land (the connect token
+    /// plane additionally keeps its throttled `unauthorized_access` rows).
+    /// The ruled action rides in metadata so a row correlates to the
+    /// original operation; nothing at this layer touches secret material
+    /// (principal labels and policy reason strings only).
+    pub(crate) async fn log_authz_ruling(
+        &self,
+        principal: &crate::authz::AuthzPrincipal,
+        resource: &crate::authz::AuthzResource,
+        action: crate::authz::AuthzAction,
+        allowed: bool,
+        reason: Option<String>,
+    ) {
+        let (resource_type, resource_id, identity_id, credential_id) = authz_audit_refs(resource);
+        let mut log = AuditLog::new(
+            if allowed {
+                AuditAction::AuthzAllowed
+            } else {
+                AuditAction::AuthzDenied
+            },
+            resource_type,
+            allowed,
+        )
+        .with_user_id(self.current_user.map(|u| u.to_string()))
+        .with_principal(Some(principal.principal_label()))
+        .with_metadata("action".to_string(), action.label().to_string())
+        // Ruling resources come from real rows at every gate caller, so the
+        // FK-backed fields are populated directly (bypassing
+        // `apply_resource_reference`, whose early return would drop the
+        // identity of credential/passkey rulings that carry no credential id).
+        .with_resource_id(resource_id.map(|id| id.to_string()))
+        .with_identity_id(identity_id)
+        .with_credential_id(credential_id);
+        if let Some(reason) = reason {
+            log = log.with_reason(Some(reason));
+        }
+        self.write_audit_row(log).await;
+    }
+}
+
+/// Map the ruled resource onto audit-row references: the row's resource type
+/// plus its (resource id, identity id, credential id) triple. Ruling
+/// resources are identity/type-scoped, so a credential ruling records its
+/// identity; an SSH key ruling records both the backing credential and its
+/// identity; vault-level surfaces record no concrete reference.
+fn authz_audit_refs(
+    resource: &crate::authz::AuthzResource,
+) -> (ResourceType, Option<Uuid>, Option<Uuid>, Option<Uuid>) {
+    match resource {
+        crate::authz::AuthzResource::Vault => (ResourceType::System, None, None, None),
+        crate::authz::AuthzResource::Backup => (ResourceType::Backup, None, None, None),
+        crate::authz::AuthzResource::Sync => (ResourceType::System, None, None, None),
+        crate::authz::AuthzResource::Identity { id } => {
+            (ResourceType::Identity, Some(*id), Some(*id), None)
+        }
+        crate::authz::AuthzResource::Credential { identity_id, .. } => {
+            (ResourceType::Credential, None, Some(*identity_id), None)
+        }
+        crate::authz::AuthzResource::Passkey { identity_id } => {
+            (ResourceType::Passkey, None, Some(*identity_id), None)
+        }
+        crate::authz::AuthzResource::SshKey {
+            credential_id,
+            identity_id,
+        } => (
+            ResourceType::Credential,
+            Some(*credential_id),
+            Some(*identity_id),
+            Some(*credential_id),
+        ),
+    }
 }
 
 /// Shared resource-reference policy of the audit helpers: always store the raw

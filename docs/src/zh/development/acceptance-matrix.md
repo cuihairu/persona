@@ -119,7 +119,7 @@
 | ID  | 场景                                             | 层       | 状态         | 验收条款                                             | 证据 / 缺口                                                |
 | --- | ------------------------------------------------ | -------- | ------------ | ---------------------------------------------------- | ---------------------------------------------------------- |
 | S08 | principal × action × resource 裁决矩阵           | 模拟测试 | 已实现且测试 | 四种裁决（含非交互折叠为拒绝）全覆盖                 | `core/src/authz.rs` 单测                                   |
-| S09 | 裁决可归因（审计带主体与理由）                   | 模拟测试 | 设计中       | 放行类动作也带 `principal_kind` / `decision_reason`  | 现仅 Connect scope 拒绝有审计（P0）                        |
+| S09 | 裁决可归因（审计带主体与理由）                   | 模拟测试 | 已实现且测试 | 放行类动作也带 `principal_kind` / `decision_reason`  | `authz_allowed`/`authz_denied` 裁决行（`ensure_authorized_as` → `log_authz_ruling`，V1-AUDIT-002；拒绝恒记、放行除高频 Read 面外全记，`core/src/service/tests/audit.rs::gate_ruling_audit_*`） |
 | S10 | Connect token 越权即时拒绝且即时收敛             | 模拟测试 | 已实现且测试 | 每请求查表，撤销跨进程即时生效                       | `connect_authenticate`；S13 回归                           |
 | S11 | Agent 受限 grant：签名放行、导出与非绑定密钥拒绝 | 模拟测试 | 设计中       | 非交互上下文越权直接失败而非挂起                     | [Principal 与 Action 设计](/zh/design/principal-action) P3 |
 | S12 | 写路径走统一裁决（写动词拍板后）                 | 模拟测试 | 设计中       | 32 处 `ensure_unlocked()` 收敛到 `ensure_authorized` | 同上 P1/P2                                                 |

@@ -234,6 +234,21 @@ impl AuthzPrincipal {
             Self::AgentKey { .. } => "agent_key",
         }
     }
+
+    /// Concrete audit label for the shared gate's ruling rows
+    /// (`V1-AUDIT-002`): the caller class plus the identifier this layer
+    /// actually holds — `local_session`, `connect_token` (the unified gate
+    /// sees only the token's scope; the token-plane wiring that owns the row
+    /// appends the fingerprint in its own denial audits), or
+    /// `agent_key:<credential id>`. Labels never carry secret material
+    /// (token plaintext, key bytes).
+    pub fn principal_label(&self) -> String {
+        match self {
+            Self::LocalSession => "local_session".to_string(),
+            Self::ConnectToken { .. } => "connect_token".to_string(),
+            Self::AgentKey { credential_id, .. } => format!("agent_key:{credential_id}"),
+        }
+    }
 }
 
 /// The resource being accessed.

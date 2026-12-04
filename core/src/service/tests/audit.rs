@@ -202,3 +202,196 @@ async fn test_audit_query_statistics_and_cleanup() {
         .unwrap();
     assert!(after.is_empty());
 }
+
+// ----- Shared-gate ruling audit (V1-AUDIT-002) -----
+
+/// The acceptance shape: on the same resource, one success and one overreach
+/// are both attributable to the initiating principal (class label + ruled
+/// action + reason), and no secret material appears in the structured rows.
+#[tokio::test]
+async fn gate_ruling_audit_traces_success_and_overreach_to_the_principal() {
+    let (service, db) = connect_fixture().await;
+    let identity = service
+        .create_identity("Audit Ruling".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let credential = service
+        .create_credential(
+            identity.id,
+            "audit-ruling-target".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "ruling-secret".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+
+    // Overreach: copy is never grantable to a connect token, even fully in
+    // scope — the shared gate refuses and records the ruling.
+    let token = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read],
+        },
+    };
+    let err = service
+        .copy_credential_data_as(&token, AuthzContext::CONNECT, &credential.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::Forbidden(msg)) if msg.contains("not grantable")),
+        "{err}"
+    );
+
+    // Success: the local session takes the same copy path on the same
+    // resource (Sensitive tier — present a fresh copy verification first,
+    // the V1-SEC-003 window).
+    service.record_operation_verification(crate::authz::AuthzAction::Copy);
+    let data = service
+        .copy_credential_data_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &credential.id,
+        )
+        .await
+        .unwrap()
+        .expect("credential exists");
+    match data {
+        CredentialData::Password(p) => assert_eq!(p.password, "ruling-secret"),
+        other => panic!("unexpected payload: {other:?}"),
+    }
+
+    let audit_repo = AuditLogRepository::new(db);
+    let denied = audit_repo
+        .find_by_action(&AuditAction::AuthzDenied)
+        .await
+        .unwrap();
+    assert_eq!(denied.len(), 1, "exactly one overreach ruling: {denied:?}");
+    assert!(!denied[0].success);
+    assert_eq!(denied[0].principal.as_deref(), Some("connect_token"));
+    assert!(
+        denied[0]
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("not grantable")),
+        "overreach carries the ruling reason: {:?}",
+        denied[0].reason
+    );
+    assert_eq!(denied[0].identity_id, Some(identity.id));
+    assert_eq!(
+        denied[0].metadata.get("action").map(String::as_str),
+        Some("copy")
+    );
+
+    let allowed = audit_repo
+        .find_by_action(&AuditAction::AuthzAllowed)
+        .await
+        .unwrap();
+    // The setup's Create ruling plus the Copy ruling: both attributable to
+    // the local session.
+    assert!(
+        allowed.len() >= 2,
+        "create+copy rulings recorded: {allowed:?}"
+    );
+    assert!(allowed.iter().all(|l| l.success));
+    assert!(allowed
+        .iter()
+        .all(|l| l.principal.as_deref() == Some("local_session")));
+    let copy_rows: Vec<_> = allowed
+        .iter()
+        .filter(|l| l.metadata.get("action").map(String::as_str) == Some("copy"))
+        .collect();
+    assert_eq!(copy_rows.len(), 1, "the copy ruling is recorded once");
+    assert_eq!(copy_rows[0].identity_id, Some(identity.id));
+
+    // No secret material anywhere in the structured rows.
+    for row in denied.iter().chain(allowed.iter()) {
+        let json = serde_json::to_string(row).unwrap();
+        assert!(!json.contains("ruling-secret"), "secret leaked: {json}");
+    }
+
+    // The hot Read face stays off the allow rows: an in-scope token read
+    // succeeds without adding a ruling row.
+    let read = service
+        .get_credential_data_as(&token, AuthzContext::CONNECT, &credential.id)
+        .await
+        .unwrap()
+        .expect("in-scope read succeeds");
+    assert!(matches!(read, CredentialData::Password(_)));
+    let after = audit_repo
+        .find_by_action(&AuditAction::AuthzAllowed)
+        .await
+        .unwrap();
+    assert_eq!(
+        after.len(),
+        allowed.len(),
+        "the Read face records no ruling row"
+    );
+}
+
+/// A2 overreach: after another host locks, a token principal's next
+/// protected request refuses — and the refusal lands as a ruling row
+/// naming the lock.
+#[tokio::test]
+async fn gate_ruling_audit_names_the_locked_shared_session() {
+    let (service, db) = connect_fixture().await;
+    let identity = service
+        .create_identity("Audit Locked".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let credential = seed_credential(
+        &service,
+        identity.id,
+        "locked-target",
+        CredentialType::Password,
+    )
+    .await;
+
+    // Another host locks: only the shared row flips (this process itself
+    // stays unlocked, isolating the cross-process contract's refusal path).
+    // The low-level `unlock` in the fixture does not arm the shared row
+    // (only the converged unlock entries do), so arm it here first — an
+    // armed row is what makes the later lock a real refusal instead of the
+    // bootstrap state that deliberately lets the first unlock create the
+    // session.
+    service.arm_shared_session().await;
+    service.mark_session_locked().await.unwrap();
+
+    let token = AuthzPrincipal::ConnectToken {
+        scope: ConnectTokenScope {
+            identities: vec![identity.id],
+            item_types: vec![ConnectItemType::Password],
+            verbs: vec![ConnectVerb::Read],
+        },
+    };
+    let err = service
+        .get_credential_data_as(&token, AuthzContext::CONNECT, &credential.id)
+        .await
+        .unwrap_err();
+    assert_vault_locked(err);
+
+    let audit_repo = AuditLogRepository::new(db);
+    let denied = audit_repo
+        .find_by_action(&AuditAction::AuthzDenied)
+        .await
+        .unwrap();
+    assert_eq!(
+        denied.len(),
+        1,
+        "the locked-session refusal is audited: {denied:?}"
+    );
+    assert_eq!(denied[0].principal.as_deref(), Some("connect_token"));
+    assert!(
+        denied[0]
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("locked")),
+        "the row names the lock: {:?}",
+        denied[0].reason
+    );
+}

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 /// List of security-sensitive audit actions (kept in sync with
 /// `AuditLogRepository::find_security_sensitive` for in-memory filtering in the service layer).
-pub const SECURITY_SENSITIVE_AUDIT_ACTIONS: [&str; 9] = [
+pub const SECURITY_SENSITIVE_AUDIT_ACTIONS: [&str; 10] = [
     "login",
     "login_failed",
     "password_change",
@@ -24,6 +24,9 @@ pub const SECURITY_SENSITIVE_AUDIT_ACTIONS: [&str; 9] = [
     "brute_force_detected",
     "suspicious_activity",
     "data_exfiltration",
+    // A refusal at the shared authorization gate (`V1-AUDIT-002`) is exactly
+    // the overreach evidence the security-sensitive view exists for.
+    "authz_denied",
 ];
 
 /// Audit log repository for security monitoring

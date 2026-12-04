@@ -545,6 +545,9 @@ impl PersonaService {
     /// token and agent principals are guarded by the shared cross-process
     /// session row (the contract's A2 — after any host locks, every client's
     /// next protected request refuses, even one still holding credentials).
+    /// Every refusal, and every Allow ruling outside the hot Read face, is
+    /// recorded as a structured audit row (`V1-AUDIT-002`, see
+    /// [`Self::log_authz_ruling`]).
     pub(crate) async fn ensure_authorized_as(
         &self,
         principal: &AuthzPrincipal,
@@ -554,14 +557,46 @@ impl PersonaService {
     ) -> Result<()> {
         let decision = authorize(principal, resource, action, &ctx);
         if let Some(err) = denied_error(&decision) {
+            // `V1-AUDIT-002`: the ruling's own refusal — recorded with the
+            // ruling's reason before the caller sees the error.
+            self.log_authz_ruling(
+                principal,
+                resource,
+                action,
+                false,
+                decision.audit_reason().map(str::to_string),
+            )
+            .await;
             return Err(err.into());
         }
-        match principal {
+        let stateful = match principal {
             AuthzPrincipal::LocalSession => self.ensure_sensitive_operation_allowed().await,
             AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {
                 self.ensure_shared_session_unlocked().await
             }
+        };
+        match &stateful {
+            Err(err) => {
+                // The principal's stateful gate refused (locked vault /
+                // re-auth window / expired shared session): recorded with the
+                // stateful gate's message as the reason.
+                self.log_authz_ruling(principal, resource, action, false, Some(err.to_string()))
+                    .await;
+            }
+            Ok(()) => {
+                // Plain Allow: recorded except the hot Read face (per-keystroke
+                // suggestion/detail reads would flood the log; Read refusals
+                // still land above, and the connect token plane keeps its own
+                // throttled scope-denial rows).
+                if matches!(decision, crate::authz::AuthzDecision::Allowed)
+                    && action != AuthzAction::Read
+                {
+                    self.log_authz_ruling(principal, resource, action, true, None)
+                        .await;
+                }
+            }
         }
+        stateful
     }
 
     pub(crate) fn ensure_unlocked(&self) -> Result<()> {
