@@ -4,6 +4,11 @@ import {
     localRowFacts,
     localRowSubtitle,
     localRowToCloudItem,
+    localSearchDue,
+    localSearchStart,
+    localSearchStale,
+    localSearchTarget,
+    newLocalSearchState,
     type LocalRowFacts
 } from './popupLocalList';
 import { collectTags, matchesTag, rowVisible } from './popupFilter';
@@ -129,5 +134,38 @@ describe('localFaceStatus', () => {
     it('labels local data honestly and states truncation', () => {
         expect(localFaceStatus(12, false)).toBe('Local vault • 12 items');
         expect(localFaceStatus(500, true)).toBe('Local vault • 500 items • first 500 shown');
+    });
+});
+
+describe('local search rounds (EXT-1P-058)', () => {
+    it('normalizes the query the bridge is asked for', () => {
+        expect(localSearchTarget('  GitHub Login ')).toBe('github login');
+        expect(localSearchTarget('')).toBe('');
+    });
+
+    it('starts no round for an unchanged query, but a blank box restores the list', () => {
+        const state = newLocalSearchState();
+        expect(localSearchDue(state, 'GitHub Login ')).toBe(true);
+
+        expect(localSearchStart(state, 'GitHub Login ')).toBe(1);
+        // Re-typing the same query in any casing/whitespace is not a new round
+        // (the box is re-filled on every render).
+        expect(localSearchDue(state, 'github login')).toBe(false);
+        expect(localSearchDue(state, 'GITHUB LOGIN')).toBe(false);
+
+        // Clearing the box must re-fetch the unfiltered local list.
+        expect(localSearchDue(state, '')).toBe(true);
+    });
+
+    it('drops a reply that outlived its round', () => {
+        const state = newLocalSearchState();
+        const first = localSearchStart(state, 'g');
+        expect(localSearchStale(state, first)).toBe(false);
+
+        const second = localSearchStart(state, 'gh');
+        expect(localSearchStale(state, first)).toBe(true);
+        expect(localSearchStale(state, second)).toBe(false);
+        // A reply from a round that never happened is stale too.
+        expect(localSearchStale(state, second + 1)).toBe(true);
     });
 });

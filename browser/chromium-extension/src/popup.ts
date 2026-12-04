@@ -1,7 +1,7 @@
 import type { BridgeStatus } from './nativeBridge.js';
 import type { DomainAssessment } from './domainPolicy.js';
 import { hello, requestPairingCode, finalizePairing, getPairingState, generatePassword, saveCredential, updateItem, createItem, type UpdateItemRequest, getItemDetail, setFavorite, accountLogin, accountStatus, accountLogout, syncPushNow, syncResolveConflict, getTotp, getAutolock, setAutolock, lockNow, listItems, type ListItem } from './nativeBridge.js';
-import { localFaceErrorText, localFaceStatus, localRowFacts, localRowSubtitle, localRowToCloudItem } from './popupLocalList.js';
+import { localFaceErrorText, localFaceStatus, localRowFacts, localRowSubtitle, localRowToCloudItem, localSearchDue, localSearchStart, localSearchStale, newLocalSearchState } from './popupLocalList.js';
 import { renderDetail, type DetailTarget, type DetailAttachment, type CopyOutcome, type TotpPayload, type CopyRole } from './popupDetail.js';
 import { openAndFill, waitForTabComplete, type TabUpdateApi } from './popupOpenFill.js';
 import { renderWatchtower, type WatchtowerIssue, type WatchtowerReport } from './popupWatchtower.js';
@@ -532,6 +532,15 @@ let activeTag: string | null = null;
 // concurrent passes cannot interleave their batches into one list.
 let activeListRun: { cancel(): void } | null = null;
 
+// Local face search rounds (EXT-1P-058): the search box asks the bridge for a
+// filtered list instead of filtering the truncated 500-row reply client-side.
+let localSearch = newLocalSearchState();
+// True while the vault list is served by the local (bridge) face — set by
+// loadLocalVault, cleared by pullAndRender (the cloud face filters itself).
+let localFaceActive = false;
+let localSearchTimer: ReturnType<typeof setTimeout> | null = null;
+const LOCAL_SEARCH_DEBOUNCE_MS = 120;
+
 const KIND_GLYPHS: Record<string, string> = {
     password: 'L',
     totp: 'T',
@@ -936,12 +945,17 @@ async function renderLocalItems(items: ListItem[]) {
     if (activeListRun === run) applyVaultFilters();
 }
 
-/** Local face loader: the no-Connect-server branch of initCloudVault.
- * Errors surface in the status line with lock/pair CTA wording — never a
- * silent empty list. */
-async function loadLocalVault() {
+/** Local face loader: the no-Connect-server branch of initCloudVault. The
+ * search box queries the bridge (EXT-1P-058), so rows beyond the reply cap
+ * stay reachable by name/username; a reply that outlived its search round is
+ * dropped instead of rendering over the newer list. Errors surface in the
+ * status line with lock/pair CTA wording — never a silent empty list. */
+async function loadLocalVault(query = localSearch.query) {
     if (!cloudItemsEl) return;
-    const resp = await listItems().catch(() => null);
+    const generation = localSearchStart(localSearch, query);
+    const resp = await listItems(query || undefined).catch(() => null);
+    if (localSearchStale(localSearch, generation)) return;
+    localFaceActive = true;
     if (!resp?.ok || !resp.payload) {
         cloudItemsEl.textContent = '';
         const empty = document.createElement('div');
@@ -1312,6 +1326,9 @@ function showDetail(
 }
 
 async function pullAndRender(conn: CloudConn) {
+    // The cloud face filters its own rows; stop routing the search box to the
+    // bridge listing.
+    localFaceActive = false;
     try {
         setCloudStatus(`Pulling from ${conn.serverUrl}…`);
         const pull = await pullCloudOps(conn);
@@ -3005,6 +3022,17 @@ if (searchInput) {
         const vaultVisible = applyVaultFilters();
         if (vaultCard) {
             vaultCard.style.display = vaultVisible > 0 || !q ? '' : 'none';
+        }
+        // The local face re-asks the bridge for the query (EXT-1P-058):
+        // filtering the truncated 500-row reply client-side made rows past
+        // the cap unreachable. A blank query restores the full local list,
+        // and a reply from a superseded round is dropped by the loader.
+        if (localFaceActive && localSearchDue(localSearch, q)) {
+            if (localSearchTimer) clearTimeout(localSearchTimer);
+            localSearchTimer = setTimeout(() => {
+                localSearchTimer = null;
+                if (localSearchDue(localSearch, q)) void loadLocalVault(q);
+            }, LOCAL_SEARCH_DEBOUNCE_MS);
         }
     });
 

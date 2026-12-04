@@ -77,3 +77,42 @@ export function localFaceErrorText(error: string | undefined): string {
 export function localFaceStatus(total: number, truncated: boolean): string {
     return `Local vault • ${total} items${truncated ? ' • first 500 shown' : ''}`;
 }
+
+// ---- Local search rounds (EXT-1P-058) ----
+
+/** One search round of the local face: `query` is what the served list was
+ * filtered for and `generation` counts the rounds started. */
+export interface LocalSearchState {
+    query: string;
+    generation: number;
+}
+
+export function newLocalSearchState(): LocalSearchState {
+    return { query: '', generation: 0 };
+}
+
+/** The normalized query the bridge is asked for. A blank box still needs a
+ * round — it is what restores the unfiltered local list. */
+export function localSearchTarget(query: string): string {
+    return query.trim().toLowerCase();
+}
+
+/** True when this keystroke should start a round: only when the target query
+ * changed. The box is re-filled on every render, so a no-op keystroke must
+ * not re-query the host. */
+export function localSearchDue(state: LocalSearchState, query: string): boolean {
+    return state.query !== localSearchTarget(query);
+}
+
+/** Starts the round and returns its generation. A reply only may render when
+ * it proves to belong to the generation that is still current. */
+export function localSearchStart(state: LocalSearchState, query: string): number {
+    state.query = localSearchTarget(query);
+    return ++state.generation;
+}
+
+/** True when a reply outlived its round (a newer search started meanwhile).
+ * A stale reply is dropped, never rendered over the newer list. */
+export function localSearchStale(state: LocalSearchState, generation: number): boolean {
+    return generation !== state.generation;
+}
