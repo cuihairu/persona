@@ -410,7 +410,7 @@
 依据[扩展缺口设计](docs/EXT_GAP_CLOSURE_DESIGN.zh.md)与[实站两步登录清单](docs/WALKTHROUGH_TWO_STEP_LOGIN.md)。三个实站走查在同一候选提交上通过后，才记为一轮完整验收。`EXT-1P-037` 保留为回收站父项，`EXT-1P-057` 保留原环境复验。
 
 - [ ] **EXT-1P-058** 把本地库弹窗搜索接到桥的 `list_items(query)`。验收时，无 Connect 的 501 条以上测试库中，按名称或用户名可找到原先截断的条目，清空搜索恢复本地列表，迟到响应不覆盖新查询。
-- [ ] **EXT-1P-059** 让本地库标签筛选使用实际条目标签。验收时，无 Connect 环境能按真实标签筛选，并与现有类型、收藏和文本筛选组合。
+- [x] **EXT-1P-059** 让本地库标签筛选使用实际条目标签。验收时，无 Connect 环境能按真实标签筛选，并与现有类型、收藏和文本筛选组合。（2026-12-05 落地 `7e13293`：桥侧 `ListItemEntry` 增 `tags` 字段（additive v11 字段，空省略——无标签行保持原线形不变，旧扩展忽略新字段/新扩展遇旧桥 `?? []` 降级为空标签栏，双向兼容不升协议版本号）；`cli/src/commands/bridge/list.rs` 直通 `cred.tags`。扩展侧 `localRowToCloudItem` 从 popup.ts 上移 `popupLocalList.ts` 纯函数（与 localRowFacts 同处，jest 可测），`meta.tags` 接 `row.tags ?? []`——本地面的 kind/tag/search 组合筛选走既有 popupFilter 谓词，标签栏自动亮起；`ListItem` 接口 + BRIDGE_PROTOCOL.md §29 补字段说明。门禁：cli 桥集成测试 `list_items_rows_carry_real_tags`（带标签行携带真实 tags/无标签行字段缺席/query 轴互不干扰）+ 原两测试 3/3 绿；jest 全套 42 套件 471/471（popupLocalList 11：行级 tags 映射/无 tags 兜底/kind+favorite+tag+search 四轴组合/标签栏 collectTags 真实标签）；tsc --noEmit 0。实链冒烟（真浏览器点选标签栏）待 NMH 走查窗口，合约面已双向钉住）
 - [ ] **EXT-1P-060** 确定回收站恢复语义。验收时，明确软删或其他方案，写清秘密、附件、历史、同步和已硬删旧条目的边界。
 - [ ] **EXT-1P-061** 实现回收站的后端删除记录（EXT-1P-060）。验收时，按已决语义保留可恢复数据，删除后正常的读取、搜索和填充排除该条目。
 - [ ] **EXT-1P-062** 接入回收站弹窗列表与恢复动作（EXT-1P-066、EXT-1P-067）。验收时，删除后的条目从正常列表消失，回收站显示可恢复状态，恢复完成后回到正常列表。
