@@ -8,8 +8,11 @@
 //!
 //! push does not require unlocking the master passphrase (a physical snapshot is a
 //! file-level operation); restore keeps a `.bak` before swapping the database.
-//! Attachment blobs are not part of v1 backups (metadata survives a restore, the
-//! file bodies are missing).
+//! Attachment file bodies ride the backup when present under the device's
+//! blob root (`<vault dir>/attachments`, `V1-BACKUP-003`); bodies whose file
+//! is missing on this device restore as metadata-only, matching this device.
+//! Restore materializes the carried bodies after the vault swap
+//! (`V1-BACKUP-004`), under the same attachments root.
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
@@ -18,7 +21,9 @@ use colored::Colorize;
 use crate::config::CliConfig;
 use crate::utils::prompt::{PromptUi, TerminalUi};
 use env::{client_from_env, resolve_passphrase};
-use persona_core::backup::{create_backup_bytes, restore_backup_bytes};
+use persona_core::backup::{
+    create_backup_bytes_with_attachments, materialize_attachments, restore_backup_bytes,
+};
 use persona_core::Database;
 use std::path::PathBuf;
 
@@ -115,7 +120,17 @@ pub(crate) async fn execute_with(
             let client = client_from_env()?;
             let db = Database::from_file(&db_path).await?;
             println!("{}", "📤 Creating encrypted snapshot...".cyan().bold());
-            let blob = create_backup_bytes(db.pool(), &passphrase, None).await?;
+            let attachments_dir = db_path
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("attachments");
+            let blob = create_backup_bytes_with_attachments(
+                db.pool(),
+                &passphrase,
+                None,
+                &attachments_dir,
+            )
+            .await?;
             let result = client.push(&blob.bytes).await?;
             println!(
                 "{}",
@@ -226,10 +241,13 @@ pub(crate) async fn execute_with(
             };
             let db_path = config.get_database_path();
 
-            // Decrypt and re-verify into a temp file in the same directory; only touch the existing database once that succeeds
+            // Decrypt and re-verify into a temp file in the same directory; only touch the existing database once that succeeds.
+            // The staging half also hash-verifies every attachment body (V1-BACKUP-004) — a corrupt
+            // body fails here, before the current vault is touched. Bodies are materialized only
+            // after the vault swap so a failed swap never clobbers the live blob store.
             let mut staged = db_path.clone();
             staged.set_extension("restore.tmp");
-            restore_backup_bytes(&ciphertext, &passphrase, &staged)
+            let attachment_plan = restore_backup_bytes(&ciphertext, &passphrase, &staged)
                 .context("restore failed; the current vault was not touched")?;
             if db_path.exists() {
                 let mut backup_path = db_path.clone();
@@ -240,6 +258,16 @@ pub(crate) async fn execute_with(
             std::fs::rename(&staged, &db_path).with_context(|| {
                 format!("failed to move the restored file to {}", db_path.display())
             })?;
+            if !attachment_plan.is_empty() {
+                let attachments_dir = db_path
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .join("attachments");
+                materialize_attachments(&attachment_plan, &attachments_dir).context(
+                    "the vault was restored, but attachment bodies failed to materialize — \
+                     run the restore again to retry",
+                )?;
+            }
             println!(
                 "{}",
                 format!(
@@ -255,10 +283,13 @@ pub(crate) async fn execute_with(
                     format!("   previous vault kept at {}", backup_path.display()).bright_black()
                 );
             }
-            println!(
-                "{}",
-                "   attachments are NOT part of the backup (metadata only)".yellow()
-            );
+            if attachment_plan.is_empty() {
+                println!(
+                    "{}",
+                    "   this backup carries no attachment bodies (old format or none stored)"
+                        .yellow()
+                );
+            }
             Ok(())
         }
         BackupCommand::Delete { id, yes } => {

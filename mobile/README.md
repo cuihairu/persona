@@ -15,7 +15,10 @@ iOS（Swift）/ Android（Kotlin）/ 鸿蒙（ArkTS）三端**原生**开发。*
 - 生命周期：`service_init`（打开 vault → 迁移 → 首次建户或认证，成功即解锁）→ `service_unlock` / `service_lock` / `service_is_unlocked` → `shutdown`。
 - 同步上报：`configure_sync`（config 一半即 fail-closed，url+token 都非空才启用）。
 - 业务层（`{"ok":bool,"error"?,"data"?}` 信封，与生命周期层的 `success` 键名不同，用 `parseBusiness` 解析）：
-  `persona_credential_search`（凭据全文检索，仅元数据）。
+  `persona_credential_search`（凭据全文检索，仅元数据）；`persona_credential_update`
+  （元数据补丁：仅传字段变更，`""` 清空 url/username/notes）；`persona_credential_update_data`
+  （替换密文 payload，用既有条目密钥重封，元数据不动）；`persona_generate_password`
+  （纯计算，无需解锁；选项全默认=16 位全字符集，非法组合返回错误信封）。
 - 远程登录感知层（同样 `{"ok",...}` 信封，PERSONA-MOBILE-002 / DEVALERT-001 联动；远程函数不触碰本地 vault 服务）：
   - `persona_remote_register_device(base_url, bearer, device_name, password)` — 引导令牌注册 SRP 设备；
   - `persona_remote_login(base_url, device_name, password)` — SRP 登录，**登录本身即设备指纹上报**（设备名 + 对端 IP + 时间落服务器台账）；`data` 含 `token`（15 分钟 TTL，仅内存持有）/`expires_in_secs`/`session_key_fingerprint`（裸 session_key 不过桥）；
@@ -34,11 +37,14 @@ iOS（Swift）/ Android（Kotlin）/ 鸿蒙（ArkTS）三端**原生**开发。*
 | 功能 | desktop | Android | iOS | 鸿蒙 |
 |---|---|---|---|---|
 | vault 初始化/解锁/锁定 | ✅ | ✅（模拟器实测） | ✅（桥同语义） | ❌ stub |
-| 凭据列表（元数据浏览） | ✅ | ✅（仅 search+列表，无增删改 UI） | ✅（数据 tab：search 列表 + 条目详情解密视图，无增删改 UI） | ❌ |
-| 凭据增删改/密码生成 | ✅ | ❌（business FFI 未暴露） | ❌（同 Android；详情解密经 persona_credential_data） | ❌ |
+| 凭据列表（元数据浏览） | ✅ | ✅（search 列表 + 001 创建表单 + 002 元数据编辑） | ✅（数据 tab：search 列表 + 条目详情解密视图，无增删改 UI） | ❌ |
+| 凭据增删改/密码生成 | ✅ | ⚠️（2026-12-05：创建/元数据编辑/生成器已接，`b6dba93`·`ff46875`·`4a95d55`；delete 与 update_data（密码/url/secret 改写）宿主 UI 未接） | ❌（iOS 宿主增删改 UI 未接；详情解密经 persona_credential_data） | ❌ |
+| 系统 Autofill 服务 | —（web 填充由浏览器扩展承担） | ✅（004：锁定拒填门禁，模拟器实测） | ❌ | ❌ |
 | 服务器登录感知（注册/SRP 登录/设备清单） | ✅（CLI/服务器侧） | ✅（模拟器实测，herald 告警闭环） | ⚠️ 桥+UI 已就位（设置 tab：`Persona.h`/`PersonaBridge.swift`/`SettingsView.swift`，待 macOS 构建验收） | ❌ |
 | 同步上报（configure_sync） | ✅ | ✅（桥就位） | ✅ | ❌ |
 | 自动锁定/超时策略 | ✅ | ❌ | ❌ | ❌ |
+
+（基线表 2026-11-28 立，2026-12-05 按 MOBILE-ANDROID-001–004 落地刷新；生物识别仍 gap——MOBILE-ANDROID-005 待物理设备。）
 
 iOS 构建走 imac（P1）；鸿蒙 napi 层 P2 设计先行。
 

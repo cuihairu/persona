@@ -869,6 +869,13 @@ pub(super) struct ListItemEntry {
     pub(super) has_totp: bool,
     /// RFC3339 last-modification timestamp (the list's sort key).
     pub(super) updated_at: String,
+    /// The item's real vault tags (additive v11 field; omitted when
+    /// empty so tag-less rows keep the original wire shape). The popup's
+    /// tag filter combines them with the kind/favorite/search filters on
+    /// the local face; bridges predating the field omit it and older
+    /// extensions ignore it — no version bump needed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) tags: Vec<String>,
 }
 
 /// Reply for `list_items`. `total` is the full filtered count even when the

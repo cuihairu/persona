@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::utils::prompt::scripted::ScriptedUi;
+use persona_core::backup::create_backup_bytes;
 
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]

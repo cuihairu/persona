@@ -10,13 +10,21 @@
 //!   format (see [`file_crypto`]).
 //!
 //! The server (persona-server `/api/v1/backups`) only ever sees ciphertext and
-//! metadata; attachment blobs are not part of v1 backups (after a restore the
-//! attachment metadata is present but the file bodies are missing).
+//! metadata. Attachment file bodies ride new-format backups when the caller
+//! passes the device's blob root (`create_backup_bytes_with_attachments`,
+//! `V1-BACKUP-003`): the v2 payload is the database snapshot followed by the
+//! bodies at their at-rest bytes, all inside the PERSENC1 container. v1
+//! payloads (database-only) keep restoring unchanged.
 
+pub mod bundle;
 pub mod client;
 pub mod file_crypto;
 pub mod snapshot;
 
+pub use bundle::{Bundle, BundleEntry, BUNDLE_MAGIC};
 pub use client::{BackupClient, BackupMeta, BackupPage, DownloadedBackup, PushResult};
 pub use file_crypto::{decrypt_bytes, encrypt_bytes, is_persona_encrypted, KdfParams};
-pub use snapshot::{create_backup_bytes, restore_backup_bytes, BackupBlob};
+pub use snapshot::{
+    create_backup_bytes, create_backup_bytes_with_attachments, materialize_attachments,
+    restore_backup_bytes, restore_backup_bytes_with_attachments, BackupBlob,
+};
