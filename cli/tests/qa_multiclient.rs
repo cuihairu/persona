@@ -1959,21 +1959,26 @@ async fn qa008_soak_trends_memory_handles_and_lock_state_stay_bounded() {
     let _ = agent_child.wait();
 }
 
-// --------------------------------------------------- V1-BACKUP-001/002
+// --------------------------------------------------- V1-BACKUP-001/002/003/004
 
-/// The v1 backup/restore promise, pinned end to end (todo V1-BACKUP-001
-/// defines it in docs/src/{zh/,}user/security.md; this test is its
-/// executable form, todo V1-BACKUP-002): a real `persona backup restore
-/// --file` subprocess swaps the vault; the promised material (identities,
-/// credentials, attachment metadata) reads back from the restored database
-/// both in place and at a brand-new path; a snapshot's plaintext never
-/// contains the attachment body (bodies live outside the database and are
-/// not part of v1 backups); wrong passphrase and corrupted input fail with
-/// the original vault byte-identical and no partial file left behind.
+/// The backup/restore promise, pinned end to end (todos V1-BACKUP-001/002
+/// define it in docs/src/{zh/,}user/security.md; V1-BACKUP-003/004 extend it
+/// to attachment bodies; this test is their executable form): a real
+/// `persona backup restore --file` subprocess swaps the vault; the promised
+/// material (identities, credentials, attachment metadata) reads back from
+/// the restored database both in place and at a brand-new path; the backup
+/// ciphertext never contains attachment body plaintext (bodies ride new-format
+/// backups inside the encryption container, at their at-rest bytes) and a
+/// snapshot's plaintext never contains them; restore materializes the carried
+/// bodies byte-identically under `<vault dir>/attachments` after the swap;
+/// a corrupted body fails the restore with the original vault
+/// byte-identical and no partial file left behind.
 #[tokio::test]
 async fn qa010_backup_restore_round_trip_and_failures_keep_the_original_vault() {
+    use persona_core::backup::snapshot::{gzip_bytes, maybe_gunzip};
     use persona_core::backup::{
-        create_backup_bytes, encrypt_bytes, restore_backup_bytes, KdfParams,
+        create_backup_bytes_with_attachments, decrypt_bytes, encrypt_bytes,
+        materialize_attachments, restore_backup_bytes, KdfParams,
     };
     use persona_core::storage::blob::{AttachmentManager, BlobStore};
     use persona_core::storage::AttachmentRepository;
@@ -2042,10 +2047,33 @@ async fn qa010_backup_restore_round_trip_and_failures_keep_the_original_vault() 
     let ciphertext = rig._dir.path().join("qa010-backup.bin");
     {
         let db = Database::from_file(&vault).await.expect("open vault");
-        let blob = create_backup_bytes(db.pool(), backup_pass, Some(fast_kdf()))
-            .await
-            .expect("create the backup");
+        let blob = create_backup_bytes_with_attachments(
+            db.pool(),
+            backup_pass,
+            Some(fast_kdf()),
+            &blob_root,
+        )
+        .await
+        .expect("create the backup");
         std::fs::write(&ciphertext, &blob.bytes).expect("write the backup ciphertext");
+        // container-level: the backup ciphertext never shows body plaintext —
+        // bodies ride the v2 payload inside the PERSENC1 container
+        assert!(
+            !blob.bytes.windows(body.len()).any(|w| w == body.as_slice()),
+            "attachment body plaintext leaked into the backup ciphertext on {}",
+            rig.db_path.display()
+        );
+        // format-level: a v2 payload (bundle magic) carrying the body
+        let plain = maybe_gunzip(&decrypt_bytes(&blob.bytes, backup_pass).expect("decrypt backup"))
+            .expect("decompress the backup payload");
+        assert!(
+            plain.starts_with(persona_core::backup::BUNDLE_MAGIC),
+            "new backups must carry the v2 bundle magic"
+        );
+        assert!(
+            plain.windows(body.len()).any(|w| w == body.as_slice()),
+            "the v2 payload must carry the body (inside the container)"
+        );
     }
 
     // 1) Real CLI restore over the live vault path (verify-then-swap, .bak).
@@ -2077,6 +2105,36 @@ async fn qa010_backup_restore_round_trip_and_failures_keep_the_original_vault() 
         "the staged restore file must not survive the swap on {}",
         rig.db_path.display()
     );
+
+    // 1b) The carried body materialized under <vault dir>/attachments after
+    //     the swap (V1-BACKUP-004): same bytes that were stored, at the
+    //     metadata row's storage_path relative to that root.
+    {
+        let db = Database::from_file(&vault)
+            .await
+            .expect("open restored vault");
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT storage_path, credential_id FROM attachments WHERE is_active = 1",
+        )
+        .fetch_all(db.pool())
+        .await
+        .expect("read storage paths from the restored vault");
+        assert_eq!(rows.len(), 1, "exactly the seeded attachment");
+        let attachments_root = vault
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("attachments");
+        let materialized = attachments_root.join(&rows[0].0);
+        assert_eq!(
+            std::fs::read(&materialized).unwrap_or_else(|e| panic!(
+                "body must materialize at {}: {e}",
+                materialized.display()
+            )),
+            body,
+            "materialized body must be byte-identical on {}",
+            rig.db_path.display()
+        );
+    }
 
     // 2) The restored vault reads back in place: identities, credentials and
     //    attachment metadata (the promised material).
@@ -2118,11 +2176,25 @@ async fn qa010_backup_restore_round_trip_and_failures_keep_the_original_vault() 
             });
     }
 
-    // 3) A brand-new path opens the same backup and reads the same material.
+    // 3) A brand-new path opens the same backup and reads the same material,
+    //    with the staged-then-materialized two-phase flow.
     {
         let fresh = rig._dir.path().join("fresh-restore.db");
         let blob = std::fs::read(&ciphertext).expect("read the ciphertext");
-        restore_backup_bytes(&blob, backup_pass, &fresh).expect("restore to the new path");
+        let plan =
+            restore_backup_bytes(&blob, backup_pass, &fresh).expect("restore to the new path");
+        assert_eq!(plan.len(), 1, "the v2 plan carries the one body");
+        let fresh_root = rig._dir.path().join("fresh-attachments");
+        materialize_attachments(&plan, &fresh_root).expect("materialize at the new path");
+        let materialized = fresh_root.join(&plan[0].relative_path);
+        assert_eq!(
+            std::fs::read(&materialized).unwrap_or_else(|e| panic!(
+                "body must materialize at {}: {e}",
+                materialized.display()
+            )),
+            body,
+            "new-path body must be byte-identical"
+        );
         let db = Database::from_file(&fresh)
             .await
             .expect("open the new-path vault");
@@ -2189,6 +2261,78 @@ async fn qa010_backup_restore_round_trip_and_failures_keep_the_original_vault() 
         "a failed restore must not leave a staged file on {}",
         rig.db_path.display()
     );
+
+    // 5b) Corrupted attachment body (V1-BACKUP-004): a valid container around
+    //     a tampered body must fail the CLI restore at the staging step —
+    //     the body hash is verified before anything is written — so the
+    //     original vault stays byte-identical and no body file materializes.
+    {
+        let decrypted = decrypt_bytes(&full, backup_pass).expect("decrypt for tampering");
+        let mut plain = maybe_gunzip(&decrypted).expect("decompress for tampering");
+        let last_body_byte = plain.len() - 1 - 32; // last body byte, before its sha256
+        plain[last_body_byte] ^= 0xff;
+        let tampered_path = rig._dir.path().join("qa010-tampered-body.bin");
+        std::fs::write(
+            &tampered_path,
+            encrypt_bytes(&gzip_bytes(plain), backup_pass, Some(fast_kdf()))
+                .expect("re-encrypt the tampered payload"),
+        )
+        .expect("write the tampered ciphertext");
+        let body_out = persona_cmd(&rig.ws, &rig.home)
+            .args(["backup", "restore", "--file"])
+            .arg(&tampered_path)
+            .arg("--yes")
+            .args(["--passphrase-env", "PERSONA_QA_BACKUP_PW"])
+            .env("PERSONA_QA_BACKUP_PW", backup_pass)
+            .env_remove("PERSONA_SERVER_URL")
+            .env_remove("PERSONA_SERVER_TOKEN")
+            .output()
+            .expect("spawn persona backup restore with a tampered body");
+        assert!(
+            !body_out.status.success(),
+            "a tampered attachment body must fail the restore on {}",
+            rig.db_path.display()
+        );
+        let combined = format!(
+            "{} {}",
+            String::from_utf8_lossy(&body_out.stdout),
+            String::from_utf8_lossy(&body_out.stderr)
+        );
+        assert!(
+            combined.contains("corrupt"),
+            "the tampered body must be reported as corruption, got: {combined}"
+        );
+        assert!(
+            std::fs::read(&vault).expect("read the vault").as_slice() == vault_before,
+            "a tampered-body restore must leave the vault byte-identical on {}",
+            rig.db_path.display()
+        );
+        assert!(
+            !vault.with_extension("restore.tmp").exists(),
+            "a tampered-body restore must not leave a staged file on {}",
+            rig.db_path.display()
+        );
+        // the successful earlier restore's materialized body must survive
+        // untouched (no half-applied state from the failed attempt)
+        let attachments_root = vault
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("attachments");
+        let db = Database::from_file(&vault).await.expect("open the vault");
+        let paths: Vec<(String,)> =
+            sqlx::query_as("SELECT storage_path FROM attachments WHERE is_active = 1")
+                .fetch_all(db.pool())
+                .await
+                .expect("read storage paths");
+        for (storage_path,) in &paths {
+            let body_file = attachments_root.join(storage_path);
+            assert!(
+                body_file.exists(),
+                "the failed restore must not disturb materialized bodies at {}",
+                body_file.display()
+            );
+        }
+    }
 
     // 6) Legacy backups: an uncompressed encrypted export (no gzip) restores
     //    through the same magic-adaptive path.

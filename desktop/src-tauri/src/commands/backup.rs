@@ -275,15 +275,23 @@ pub(crate) async fn restore_vault_staged(
 
     // Staged re-verification: decrypt + gunzip + SQLite header check written
     // to a same-directory `.restore.tmp`. This step only touches the staged
-    // file — on failure the current vault and session are unaffected.
+    // file — on failure the current vault and session are unaffected. For v2
+    // payloads it also hash-verifies every attachment body (V1-BACKUP-004),
+    // so a corrupt body fails here; the bodies themselves are materialized
+    // only after the vault swap below, so a failed swap never clobbers the
+    // live blob store.
     let mut staged = std::path::PathBuf::from(&db_path);
     staged.set_extension("restore.tmp");
-    if let Err(e) = persona_core::backup::restore_backup_bytes(ciphertext, passphrase, &staged) {
-        let _ = std::fs::remove_file(&staged);
-        return Err(format!(
-            "Backup restore failed; the current vault was not touched: {e}"
-        ));
-    }
+    let attachment_plan =
+        match persona_core::backup::restore_backup_bytes(ciphertext, passphrase, &staged) {
+            Ok(plan) => plan,
+            Err(e) => {
+                let _ = std::fs::remove_file(&staged);
+                return Err(format!(
+                    "Backup restore failed; the current vault was not touched: {e}"
+                ));
+            }
+        };
 
     // ---- Vault-swap phase: drain (service taken down first; the db_path
     // gate is held until the rename completes) ----
@@ -320,6 +328,25 @@ pub(crate) async fn restore_vault_staged(
         ));
     }
     drop(db_path_guard);
+
+    // Vault swapped in — now materialize the staged attachment bodies under
+    // the same `<db dir>/attachments` convention storage init uses
+    // (V1-BACKUP-004). A failure here is reported honestly: the vault itself
+    // is restored and valid, the bodies are missing until a re-run.
+    if !attachment_plan.is_empty() {
+        let attachments_root = dbp
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("attachments");
+        if let Err(e) =
+            persona_core::backup::materialize_attachments(&attachment_plan, &attachments_root)
+        {
+            return Err(format!(
+                "Vault restored from backup, but attachment bodies failed to \
+                 materialize — run the restore again to retry: {e}"
+            ));
+        }
+    }
 
     Ok(backup_copy)
 }

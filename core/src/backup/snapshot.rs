@@ -241,31 +241,25 @@ fn remove_sqlite_sidecars(db_path: &Path) {
 }
 
 /// Restore from an encrypted backup: decrypt → adaptive decompression →
-/// format sniff → verification → write `dest`. The v2 payload's attachment
-/// bodies are hash-verified inside [`bundle::parse`] before anything is
-/// written, and materialized under `attachments_root` after the database
-/// file lands — a corrupt body therefore fails with the vault and the blob
-/// root untouched (`V1-BACKUP-004`); a mid-materialization failure removes
-/// the staged database again. `attachments_root: None` restores
-/// database-only (bodies verified, then dropped).
+/// format sniff → verification → write `dest`. This is the staging half of
+/// a restore (`V1-BACKUP-004`): a v2 payload's attachment bodies are
+/// hash-verified inside [`bundle::parse`] before anything is written, so a
+/// corrupt body fails here with the live vault untouched. The returned plan
+/// lists the bodies awaiting materialization — empty for v1 payloads and
+/// for v2 payloads with no attachments. Apply it with
+/// [`materialize_attachments`] only after the caller has swapped the vault
+/// in, so a failed swap can never leave restored bodies clobbering the
+/// previous vault's blob store.
 ///
 /// Only produces the file; does not open the database or run migrations —
 /// sequencing the swap/reopen is the caller's job (the CLI keeps a .bak before
 /// swapping the file; the desktop side has connection-draining constraints, see
 /// each implementation).
-pub fn restore_backup_bytes(data: &[u8], passphrase: &str, dest: &Path) -> Result<()> {
-    restore_backup_bytes_with_attachments(data, passphrase, dest, None)
-}
-
-/// Same as [`restore_backup_bytes`], plus attachment body materialization
-/// under `attachments_root` for v2 payloads (`V1-BACKUP-004`). v1 payloads
-/// restore identically (old backups keep working unchanged).
-pub fn restore_backup_bytes_with_attachments(
+pub fn restore_backup_bytes(
     data: &[u8],
     passphrase: &str,
     dest: &Path,
-    attachments_root: Option<&Path>,
-) -> Result<()> {
+) -> Result<Vec<BundleEntry>> {
     let decrypted = decrypt_bytes(data, passphrase)?;
     let plain = maybe_gunzip(&decrypted)?;
 
@@ -280,33 +274,64 @@ pub fn restore_backup_bytes_with_attachments(
     if plain.starts_with(bundle::BUNDLE_MAGIC) {
         let parsed = bundle::parse(&plain)?;
         write_database(parsed.database)?;
-        if let Some(root) = attachments_root {
-            for entry in &parsed.entries {
-                // path safety was enforced by parse; the join cannot escape
-                let target = root.join(&entry.relative_path);
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| {
-                        anyhow!(
-                            "failed to create attachment directory {}: {error}",
-                            parent.display()
-                        )
-                    })?;
-                }
-                if let Err(error) = std::fs::write(&target, &entry.data) {
-                    // staged database goes away again — the live vault was
-                    // never touched, and no half-restored file remains
-                    let _ = std::fs::remove_file(dest);
-                    return Err(anyhow!(
-                        "failed to restore attachment body {}: {error}",
-                        target.display()
-                    ));
-                }
-            }
-        }
-        Ok(())
+        Ok(parsed.entries)
     } else {
-        write_database(&plain)
+        write_database(&plain)?;
+        Ok(Vec::new())
     }
+}
+
+/// Materialize a staging plan's attachment bodies under `attachments_root`.
+/// Bodies land at their at-rest bytes (encrypted attachments stay
+/// encrypted — no keys involved). Path safety is re-checked here so a plan
+/// kept in memory by the caller can never write outside the root, even
+/// though parse already enforced it.
+pub fn materialize_attachments(entries: &[BundleEntry], attachments_root: &Path) -> Result<()> {
+    for entry in entries {
+        if !bundle::is_safe_relative_path(&entry.relative_path) {
+            anyhow::bail!(
+                "refusing to materialize unsafe attachment path {:?}",
+                entry.relative_path
+            );
+        }
+        let target = attachments_root.join(&entry.relative_path);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                anyhow!(
+                    "failed to create attachment directory {}: {error}",
+                    parent.display()
+                )
+            })?;
+        }
+        std::fs::write(&target, &entry.data).map_err(|error| {
+            anyhow!(
+                "failed to restore attachment body {}: {error}",
+                target.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// Same as [`restore_backup_bytes`] followed by
+/// [`materialize_attachments`], as one call (`V1-BACKUP-004`). v1 payloads
+/// restore identically (old backups keep working unchanged). A
+/// mid-materialization failure removes the staged database again — the
+/// live vault was never touched and no half-restored state remains.
+pub fn restore_backup_bytes_with_attachments(
+    data: &[u8],
+    passphrase: &str,
+    dest: &Path,
+    attachments_root: Option<&Path>,
+) -> Result<()> {
+    let entries = restore_backup_bytes(data, passphrase, dest)?;
+    if let Some(root) = attachments_root {
+        if let Err(error) = materialize_attachments(&entries, root) {
+            let _ = std::fs::remove_file(dest);
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 fn hex_lower(bytes: &[u8]) -> String {
@@ -746,5 +771,67 @@ mod tests {
         restore_backup_bytes_with_attachments(&blob.bytes, "pw", &dest, Some(&restored_root))
             .unwrap();
         assert!(dest.exists());
+    }
+
+    #[tokio::test]
+    async fn two_phase_restore_returns_the_plan_at_staging_and_materializes_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("source.db");
+        let blob_root = dir.path().join("blobs");
+        let plain_body = b"two phase body".to_vec();
+        let secret_body = b"second body".to_vec();
+        let (db, _identity_id, credential_id) =
+            seeded_vault_with_attachments(&db_path, &blob_root, &plain_body, &secret_body).await;
+        let at_rest = body_blob_paths(&db_path, &blob_root, &credential_id);
+        let blob =
+            create_backup_bytes_with_attachments(db.pool(), "pw", Some(fast_kdf()), &blob_root)
+                .await
+                .unwrap();
+        db.close().await;
+
+        // staging: the database file lands, the plan comes back, and nothing
+        // is materialized yet — this is exactly what the CLI/desktop swap
+        // sequencing relies on (V1-BACKUP-004)
+        let restore_dir = tempfile::tempdir().unwrap();
+        let dest = restore_dir.path().join("restored.db");
+        let restored_root = restore_dir.path().join("blobs");
+        let plan = restore_backup_bytes(&blob.bytes, "pw", &dest).unwrap();
+        assert_eq!(plan.len(), 2, "both bodies await materialization");
+        assert!(dest.exists());
+        assert!(
+            std::fs::read_dir(&restored_root).is_err(),
+            "staging must not write any body file"
+        );
+
+        // post-swap materialization: byte-identical bodies under the new root
+        materialize_attachments(&plan, &restored_root).unwrap();
+        let mut planned_bytes: Vec<Vec<u8>> = plan.iter().map(|e| e.data.clone()).collect();
+        planned_bytes.sort();
+        let mut landed_bytes: Vec<Vec<u8>> =
+            at_rest.iter().map(|p| std::fs::read(p).unwrap()).collect();
+        landed_bytes.sort();
+        assert_eq!(planned_bytes, landed_bytes, "bodies land at-rest verbatim");
+
+        // v1 staging yields an empty plan (old backups restore as before)
+        let legacy = {
+            let db2 = Database::from_file(&db_path).await.unwrap();
+            let b = create_backup_bytes(db2.pool(), "pw", Some(fast_kdf()))
+                .await
+                .unwrap();
+            db2.close().await;
+            b
+        };
+        let legacy_dest = restore_dir.path().join("legacy.db");
+        let legacy_plan = restore_backup_bytes(&legacy.bytes, "pw", &legacy_dest).unwrap();
+        assert!(legacy_plan.is_empty(), "v1 payloads carry no bodies");
+
+        // a kept-around plan can never be tricked into writing outside the root
+        let evil = vec![BundleEntry {
+            relative_path: "../escape.bin".to_string(),
+            data: b"x".to_vec(),
+        }];
+        let err = materialize_attachments(&evil, &restored_root).unwrap_err();
+        assert!(err.to_string().contains("unsafe"), "got: {err}");
+        assert!(!restore_dir.path().join("escape.bin").exists());
     }
 }
