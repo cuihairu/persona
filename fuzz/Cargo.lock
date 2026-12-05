@@ -3224,6 +3224,7 @@ dependencies = [
  "num-bigint 0.5.1",
  "p256",
  "pbkdf2",
+ "persona-shared",
  "pkcs1",
  "pkcs8 0.11.0",
  "rand 0.10.3",
@@ -3247,7 +3248,6 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
- "tracing-subscriber",
  "url",
  "uuid",
  "x25519-dalek",
@@ -3264,6 +3264,19 @@ dependencies = [
  "persona-core",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "persona-shared"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "regex",
+ "serde",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

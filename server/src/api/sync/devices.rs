@@ -133,7 +133,8 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
     // naming. Look the name up before deleting (the cascade is keyed by name); delete the
     // safety-sensitive rows first — SRP row -> envelope -> registration —
     // a mid-way failure can be retried as a whole (idempotent).
-    let name =
+    #[cfg(feature = "full")]
+    let name = if state.srp.is_some() {
         match sqlx::query_scalar::<_, String>("SELECT device_name FROM sync_devices WHERE id = ?")
             .bind(&device_id)
             .fetch_optional(&state.pool)
@@ -141,8 +142,12 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
         {
             Ok(name) => name,
             Err(error) => return ApiError::internal(error).into_response(),
-        };
+        }
+    } else {
+        None
+    };
     let result: Result<(), sqlx::Error> = async {
+        #[cfg(feature = "full")]
         if let Some(name) = &name {
             sqlx::query("DELETE FROM auth_devices WHERE device_name = ?")
                 .bind(name)
@@ -163,6 +168,7 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
     // Once the DB cascade succeeds, clear the in-memory state: existing tokens become
     // invalid immediately + pending handshakes are dropped (if SRP is not enabled there is
     // no in-memory state to clear)
+    #[cfg(feature = "full")]
     if result.is_ok() {
         if let (Some(name), Some(srp)) = (&name, state.srp.as_ref()) {
             let evicted = srp.revoke_device(name);

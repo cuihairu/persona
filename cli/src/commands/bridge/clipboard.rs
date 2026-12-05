@@ -107,3 +107,211 @@ pub(super) fn pipe_to_command(cmd: &str, args: &[&str], text: &str) -> Result<()
     }
     Ok(())
 }
+
+pub(super) async fn handle_copy(
+    db_path: &Path,
+    state_dir: &Path,
+    req: BridgeRequest,
+) -> Result<BridgeResponse<serde_json::Value>> {
+    require_authenticated_session(state_dir, &req)?;
+    let parsed: CopyPayload =
+        serde_json::from_value(req.payload).context("invalid payload for copy")?;
+
+    let require_gesture = gesture_required();
+
+    if require_gesture && !parsed.user_gesture {
+        warn!(
+            origin = %parsed.origin,
+            item_id = %parsed.item_id,
+            field = %parsed.field,
+            "copy request rejected: user_gesture required but not provided"
+        );
+        return Err(anyhow!(
+            "user_gesture_required: copy must be triggered by explicit user action"
+        ));
+    }
+
+    let host = origin_to_host(&parsed.origin)?;
+    let field = parsed.field.trim().to_ascii_lowercase();
+
+    let (service, active_identity_id) = open_unlocked_service(db_path).await?;
+
+    let item_id =
+        uuid::Uuid::parse_str(&parsed.item_id).map_err(|e| anyhow!("invalid item_id uuid: {e}"))?;
+    let cred = service
+        .get_credential(&item_id)
+        .await?
+        .ok_or_else(|| anyhow!("not_found"))?;
+    if let Some(active) = active_identity_id {
+        if cred.identity_id != active {
+            return Err(anyhow!(
+                "wrong_identity: switch active identity to access this credential"
+            ));
+        }
+    }
+
+    if !validate_origin_binding(&host, cred.url.as_deref()) {
+        warn!(
+            origin = %parsed.origin,
+            host = %host,
+            cred_url = ?cred.url,
+            item_id = %parsed.item_id,
+            field = %field,
+            "copy request rejected: origin mismatch"
+        );
+        return Err(anyhow!(
+            "origin_mismatch: request origin does not match credential URL"
+        ));
+    }
+
+    // Clipboard export is its own ruling (`V1-AUTHZ-006`): the copy
+    // gate judges the row-matched credential before any field is
+    // resolved or decrypted — the same decision the desktop copy
+    // command runs, so a "reveal but do not copy" policy bites both
+    // faces alike. The gesture above is the user verification for
+    // the tier re-auth window (`V1-SEC-003`): record it so a
+    // Sensitive-tier copy passes with exactly this request's proof.
+    use persona_core::authz::{AuthzContext, AuthzPrincipal};
+    service
+        .record_operation_verification(persona_core::authz::AuthzAction::Copy)
+        .await;
+    service
+        .ensure_credential_copy_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &item_id,
+        )
+        .await?;
+
+    let text = match field.as_str() {
+        // Custom fields are addressed as `custom:<field-id>` (ids
+        // come from get_item_detail's fields[]). Concealed values
+        // live only here: copy is their only way out.
+        f if f.starts_with("custom:") => {
+            let custom_id = f.strip_prefix("custom:").unwrap_or_default();
+            let f = service
+                .custom_fields(&item_id)
+                .await?
+                .into_iter()
+                .find(|f| f.id == custom_id)
+                .ok_or_else(|| anyhow!("not_found: no custom field '{custom_id}'"))?;
+            if f.value.trim().is_empty() {
+                return Err(anyhow!("not_found: field '{field}' is empty"));
+            }
+            f.value
+        }
+        "username" => cred
+            .username
+            .clone()
+            .or_else(|| cred.metadata.get("email").cloned())
+            .ok_or_else(|| anyhow!("not_found: username not available"))?,
+        "password" => {
+            if cred.credential_type != CredentialType::Password {
+                return Err(anyhow!("unsupported_credential_type"));
+            }
+            let data = service
+                .get_credential_data(&item_id)
+                .await?
+                .ok_or_else(|| anyhow!("not_found"))?;
+            match data {
+                CredentialData::Password(p) => p.password,
+                _ => return Err(anyhow!("unsupported_credential_type")),
+            }
+        }
+        "totp" => {
+            if cred.credential_type != CredentialType::TwoFactor {
+                return Err(anyhow!("unsupported_credential_type"));
+            }
+            let data = service
+                .get_credential_data(&item_id)
+                .await?
+                .ok_or_else(|| anyhow!("not_found"))?;
+            generate_bridge_otp(&data)?.code
+        }
+        // Card fields are copy-only. There is deliberately no card
+        // branch under request_fill's `card` payload for CVV: fill
+        // targets page DOM (readable by page scripts), copy targets
+        // the clipboard — a 60s-window value the user pastes by hand.
+        "card_number" | "cardholder_name" | "expiry_date" | "cvv" => {
+            if cred.credential_type != CredentialType::BankCard {
+                return Err(anyhow!("unsupported_credential_type"));
+            }
+            let data = service
+                .get_credential_data(&item_id)
+                .await?
+                .ok_or_else(|| anyhow!("not_found"))?;
+            let card = match data {
+                CredentialData::BankCard(c) => c,
+                _ => return Err(anyhow!("unsupported_credential_type")),
+            };
+            let text = match field.as_str() {
+                "card_number" => card.card_number,
+                "cardholder_name" => card.cardholder_name,
+                "expiry_date" => card.expiry_date,
+                _ => card.cvv,
+            };
+            if text.trim().is_empty() {
+                return Err(anyhow!("not_found: field '{field}' is empty"));
+            }
+            text
+        }
+        // API credential secrets are copy-only: machine secrets —
+        // copy is their use, and there is no page shape to fill.
+        "api_key" | "api_secret" | "token" => {
+            if cred.credential_type != CredentialType::ApiKey {
+                return Err(anyhow!("unsupported_credential_type"));
+            }
+            let data = service
+                .get_credential_data(&item_id)
+                .await?
+                .ok_or_else(|| anyhow!("not_found"))?;
+            let key = match data {
+                CredentialData::ApiKey(k) => k,
+                _ => return Err(anyhow!("unsupported_credential_type")),
+            };
+            let text = match field.as_str() {
+                "api_key" => key.api_key,
+                "api_secret" => key.api_secret.unwrap_or_default(),
+                _ => key.token.unwrap_or_default(),
+            };
+            if text.trim().is_empty() {
+                return Err(anyhow!("not_found: field '{field}' is empty"));
+            }
+            text
+        }
+        // SSH: public key is copy-only public material (1Password
+        // parity — the thing you paste into authorized_keys).
+        // There is deliberately NO private-key arm: the agent
+        // signs with it in-process, and no browser workflow
+        // should ever lift a private key through the clipboard.
+        "ssh_public_key" => {
+            if cred.credential_type != CredentialType::SshKey {
+                return Err(anyhow!("unsupported_credential_type"));
+            }
+            let data = service
+                .get_credential_data(&item_id)
+                .await?
+                .ok_or_else(|| anyhow!("not_found"))?;
+            let key = match data {
+                CredentialData::SshKey(k) => k,
+                _ => return Err(anyhow!("unsupported_credential_type")),
+            };
+            if key.public_key.trim().is_empty() {
+                return Err(anyhow!("not_found: field '{field}' is empty"));
+            }
+            key.public_key
+        }
+        other => return Err(anyhow!("invalid_payload: unknown field '{other}'")),
+    };
+
+    copy_text_to_clipboard(&text)?;
+
+    copy_success_response(
+        req.request_id,
+        &parsed.origin,
+        &host,
+        &parsed.item_id,
+        &cred.name,
+        &field,
+    )
+}

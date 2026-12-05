@@ -15,13 +15,16 @@
 //! SRP session/token/lockout state ([`SrpAuthState`]) is entirely in memory and
 //! deliberately not persisted.
 
+#[cfg(feature = "full")]
 use std::collections::HashMap;
 
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+#[cfg(feature = "full")]
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+#[cfg(feature = "full")]
 use base64::Engine as _;
 use subtle::ConstantTimeEq;
 
@@ -143,6 +146,7 @@ pub struct DeviceName(pub String);
 /// the attack surface. It shares `AuthTokens`' lifecycle: it exists only when static
 /// tokens are configured (fail-closed alignment — TOKENS unset = the auth system is not
 /// enabled at all).
+#[cfg(feature = "full")]
 pub struct SrpAuthState {
     /// Pending challenges: session_id -> (device name, b_priv, a_pub, filter moment).
     /// b_priv is as sensitive as the verifier; it stays in memory only and is dropped when
@@ -154,6 +158,7 @@ pub struct SrpAuthState {
     failures: std::sync::Mutex<HashMap<String, SrpFailureEntry>>,
 }
 
+#[cfg(feature = "full")]
 pub(crate) struct SrpChallengeEntry {
     pub(crate) device_name: String,
     pub(crate) verifier: Vec<u8>,
@@ -162,6 +167,7 @@ pub(crate) struct SrpChallengeEntry {
     pub(crate) expires_at: std::time::Instant,
 }
 
+#[cfg(feature = "full")]
 impl SrpAuthState {
     pub fn new() -> Self {
         Self {
@@ -276,30 +282,37 @@ impl SrpAuthState {
 
 /// Challenge cache lifetime: the client completes verify within the window; past it, the
 /// client re-runs challenge.
+#[cfg(feature = "full")]
 pub(crate) const SRP_CHALLENGE_TTL: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Short-term token TTL: 15 minutes. Past it, the client logs in again via SRP (matching
 /// the design doc's "on the order of minutes").
+#[cfg(feature = "full")]
 pub(crate) const SRP_TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(900);
 
 /// Lockout threshold: 5 consecutive failures (matching the local user_auth's semantics
 /// of 5).
+#[cfg(feature = "full")]
 pub(crate) const SRP_MAX_FAILURES: u32 = 5;
 
 /// Lockout duration.
+#[cfg(feature = "full")]
 pub(crate) const SRP_LOCKOUT: std::time::Duration = std::time::Duration::from_secs(900);
 
+#[cfg(feature = "full")]
 impl Default for SrpAuthState {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(feature = "full")]
 struct SrpTokenEntry {
     device_name: String,
     expires_at: std::time::Instant,
 }
 
+#[cfg(feature = "full")]
 struct SrpFailureEntry {
     count: u32,
     locked_until: Option<std::time::Instant>,
@@ -316,12 +329,10 @@ pub async fn require_bearer(State(state): State<AppState>, req: Request, next: N
     // Static tokens first (early-exit-free constant-time comparison); on a miss, consult
     // the short-term token table if SRP is configured (hash-table lookup — the tokens are
     // random values of at least 256 bits, so there is no dictionary to mount).
-    let device = provided.and_then(|token| {
-        tokens
-            .authenticate(token.as_bytes())
-            .map(str::to_owned)
-            .or_else(|| state.srp.as_ref()?.authenticate_token(token))
-    });
+    let device =
+        provided.and_then(|token| tokens.authenticate(token.as_bytes()).map(str::to_owned));
+    #[cfg(feature = "full")]
+    let device = device.or_else(|| state.srp.as_ref()?.authenticate_token(provided?));
     let Some(device) = device else {
         return ApiError::unauthorized().into_response();
     };
@@ -341,6 +352,7 @@ pub async fn require_bearer(State(state): State<AppState>, req: Request, next: N
 /// shaped like any other failure). The migration-0007 boundary is unchanged: account
 /// sessions do not serve as the Bearer for sync/events/backups — those routes still go
 /// through [`require_bearer`] (which does not consult account_sessions).
+#[cfg(feature = "full")]
 pub async fn require_account_bearer(
     State(state): State<AppState>,
     req: Request,
@@ -391,6 +403,7 @@ pub async fn require_account_bearer(
 /// the session token's path-ownership comparison (first segment not equal to the token's
 /// owning account -> 401); a conservative parse can only cause rejection, never admit the
 /// wrong account.
+#[cfg(feature = "full")]
 fn account_path_id(path: &str) -> Option<&str> {
     let account_id = path.strip_prefix('/')?.split('/').next()?;
     (!account_id.is_empty()).then_some(account_id)
@@ -399,6 +412,7 @@ fn account_path_id(path: &str) -> Option<&str> {
 /// Look up the owning account_id of an unexpired account session (the TTL check uses the
 /// same convention as the issuing/evidence-verification side: an RFC3339 string
 /// comparison of `expires_at > now`).
+#[cfg(feature = "full")]
 async fn live_account_session_owner(state: &AppState, token: &str) -> Option<String> {
     sqlx::query_scalar::<_, String>(
         "SELECT account_id FROM account_sessions
@@ -414,6 +428,7 @@ async fn live_account_session_owner(state: &AppState, token: &str) -> Option<Str
 
 /// The consumption-side activity touch for session tokens (last_activity_at; a failure
 /// does not block the request).
+#[cfg(feature = "full")]
 async fn touch_session_activity(state: &AppState, token: &str) {
     let _ = sqlx::query("UPDATE account_sessions SET last_activity_at = ? WHERE session_token = ?")
         .bind(chrono::Utc::now().to_rfc3339())
@@ -447,7 +462,7 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     bool::from(acc.ct_eq(&0))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod tests {
     use super::{constant_time_eq, AuthTokens};
 

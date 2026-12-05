@@ -4952,6 +4952,7 @@ dependencies = [
  "openssl",
  "p256",
  "pbkdf2",
+ "persona-shared",
  "pkcs1",
  "pkcs8 0.11.0",
  "proptest",
@@ -4977,7 +4978,6 @@ dependencies = [
  "tokio-test",
  "toml",
  "tracing",
- "tracing-subscriber",
  "url",
  "uuid",
  "webauthn-rs",
@@ -5011,8 +5011,8 @@ dependencies = [
  "axum",
  "chrono",
  "dotenvy",
- "persona-core",
  "persona-server",
+ "persona-shared",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -5034,6 +5034,7 @@ dependencies = [
  "hex",
  "num-bigint 0.5.1",
  "persona-core",
+ "persona-shared",
  "rand 0.10.4",
  "reqwest 0.13.5",
  "serde",
@@ -5051,6 +5052,19 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "persona-shared"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

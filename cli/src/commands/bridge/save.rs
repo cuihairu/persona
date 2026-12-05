@@ -182,21 +182,21 @@ pub(super) async fn run_save_credential(
                 security_questions: Vec::new(),
             });
 
-            // create_credential only fills the encrypted payload; url and
-            // username are presentation fields patched on afterwards (same
-            // pattern as the desktop create flows).
-            let mut credential = service
-                .create_credential(
+            let metadata = persona_core::NewCredentialMetadata {
+                url: Some(parsed.origin.clone()),
+                username,
+                ..Default::default()
+            };
+            let credential = service
+                .create_credential_with_metadata(
                     identity_id,
                     name,
                     CredentialType::Password,
                     persona_core::models::SecurityLevel::High,
                     &data,
+                    metadata,
                 )
                 .await?;
-            credential.url = Some(parsed.origin.clone());
-            credential.username = username;
-            let credential = service.update_credential(&credential).await?;
             (credential.id, credential.name, "created")
         }
     };

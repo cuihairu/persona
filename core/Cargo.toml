@@ -10,6 +10,8 @@ description = "Core cryptographic and storage functionality for Persona"
 doctest = false
 
 [dependencies]
+persona-shared = { path = "../shared" }
+
 # Crypto-related
 ring.workspace = true
 argon2.workspace = true
@@ -82,7 +84,6 @@ tokio.workspace = true
 
 # Logging
 tracing.workspace = true
-tracing-subscriber.workspace = true
 
 # Error handling
 anyhow.workspace = true

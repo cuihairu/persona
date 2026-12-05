@@ -6,9 +6,18 @@ authors.workspace = true
 license.workspace = true
 description = "Optional sync server for Persona (zero-knowledge architecture)"
 
+[features]
+default = ["full"]
+full = ["dep:persona-core"]
+
+[[bin]]
+name = "persona-server"
+path = "src/main.rs"
+required-features = ["full"]
+
 [dependencies]
-# Core library
-persona-core = { path = "../core" }
+persona-core = { path = "../core", optional = true }
+persona-shared = { path = "../shared" }
 
 # Web framework
 axum.workspace = true

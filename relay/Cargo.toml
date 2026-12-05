@@ -8,10 +8,10 @@ description = "Persona sync relay node (thin binary: sync + pairing surfaces onl
 
 [dependencies]
 # Logging (RedactedLoggerBuilder; same redaction pipeline as server)
-persona-core = { path = "../core" }
+persona-shared = { path = "../shared" }
 
 # Reuses server's routes/handlers/migrations — this crate is just a thin shell entry point
-persona-server = { path = "../server" }
+persona-server = { path = "../server", default-features = false }
 
 axum.workspace = true
 tokio.workspace = true

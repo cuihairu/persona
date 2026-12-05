@@ -1,32 +1,45 @@
 //! /api sub-routers: the unified error shape, request-body guards and the events endpoint.
 
+#[cfg(feature = "full")]
 mod accounts;
+#[cfg(feature = "full")]
 mod auth;
+#[cfg(feature = "full")]
 mod backups;
+#[cfg(feature = "full")]
 mod events;
+#[cfg(feature = "full")]
 mod number_matching;
+#[cfg(feature = "full")]
 mod oidc;
 mod pairing;
 mod sync;
 
+#[cfg(feature = "full")]
 use axum::extract::Request;
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
+#[cfg(feature = "full")]
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
+#[cfg(feature = "full")]
 pub use accounts::{
     account_srp_challenge, account_srp_register, account_srp_verify, authorize_device,
     create_account_session, generate_recovery_codes, list_account_devices, passkey_create_options,
     passkey_login_options, passkey_register, register_account, revoke_account_device,
     revoke_account_session, verify_recovery_code, AccountWebauthnState,
 };
+#[cfg(feature = "full")]
 pub use auth::{
     challenge as auth_challenge, devices as auth_login_devices, register as auth_register,
     verify as auth_verify,
 };
+#[cfg(feature = "full")]
 pub use backups::{delete, download, list, size_guard, upload};
+#[cfg(feature = "full")]
 pub use events::{ingest, query};
+#[cfg(feature = "full")]
 pub use number_matching::{
     alerts as nm_alerts, challenge_status as nm_challenge_status, create_challenge as nm_create,
     enroll_key as nm_enroll_key, inbox as nm_inbox, submit_response as nm_submit_response,
@@ -34,6 +47,7 @@ pub use number_matching::{
 // OIDC provider face (单3): routers instead of handlers — the browser face
 // mounts at the server root, management under /api/v1/oidc, discovery at
 // /.well-known/* (lib.rs wires them; build_relay_router omits all three).
+#[cfg(feature = "full")]
 pub(crate) use oidc::{
     browser_routes as oidc_browser_routes, discovery as oidc_discovery, jwks as oidc_jwks,
     management_routes as oidc_management_routes,
@@ -64,10 +78,12 @@ pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// The `DefaultBodyLimit` nested inside `RequestDecompressionLayer` applies to the
 /// decompressed body and also covers chunked requests (no Content-Length on that path, so
 /// the wire pre-check is skipped).
+#[cfg(feature = "full")]
 pub const MAX_DECOMPRESSED_BODY_BYTES: usize = 10 * 1024 * 1024;
 
 /// Content-Length pre-check: over-limit requests get an immediate 413 without reading the
 /// body and without entering authentication.
+#[cfg(feature = "full")]
 pub async fn payload_size_guard(req: Request, next: Next) -> Response {
     let too_large = req
         .headers()
@@ -89,6 +105,7 @@ pub async fn payload_size_guard(req: Request, next: Next) -> Response {
 /// by [`peer_ip_guard`] so handlers read it without failing when the server
 /// runs without connect info (router.oneshot tests).
 #[derive(Clone, Debug)]
+#[cfg(feature = "full")]
 pub struct PeerIp(pub std::sync::Arc<String>);
 
 /// Socket address first (spoof-proof), then `X-Forwarded-For`/`X-Real-IP`
@@ -96,6 +113,7 @@ pub struct PeerIp(pub std::sync::Arc<String>);
 /// the production entrypoint always supplies ConnectInfo). The header
 /// fallback is client-controlled whenever it is reachable, so it must never
 /// be enabled as a proxy-IP source without trusting that client.
+#[cfg(feature = "full")]
 pub async fn peer_ip_guard(mut req: Request, next: Next) -> Response {
     let ip = req
         .extensions()
@@ -214,6 +232,7 @@ impl ApiError {
 
     /// 413: request body over limit (events' wire limit is [`MAX_BODY_BYTES`]; the backup
     /// limit is built by backups::size_guard from AppState.max_backup_bytes).
+    #[cfg(feature = "full")]
     pub fn payload_too_large() -> Self {
         Self::new(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -241,12 +260,14 @@ impl ApiError {
 
     /// 403: authenticated but not allowed on this resource (number matching: only the
     /// targeted approver may answer a challenge, only the requester may poll its status).
+    #[cfg(feature = "full")]
     pub fn forbidden(message: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, "forbidden", message, Vec::new())
     }
 
     /// 429: rate limited (number matching anti-bombing: per-minute challenge cap, or
     /// silence period after consecutive rejections).
+    #[cfg(feature = "full")]
     pub fn too_many_requests(message: impl Into<String>) -> Self {
         Self::new(
             StatusCode::TOO_MANY_REQUESTS,
@@ -317,17 +338,17 @@ impl IntoResponse for ApiError {
 
 // ---- Stable cursor codec (shared by events/backups/oplog pagination) ----
 // base64url("v1:{millisecond timestamp}:{row id}"), unpadded. The codec itself lives in
-// persona_core::sync::cursor — the core engine needs to decode a local cursor back into
+// persona_shared::cursor — the core engine needs to decode a local cursor back into
 // a seq to get "this machine's synced water level" (sync-group-mode §II.5.5), so the
 // single source of truth for the format lives in core; here we keep only the old
 // ApiError-wrapped signature so the three call sites need no change.
 
 pub(crate) fn encode_cursor(ms: i64, id: &str) -> String {
-    persona_core::sync::cursor::encode_cursor(ms, id)
+    persona_shared::cursor::encode_cursor(ms, id)
 }
 
 pub(crate) fn decode_cursor(raw: &str) -> Result<(i64, String), ApiError> {
-    persona_core::sync::cursor::decode_cursor(raw).map_err(|_| {
+    persona_shared::cursor::decode_cursor(raw).map_err(|_| {
         ApiError::validation(
             "invalid cursor",
             vec![ErrorItem::batch("cursor", "malformed cursor token")],

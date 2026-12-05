@@ -1,9 +1,6 @@
 use super::*;
 
-#[derive(Debug, serde::Serialize)]
-struct StatusResponse {
-    head_seq: i64,
-}
+use persona_shared::sync::StatusResponse;
 
 /// GET /sync/status: the group's operation water level (the "latest group version" from
 /// sync-group-mode §II.5.5, used by the settings-page status display). Returns only

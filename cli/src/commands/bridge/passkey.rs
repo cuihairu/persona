@@ -155,3 +155,90 @@ pub(super) async fn run_passkey_assert(
         })?,
     ))
 }
+
+pub(super) async fn handle_passkey_create(
+    db_path: &Path,
+    state_dir: &Path,
+    req: BridgeRequest,
+) -> Result<BridgeResponse<serde_json::Value>> {
+    require_authenticated_session(state_dir, &req)?;
+    let parsed: PasskeyCreatePayload =
+        serde_json::from_value(req.payload).context("invalid payload for passkey_create")?;
+
+    if gesture_required() && !parsed.user_gesture {
+        warn!(origin = %parsed.origin, "passkey_create rejected: user_gesture required");
+        return Err(anyhow!(
+            "user_gesture_required: passkey creation must be triggered by explicit user action"
+        ));
+    }
+
+    let client_data_json = URL_SAFE_NO_PAD
+        .decode(parsed.client_data_json_b64.as_bytes())
+        .context("invalid_request: client_data_json_b64 must be base64url")?;
+    let options =
+        parse_creation_options(&parsed.request_json, &parsed.origin).map_err(flat_persona_error)?;
+
+    // Second consent line: a running desktop must approve before
+    // anything is signed or stored.
+    match desktop_approval_gate(
+        "passkey_create",
+        Some(&options.rp_id),
+        &parsed.origin,
+        options.user_name.as_deref(),
+        None,
+    )
+    .await?
+    {
+        #[cfg(unix)]
+        DesktopApproval::Approved => {}
+        #[cfg(unix)]
+        DesktopApproval::Denied(reason) => {
+            warn!(origin = %parsed.origin, %reason, "passkey_create denied by desktop");
+            return Err(anyhow!(
+                "passkey_desktop_denied: creation rejected by desktop approval ({reason})"
+            ));
+        }
+        DesktopApproval::Unavailable => {}
+    }
+
+    let (service, active_identity_id) = open_unlocked_service(db_path).await?;
+    let identity_id = active_identity_id.ok_or_else(|| {
+        anyhow!("no_active_identity: switch to an identity before creating a passkey")
+    })?;
+
+    // The bridge session just authenticated with the master password,
+    // so the user-verification flag truthfully reflects local auth.
+    let creation = service
+        .create_passkey_full(
+            identity_id,
+            options.rp_id.clone(),
+            &parsed.origin,
+            &client_data_json,
+            Some(options.user_handle),
+            options.user_name,
+            options.user_display_name.or(options.rp_name),
+            true,
+        )
+        .await?;
+    let item = &creation.item;
+
+    info!(
+        event = "bridge_passkey_create",
+        rp_id = %item.rp_id,
+        origin = %parsed.origin,
+        item_id = %item.id,
+        "passkey created via bridge"
+    );
+
+    Ok(ok(
+        req.request_id,
+        "passkey_create_response",
+        serde_json::to_value(PasskeyCreateResponse {
+            item_id: item.id.to_string(),
+            credential_id_b64: URL_SAFE_NO_PAD.encode(&item.credential_id),
+            attestation_object_b64: URL_SAFE_NO_PAD.encode(&creation.attestation_object),
+            client_data_json_b64: parsed.client_data_json_b64,
+            transports: vec!["internal".to_string()],
+        })?,
+    ))
+}

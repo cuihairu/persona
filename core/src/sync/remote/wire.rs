@@ -9,71 +9,11 @@ use uuid::Uuid;
 
 use crate::sync::oplog::{ItemKind, OpType, SyncOp, SyncPayload};
 
-// ---- wire types (aligned with WireOp/WirePayload in server/src/api/sync.rs) ----
-
-#[derive(Debug, serde::Deserialize)]
-pub(super) struct WirePayload {
-    pub(super) ciphertext: String,
-    pub(super) wrapped_item_key: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub(super) struct WireOp {
-    pub(super) op_id: String,
-    pub(super) item_id: String,
-    pub(super) kind: String,
-    pub(super) op: String,
-    pub(super) lamport: u64,
-    pub(super) device_id: String,
-    /// The rfc3339 the server forwards verbatim, display only.
-    pub(super) timestamp: Option<String>,
-    pub(super) payload: Option<WirePayload>,
-}
-
-/// Wire op for the push side (serialize only, same fields as [`WireOp`] but defined separately:
-/// pull-side kind and similar fields carry no construction semantics for this end).
-#[derive(Debug, serde::Serialize)]
-pub(super) struct WireOpOut {
-    pub(super) op_id: String,
-    pub(super) item_id: String,
-    pub(super) kind: String,
-    pub(super) op: String,
-    pub(super) lamport: u64,
-    pub(super) device_id: String,
-    pub(super) timestamp: Option<String>,
-    pub(super) payload: Option<WirePayloadOut>,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub(super) struct WirePayloadOut {
-    pub(super) ciphertext: String,
-    pub(super) wrapped_item_key: String,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub(super) struct PushRequestWire {
-    pub(super) ops: Vec<WireOpOut>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub(super) struct PushResponseWire {
-    pub(super) accepted: u64,
-    pub(super) duplicates: u64,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub(super) struct PullResponseWire {
-    pub(super) ops: Vec<WireOp>,
-    pub(super) next_cursor: Option<String>,
-}
-
-/// `GET /sync/status`: the group instruction stream high-water mark (§2.5.5). An old server (without this
-/// route) returns 404 → this layer reports the error as-is and the status display degrades to unavailable,
-/// rather than falsely reporting 0.
-#[derive(Debug, serde::Deserialize)]
-pub(super) struct StatusResponseWire {
-    pub(super) head_seq: i64,
-}
+pub(super) use persona_shared::sync::{
+    PullResponse as PullResponseWire, PushRequest as PushRequestWire,
+    PushResponse as PushResponseWire, StatusResponse as StatusResponseWire,
+};
+use persona_shared::sync::{WireOp, WirePayload};
 
 // ---- Vault-level snapshot wire (S2, aligned with server PutSnapshotRequest/PutSnapshotResponse:
 // ciphertext is base64 text — serde's default Vec<u8> is a number array that does not match the server's
@@ -125,8 +65,8 @@ fn op_type_from_wire(raw: &str) -> Option<OpType> {
     }
 }
 
-pub(super) fn op_to_wire(op: &SyncOp) -> WireOpOut {
-    WireOpOut {
+pub(super) fn op_to_wire(op: &SyncOp) -> WireOp {
+    WireOp {
         op_id: op.op_id.to_string(),
         item_id: op.item_id.to_string(),
         kind: kind_to_wire(op.kind),
@@ -138,7 +78,7 @@ pub(super) fn op_to_wire(op: &SyncOp) -> WireOpOut {
         lamport: op.lamport,
         device_id: op.device_id.to_string(),
         timestamp: op.timestamp.map(|t| t.to_rfc3339()),
-        payload: op.payload.as_ref().map(|p| WirePayloadOut {
+        payload: op.payload.as_ref().map(|p| WirePayload {
             ciphertext: B64.encode(&p.ciphertext),
             wrapped_item_key: B64.encode(&p.wrapped_item_key),
         }),

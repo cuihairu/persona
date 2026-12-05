@@ -1,3 +1,5 @@
+#![cfg(feature = "full")]
+
 //! M6 multi-device real-chain walkthrough (the part completable offline): a real
 //! persona-server router + two real core clients (`SyncAdminApi` /
 //! `SyncSession<HttpSyncRemote>`, each with its own temporary database), walking the whole

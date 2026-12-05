@@ -67,6 +67,7 @@ mod travel;
 pub use self::audit::*;
 #[allow(unused_imports)]
 pub(crate) use self::auth::*;
+pub use self::credentials::NewCredentialMetadata;
 pub use self::misc::*;
 pub use self::passkey::*;
 pub use self::session::SessionRow;

@@ -139,12 +139,16 @@ impl PersonaService {
             .insert(&row)
             .await?;
 
-        self.log_audit(
+        // Grant edge (`V1-AUDIT-004`): the created row carries the token's
+        // stable subject identifiers (fingerprint trace key + the binding it
+        // was granted to), attributed to the calling principal.
+        self.log_connect_token_event(
             AuditAction::ConnectTokenCreated,
-            ResourceType::Connect,
             true,
+            &caller.principal_label(),
             Some(row.id),
-            None,
+            &row.fingerprint,
+            row.principal.as_deref(),
             None,
         )
         .await;
@@ -181,16 +185,20 @@ impl PersonaService {
         self.ensure_authorized_as(caller, ctx, &AuthzResource::Vault, AuthzAction::Delete)
             .await?;
         self.connect_gate()?;
-        let revoked = ConnectTokenRepository::new(self.db.clone())
-            .revoke(id, chrono::Utc::now())
-            .await?;
-        if revoked {
-            self.log_audit(
+        // Fetch the row before revoking so the revocation record carries the
+        // token's stable subject identifiers (`V1-AUDIT-004`); a missing row
+        // keeps the old idempotent-false shape with no audit row.
+        let repo = ConnectTokenRepository::new(self.db.clone());
+        let row = repo.find_by_id(id).await?;
+        let revoked = repo.revoke(id, chrono::Utc::now()).await?;
+        if let (true, Some(row)) = (revoked, row) {
+            self.log_connect_token_event(
                 AuditAction::ConnectTokenRevoked,
-                ResourceType::Connect,
                 true,
-                Some(*id),
-                None,
+                &caller.principal_label(),
+                Some(row.id),
+                &row.fingerprint,
+                row.principal.as_deref(),
                 None,
             )
             .await;
@@ -210,11 +218,15 @@ impl PersonaService {
         let Some(row) = repo.find_by_hash(&hash).await? else {
             let fp = crate::connect::fingerprint_from_hash(&hash);
             if self.connect_throttle_should_write(&format!("unknown:{fp}")) {
-                self.log_audit(
+                // Unknown token (`V1-AUDIT-004`): no row exists, but the
+                // presented value still derives a fingerprint, so the refusal
+                // carries the same subject shape as every other edge.
+                self.log_connect_token_event(
                     AuditAction::ConnectTokenUsed,
-                    ResourceType::Connect,
                     false,
+                    &format!("connect_token:{fp}"),
                     None,
+                    &fp,
                     None,
                     Some(format!("unknown token {fp}")),
                 )
@@ -222,14 +234,16 @@ impl PersonaService {
             }
             return Ok(None);
         };
+        let subject = row.subject_label();
         if row.revoked() {
             if self.connect_throttle_should_write(&format!("revoked:{}", row.id)) {
-                self.log_audit(
+                self.log_connect_token_event(
                     AuditAction::ConnectTokenUsed,
-                    ResourceType::Connect,
                     false,
+                    &subject,
                     Some(row.id),
-                    None,
+                    &row.fingerprint,
+                    row.principal.as_deref(),
                     Some("revoked token".to_string()),
                 )
                 .await;
@@ -239,12 +253,13 @@ impl PersonaService {
         // Expired tokens are rejected in the same shape as revoked ones (migration 019: expires_at check).
         if row.expired() {
             if self.connect_throttle_should_write(&format!("expired:{}", row.id)) {
-                self.log_audit(
+                self.log_connect_token_event(
                     AuditAction::ConnectTokenUsed,
-                    ResourceType::Connect,
                     false,
+                    &subject,
                     Some(row.id),
-                    None,
+                    &row.fingerprint,
+                    row.principal.as_deref(),
                     Some("expired token".to_string()),
                 )
                 .await;
@@ -253,12 +268,15 @@ impl PersonaService {
         }
         if self.connect_throttle_should_write(&format!("used:{}", row.id)) {
             repo.touch_last_used(&row.id, chrono::Utc::now()).await?;
-            self.log_audit(
+            // Use edge (`V1-AUDIT-004`): the token is the acting principal on
+            // its own data plane, so the row names it by subject label.
+            self.log_connect_token_event(
                 AuditAction::ConnectTokenUsed,
-                ResourceType::Connect,
                 true,
+                &subject,
                 Some(row.id),
-                None,
+                &row.fingerprint,
+                row.principal.as_deref(),
                 None,
             )
             .await;
@@ -287,17 +305,30 @@ impl PersonaService {
         if self.connect_throttle_should_write(&format!("denied:{}", token.id)) {
             // A token id is not an identity/credential FK: the log is built directly carrying only
             // resource_id (same policy as deletion events), bypassing log_audit's FK arm.
-            let log = AuditLog::new(
+            // (`V1-AUDIT-004`) the row names the denying token by its stable
+            // subject label and carries the same `token_subject` trace key as
+            // the grant/use/revocation rows, so a scope refusal joins that
+            // token's audit trace.
+            let subject = token.subject_label();
+            let mut log = AuditLog::new(
                 AuditAction::UnauthorizedAccess,
                 ResourceType::Connect,
                 false,
             )
             .with_user_id(self.current_user.map(|u| u.to_string()))
+            .with_principal(Some(subject))
+            .with_metadata(
+                "token_subject".to_string(),
+                format!("connect_token:{}", token.fingerprint),
+            )
             .with_resource_id(Some(token.id.to_string()))
             .with_error_message(Some(format!(
                 "scope denied ({}): {detail}",
                 token.fingerprint
             )));
+            if let Some(bound) = &token.principal {
+                log = log.with_metadata("bound_principal".to_string(), bound.clone());
+            }
             let _ = self.audit_repo.create(&log).await;
         }
     }

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result};
 use uuid::Uuid;
 
-use persona_core::import_1pux::{ImportPlan, PlannedCredential};
+use persona_core::import_plan::{ImportPlan, PlannedCredential};
 use persona_core::models::{Identity, IdentityType};
 use persona_core::PersonaService;
 
@@ -83,30 +83,24 @@ async fn import_credential(
     identity_id: Uuid,
     planned: &PlannedCredential,
 ) -> Result<()> {
-    // create_credential only fills the encrypted payload; presentation
-    // fields are patched on and persisted with update_credential (same
-    // pattern as the desktop create flows).
-    let mut credential = service
-        .create_credential(
+    let metadata = persona_core::NewCredentialMetadata {
+        url: planned.url.clone(),
+        username: planned.username.clone(),
+        notes: planned.notes.clone(),
+        tags: planned.tags.clone(),
+        metadata: planned.metadata.clone(),
+        is_favorite: planned.is_favorite,
+    };
+    service
+        .create_credential_with_metadata(
             identity_id,
             planned.name.clone(),
             planned.credential_type.clone(),
             planned.security_level.clone(),
             &planned.credential_data,
+            metadata,
         )
         .await
         .with_context(|| format!("Failed to create credential '{}'", planned.name))?;
-
-    credential.url = planned.url.clone();
-    credential.username = planned.username.clone();
-    credential.notes = planned.notes.clone();
-    credential.tags = planned.tags.clone();
-    credential.metadata = planned.metadata.clone();
-    credential.is_favorite = planned.is_favorite;
-
-    service
-        .update_credential(&credential)
-        .await
-        .with_context(|| format!("Failed to finalize credential '{}'", planned.name))?;
     Ok(())
 }

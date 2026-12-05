@@ -1,0 +1,358 @@
+use super::*;
+
+impl PersonaService {
+    /// Decrypt and get credential data
+    pub async fn get_credential_data(
+        &self,
+        credential_id: &Uuid,
+    ) -> Result<Option<CredentialData>> {
+        self.get_credential_data_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            credential_id,
+        )
+        .await
+    }
+
+    /// Principal-aware secret disclosure (`V1-AUTHZ-003`): the resource-level
+    /// gate is built from the **actual row** (identity + credential type), so
+    /// the decision matches the credential being opened, not the vault at
+    /// large — locked rows and out-of-scope principals are refused before any
+    /// decryption or access-time side effect.
+    pub async fn get_credential_data_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<Option<CredentialData>> {
+        // The lock gate stays first: a locked vault refuses the operation
+        // outright, even for an id that does not exist (no existence oracle).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
+        let credential = match self.credential_repo.find_by_id(credential_id).await? {
+            Some(cred) => cred,
+            None => return Ok(None),
+        };
+        // Root-secret independent unlock (`V1-SEC-005`): Critical-tier
+        // material stays sealed until the layer is lifted — fail-closed for
+        // every principal, before the ruling and any decryption.
+        self.ensure_root_secret_tier_open(
+            ProtectionTier::for_level(&credential.security_level),
+            "reveal",
+        )?;
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: credential.identity_id,
+                credential_type: credential.credential_type.clone(),
+            },
+            AuthzAction::Read,
+        )
+        .await?;
+        self.touch_activity();
+
+        // Mark as accessed
+        let mut credential = credential;
+        credential.mark_accessed();
+        self.credential_repo.update(&credential).await?;
+
+        let credential_data = self.decrypt_credential(&credential)?;
+        self.log_audit(
+            AuditAction::CredentialDecrypted,
+            ResourceType::Credential,
+            true,
+            Some(credential.id),
+            Some(credential.identity_id),
+            None,
+        )
+        .await;
+
+        self.update_sensitive_auto_lock_activity().await?;
+        Ok(Some(credential_data))
+    }
+
+    /// Copy-surface gate (`V1-AUTHZ-006`): judges [`AuthzAction::Copy`] on
+    /// the credential's row-matched resource. This is the one check both
+    /// clipboard faces share — the desktop copy command and the bridge
+    /// `copy` command — so a "reveal but do not copy" policy has a single
+    /// place to bite. Runs before any decryption or clipboard write.
+    pub async fn ensure_credential_copy_allowed_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<()> {
+        // The lock gate stays first (no existence oracle for a locked vault).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
+        let credential = self
+            .credential_repo
+            .find_by_id(credential_id)
+            .await?
+            .ok_or_else(|| {
+                PersonaError::NotFound(format!("credential {credential_id} not found"))
+            })?;
+        let tier = ProtectionTier::for_level(&credential.security_level);
+        // Root-secret independent unlock (`V1-SEC-005`): the layer gate
+        // fires before the policy knobs and the ruling.
+        self.ensure_root_secret_tier_open(tier, AuthzAction::Copy.label())?;
+        if !self.tier_protection_policy(tier).allow_copy {
+            return Err(PersonaError::Forbidden(format!(
+                "copy is not granted for {} credentials by the protection policy",
+                tier.label()
+            ))
+            .into());
+        }
+        // Tier re-auth window (`V1-SEC-003`): local faces only — tokens and
+        // agents keep their plain rulings (the bridge proves the user by
+        // gesture per request; an unattended surface has no re-auth edge,
+        // so demanding one there would strand it).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            if let Some(window) = self.tier_protection_policy(tier).reauth_window_secs {
+                if !self.operation_verification_fresh(AuthzAction::Copy, window) {
+                    let reason = format!(
+                        "{} on {} credentials requires re-authentication",
+                        AuthzAction::Copy.label(),
+                        tier.label()
+                    );
+                    // `V1-AUDIT-003`: the demand is its own audit event, so
+                    // the verification lifecycle has a traceable trigger,
+                    // resource-scoped to the credential that demanded it.
+                    self.log_reauth_ruling(
+                        principal,
+                        AuditAction::AuthzReauthRequested,
+                        AuthzAction::Copy,
+                        Some(&AuthzResource::Credential {
+                            identity_id: credential.identity_id,
+                            credential_type: credential.credential_type.clone(),
+                        }),
+                        Some(reason.clone()),
+                    )
+                    .await;
+                    return Err(PersonaError::ReauthRequired(reason).into());
+                }
+            }
+        }
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: credential.identity_id,
+                credential_type: credential.credential_type.clone(),
+            },
+            AuthzAction::Copy,
+        )
+        .await?;
+        // Stateful gating dispatches by principal class (same split as
+        // `ensure_authorized_as`): only a local session owns the in-process
+        // lock gate; remote principals already cleared the shared-row gate.
+        match principal {
+            AuthzPrincipal::LocalSession => self.ensure_unlocked()?,
+            AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {}
+        }
+        self.touch_activity();
+        Ok(())
+    }
+
+    /// Fill-surface gate (`V1-AUTHZ-007`): judges [`AuthzAction::Use`] on
+    /// the credential's row-matched resource. Both fill faces share this one
+    /// ruling — the browser bridge `request_fill` and the desktop fill
+    /// injection — while each entry point keeps its own origin/target
+    /// validation (gesture + origin binding on the bridge, confirmed target
+    /// snapshot on the desktop).
+    pub async fn ensure_credential_fill_allowed_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<()> {
+        // The lock gate stays first (no existence oracle for a locked vault).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
+        let credential = self
+            .credential_repo
+            .find_by_id(credential_id)
+            .await?
+            .ok_or_else(|| {
+                PersonaError::NotFound(format!("credential {credential_id} not found"))
+            })?;
+        let tier = ProtectionTier::for_level(&credential.security_level);
+        // Root-secret independent unlock (`V1-SEC-005`): the layer gate
+        // fires before the policy knobs and the ruling.
+        self.ensure_root_secret_tier_open(tier, AuthzAction::Use.label())?;
+        if !self.tier_protection_policy(tier).allow_fill {
+            return Err(PersonaError::Forbidden(format!(
+                "fill is not granted for {} credentials by the protection policy",
+                tier.label()
+            ))
+            .into());
+        }
+        // Tier re-auth window (`V1-SEC-003`): local faces only, the same
+        // shape as the copy gate. The grant is action-scoped — a fresh copy
+        // verification says nothing about fill.
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            if let Some(window) = self.tier_protection_policy(tier).reauth_window_secs {
+                if !self.operation_verification_fresh(AuthzAction::Use, window) {
+                    let reason = format!(
+                        "{} on {} credentials requires re-authentication",
+                        AuthzAction::Use.label(),
+                        tier.label()
+                    );
+                    // `V1-AUDIT-003`: the demand is its own audit event,
+                    // resource-scoped to the credential that demanded it.
+                    self.log_reauth_ruling(
+                        principal,
+                        AuditAction::AuthzReauthRequested,
+                        AuthzAction::Use,
+                        Some(&AuthzResource::Credential {
+                            identity_id: credential.identity_id,
+                            credential_type: credential.credential_type.clone(),
+                        }),
+                        Some(reason.clone()),
+                    )
+                    .await;
+                    return Err(PersonaError::ReauthRequired(reason).into());
+                }
+            }
+        }
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: credential.identity_id,
+                credential_type: credential.credential_type.clone(),
+            },
+            AuthzAction::Use,
+        )
+        .await?;
+        // Stateful gating dispatches by principal class (same split as
+        // `ensure_authorized_as`).
+        match principal {
+            AuthzPrincipal::LocalSession => self.ensure_unlocked()?,
+            AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {}
+        }
+        self.touch_activity();
+        Ok(())
+    }
+
+    /// Decrypt a credential's payload for a clipboard export (`V1-AUTHZ-006`):
+    /// the `Copy` ruling fires before the `Read`-gated disclosure, so a
+    /// principal allowed to reveal but not to copy never reaches plaintext.
+    pub async fn copy_credential_data_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<Option<CredentialData>> {
+        self.ensure_credential_copy_allowed_as(principal, ctx, credential_id)
+            .await?;
+        self.get_credential_data_as(principal, ctx, credential_id)
+            .await
+    }
+
+    /// Export-surface gate (`V1-SEC-004`): judges the plaintext-export face
+    /// of a credential — the tier's export knob first, then the row-matched
+    /// [`AuthzAction::Export`] ruling. The plaintext export faces share this
+    /// one check — the CLI `--include-sensitive` branch today — so a "use
+    /// but do not export" protection policy has a single place to bite, and
+    /// the refusal lands before any decryption or file write. The Export
+    /// ruling comes back `InteractionRequired` under the local context:
+    /// consent is fulfilled at the calling edge (the export confirmation
+    /// prompt), exactly like the passkey private-key export.
+    pub async fn ensure_credential_export_allowed_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<()> {
+        // The lock gate stays first (no existence oracle for a locked vault).
+        if matches!(principal, AuthzPrincipal::LocalSession) {
+            self.ensure_unlocked()?;
+        }
+        let credential = self
+            .credential_repo
+            .find_by_id(credential_id)
+            .await?
+            .ok_or_else(|| {
+                PersonaError::NotFound(format!("credential {credential_id} not found"))
+            })?;
+        let tier = ProtectionTier::for_level(&credential.security_level);
+        // Root-secret independent unlock (`V1-SEC-005`): the layer gate
+        // fires before the policy knob and the ruling.
+        self.ensure_root_secret_tier_open(tier, AuthzAction::Export.label())?;
+        if !self.tier_protection_policy(tier).allow_export {
+            return Err(PersonaError::Forbidden(format!(
+                "export is not granted for {} credentials by the protection policy",
+                tier.label()
+            ))
+            .into());
+        }
+        self.ensure_authorized_as(
+            principal,
+            ctx,
+            &AuthzResource::Credential {
+                identity_id: credential.identity_id,
+                credential_type: credential.credential_type.clone(),
+            },
+            AuthzAction::Export,
+        )
+        .await?;
+        // Stateful gating dispatches by principal class (same split as
+        // `ensure_authorized_as`).
+        match principal {
+            AuthzPrincipal::LocalSession => self.ensure_unlocked()?,
+            AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {}
+        }
+        self.touch_activity();
+        Ok(())
+    }
+
+    /// Local-session export gate (`V1-SEC-004`): the
+    /// [`Self::ensure_credential_export_allowed_as`] shape for in-process
+    /// faces (the CLI export command).
+    pub async fn ensure_credential_export_allowed(&self, credential_id: &Uuid) -> Result<()> {
+        self.ensure_credential_export_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            credential_id,
+        )
+        .await
+    }
+
+    /// Decrypt a credential's payload without side effects (no access-time
+    /// update, no per-credential audit entry, no re-auth gate).
+    ///
+    /// The gated path is [`Self::get_credential_data`]; batch operations
+    /// (health scan) use this one and record a single aggregate audit entry
+    /// instead.
+    pub(crate) fn decrypt_credential(&self, credential: &Credential) -> Result<CredentialData> {
+        let master_encryption = self.get_master_encryption_service()?;
+        let hierarchy = KeyHierarchy::new(master_encryption);
+
+        let plaintext = match &credential.wrapped_item_key {
+            Some(wrapped_key) => {
+                hierarchy.decrypt_with_wrapped_key(wrapped_key, &credential.encrypted_data)?
+            }
+            None => master_encryption
+                .decrypt(&credential.encrypted_data)
+                .map_err(|e| {
+                    PersonaError::CryptographicError(format!(
+                        "Failed to decrypt legacy credential: {}",
+                        e
+                    ))
+                })?,
+        };
+
+        let credential_data = CredentialData::from_bytes(&plaintext).map_err(|e| {
+            PersonaError::CryptographicError(format!(
+                "Failed to deserialize credential data: {}",
+                e
+            ))
+        })?;
+        Ok(credential_data)
+    }
+}

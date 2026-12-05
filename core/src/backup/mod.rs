@@ -19,11 +19,13 @@
 pub mod bundle;
 pub mod client;
 pub mod file_crypto;
+mod restore;
 pub mod snapshot;
 
 pub use bundle::{Bundle, BundleEntry, BUNDLE_MAGIC};
 pub use client::{BackupClient, BackupMeta, BackupPage, DownloadedBackup, PushResult};
 pub use file_crypto::{decrypt_bytes, encrypt_bytes, is_persona_encrypted, KdfParams};
+pub use restore::{ReplacedVault, StagedVaultRestore};
 pub use snapshot::{
     create_backup_bytes, create_backup_bytes_with_attachments, materialize_attachments,
     restore_backup_bytes, restore_backup_bytes_with_attachments, BackupBlob,

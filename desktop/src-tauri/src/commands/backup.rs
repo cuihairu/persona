@@ -188,16 +188,16 @@ pub struct BackupRestoreOutcome {
 ///
 /// Failure behavior is split into two phases:
 /// - **Wrong passphrase / corrupt file / header check failure**: errors out
-///   at the staged `.restore.tmp` re-verification stage — the current vault
+///   during re-verification in a private temporary file — the current vault
 ///   is untouched and the session unaffected (`current vault was not
 ///   touched`).
 /// - **Vault-swap phase** (after staging succeeds): (1) drain — first take
 ///   down the `service` slot (dropping the active connection pool; commands
-///   already holding the lock run to completion naturally), then **hold the
-///   `db_path` lock until the rename completes** — other commands that need
+///   already holding the lock run to completion naturally), and **hold the
+///   `db_path` lock until replacement and attachment restoration complete** — other commands that need
 ///   to open the vault queue in the meantime (these are the two halves of
 ///   the "connection drain constraint"; without draining, the rename hits
-///   Access denied on Windows); (2) `fs::copy` the original vault to
+///   Access denied on Windows); (2) save a copy of the original vault as
 ///   `.bak` (preservation hedge); (3) atomically rename the staged file
 ///   over the original path in the same directory.
 ///
@@ -273,82 +273,37 @@ pub(crate) async fn restore_vault_staged(
         None => return Err("Database path unavailable. Initialize the service first.".to_string()),
     };
 
-    // Staged re-verification: decrypt + gunzip + SQLite header check written
-    // to a same-directory `.restore.tmp`. This step only touches the staged
-    // file — on failure the current vault and session are unaffected. For v2
-    // payloads it also hash-verifies every attachment body (V1-BACKUP-004),
-    // so a corrupt body fails here; the bodies themselves are materialized
-    // only after the vault swap below, so a failed swap never clobbers the
-    // live blob store.
-    let mut staged = std::path::PathBuf::from(&db_path);
-    staged.set_extension("restore.tmp");
-    let attachment_plan =
-        match persona_core::backup::restore_backup_bytes(ciphertext, passphrase, &staged) {
-            Ok(plan) => plan,
-            Err(e) => {
-                let _ = std::fs::remove_file(&staged);
-                return Err(format!(
-                    "Backup restore failed; the current vault was not touched: {e}"
-                ));
-            }
-        };
+    let staged = persona_core::backup::StagedVaultRestore::prepare(
+        ciphertext,
+        passphrase,
+        std::path::Path::new(&db_path),
+    )
+    .map_err(|error| {
+        format!("Backup restore failed; the current vault was not touched: {error:#}")
+    })?;
 
-    // ---- Vault-swap phase: drain (service taken down first; the db_path
-    // gate is held until the rename completes) ----
-    *state.service.lock().await = None;
+    let mut service_guard = state.service.lock().await;
     let db_path_guard = state.db_path.lock().await;
-    let db_path = db_path_guard.clone().unwrap_or(db_path);
-    let dbp = std::path::Path::new(&db_path);
+    if db_path_guard.as_deref() != Some(db_path.as_str()) {
+        return Err(
+            "The active vault changed during restore; the current vault was not touched"
+                .to_string(),
+        );
+    }
+    *service_guard = None;
+    drop(service_guard);
 
-    if let Some(parent) = dbp.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            let _ = std::fs::remove_file(&staged);
-            return Err(format!(
-                "Failed to prepare vault directory; restore aborted: {e}"
-            ));
-        }
-    }
-
-    let mut backup_copy = None;
-    if dbp.exists() {
-        let mut bak = std::path::PathBuf::from(&db_path);
-        bak.set_extension("bak");
-        if let Err(e) = std::fs::copy(dbp, &bak) {
-            let _ = std::fs::remove_file(&staged);
-            return Err(format!(
-                "Failed to back up the current vault; restore aborted: {e}"
-            ));
-        }
-        backup_copy = Some(bak.to_string_lossy().to_string());
-    }
-    if let Err(e) = std::fs::rename(&staged, dbp) {
-        let _ = std::fs::remove_file(&staged);
-        return Err(format!(
-            "Failed to move the restored file into place; the previous vault is kept as .bak: {e}"
-        ));
-    }
+    let restored = staged
+        .replace()
+        .map_err(|error| format!("Vault replacement failed: {error:#}"))?;
+    restored
+        .restore_attachments()
+        .map_err(|error| format!("{error:#}"))?;
     drop(db_path_guard);
 
-    // Vault swapped in — now materialize the staged attachment bodies under
-    // the same `<db dir>/attachments` convention storage init uses
-    // (V1-BACKUP-004). A failure here is reported honestly: the vault itself
-    // is restored and valid, the bodies are missing until a re-run.
-    if !attachment_plan.is_empty() {
-        let attachments_root = dbp
-            .parent()
-            .unwrap_or_else(|| std::path::Path::new("."))
-            .join("attachments");
-        if let Err(e) =
-            persona_core::backup::materialize_attachments(&attachment_plan, &attachments_root)
-        {
-            return Err(format!(
-                "Vault restored from backup, but attachment bodies failed to \
-                 materialize — run the restore again to retry: {e}"
-            ));
-        }
-    }
-
-    Ok(backup_copy)
+    Ok(restored
+        .backup_copy()
+        .map(|path| path.to_string_lossy().into_owned()))
 }
 
 /// `backup_push_to_server` request: backup passphrase. What the server

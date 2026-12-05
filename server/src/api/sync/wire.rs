@@ -1,55 +1,12 @@
 use super::*;
 
-// ---- Wire types ----
-// Aligned with SyncOp in core/src/sync/oplog.rs; the kind/checked fields are accepted as
-// String and validated per entry to yield 422 + index (directly typed-deserializing a
-// UUID would amplify a single bad entry into a whole-batch 400, which makes it harder
-// for clients to pinpoint the problem).
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct WireOp {
-    pub op_id: String,
-    pub item_id: String,
-    pub kind: String,
-    /// "put" | "delete" (delete = tombstone, payload must be empty)
-    pub op: String,
-    pub lamport: u64,
-    pub device_id: String,
-    /// Client-reported rfc3339, display only — the server does not trust it and it
-    /// takes no part in ordering (DR-4).
-    pub timestamp: Option<String>,
-    pub payload: Option<WirePayload>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct WirePayload {
-    /// base64 (STANDARD, padding included — the same engine as core's remote_http).
-    pub ciphertext: String,
-    pub wrapped_item_key: String,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct PushResponse {
-    pub(crate) accepted: u64,
-    pub(crate) duplicates: u64,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct PushRequest {
-    pub(crate) ops: Vec<WireOp>,
-}
+pub use persona_shared::sync::{PullResponse, PushRequest, PushResponse, WireOp, WirePayload};
 
 #[derive(Debug, Deserialize)]
 pub struct PullQuery {
     pub(crate) limit: Option<u32>,
     /// Pull cursor (the previous response's next_cursor).
     pub(crate) since: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct PullResponse {
-    pub(crate) ops: Vec<WireOp>,
-    pub(crate) next_cursor: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

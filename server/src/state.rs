@@ -5,7 +5,9 @@
 //! reuse `persona_core::storage::Database` (which would pull in the entire
 //! identity schema).
 
-use crate::auth::{AuthTokens, SrpAuthState};
+use crate::auth::AuthTokens;
+#[cfg(feature = "full")]
+use crate::auth::SrpAuthState;
 use crate::metrics::Metrics;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::SqlitePool;
@@ -26,9 +28,11 @@ pub struct AppState {
     pub auth: Option<Arc<AuthTokens>>,
     /// SRP session/short-lived token state. Shares `auth`'s lifetime (static
     /// tokens unconfigured = auth subsystem entirely disabled = SRP endpoints disabled too).
+    #[cfg(feature = "full")]
     pub srp: Option<Arc<SrpAuthState>>,
     /// Account WebAuthn pending challenges (passkey registration/login ceremonies), in-memory with TTL 120s.
     /// Constructed unconditionally (not gated by `auth`): the account registration flow itself is Bearer-exempt.
+    #[cfg(feature = "full")]
     pub account_webauthn: Arc<crate::api::AccountWebauthnState>,
     /// Login awareness (PERSONA-DEVALERT-001): in-memory login ledger +
     /// tiered new-device/unusual-location detection + optional Herald
@@ -71,6 +75,7 @@ impl AppState {
         // An empty set is equivalent to unconfigured: the API is disabled,
         // avoiding a half-open state from "configured but wrongly set to empty".
         let auth = auth.filter(|tokens| !tokens.is_empty()).map(Arc::new);
+        #[cfg(feature = "full")]
         let srp = auth.as_ref().map(|_| Arc::new(SrpAuthState::new()));
         let start_time_unix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -80,7 +85,9 @@ impl AppState {
             pool,
             metrics,
             auth,
+            #[cfg(feature = "full")]
             srp,
+            #[cfg(feature = "full")]
             account_webauthn: Arc::new(crate::api::AccountWebauthnState::new()),
             login_watch: Arc::new(crate::login_watch::LoginWatch::new(None)),
             backup_dir: PathBuf::from("./backups"),
@@ -198,7 +205,7 @@ pub(crate) async fn test_pool() -> SqlitePool {
     pool
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 pub(crate) async fn test_state(token: Option<&str>) -> AppState {
     AppState::new(
         test_pool().await,

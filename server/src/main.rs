@@ -4,11 +4,11 @@
 //! from coverage measurement via `--ignore-filename-regex`. Router and
 //! handlers live in the library target and are unit-tested there.
 
-use persona_core::RedactedLoggerBuilder;
 use persona_server::auth::AuthTokens;
 use persona_server::build_router;
 use persona_server::metrics::Metrics;
 use persona_server::state::{self, AppState};
+use persona_shared::logging::RedactedLoggerBuilder;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

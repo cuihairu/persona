@@ -1,5 +1,6 @@
 use super::*;
-use persona_core::models::IdentityType;
+mod contract;
+use persona_core::models::{IdentityType, TwoFactorData};
 use std::sync::Mutex;
 
 /// Guards the process-global env vars used by the bridge below — all

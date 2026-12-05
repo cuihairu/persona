@@ -273,6 +273,51 @@ impl PersonaService {
         )
         .await;
     }
+
+    /// Stable token-subject audit row (`V1-AUDIT-004`): the one builder for
+    /// every Connect token lifecycle edge — grant, use, refusal and
+    /// revocation — so an authorization change and the token's subsequent
+    /// operations resolve to the same subject.
+    ///
+    /// `token_subject` metadata is always `connect_token:<fingerprint>` (the
+    /// stable trace key, byte-identical on every edge of one token's
+    /// lifetime); `bound_principal` metadata is the caller binding the token
+    /// was created with, omitted for legacy rows with `None`. The structured
+    /// `principal` field keeps its AUDIT-001 semantics — the acting subject:
+    /// the calling principal on management edges (`local_session`, ...), the
+    /// token itself (`connect_token:<fp>`) on data-plane edges. Resource
+    /// identity stays the token row id. Secret material never lands in the
+    /// row: no token plaintext, no stored hash (the fingerprint is a 16-hex
+    /// prefix of the hash and does not reveal the token).
+    pub(crate) async fn log_connect_token_event(
+        &self,
+        action: AuditAction,
+        success: bool,
+        actor: &str,
+        token_id: Option<Uuid>,
+        fingerprint: &str,
+        bound_principal: Option<&str>,
+        reason: Option<String>,
+    ) {
+        let mut log = AuditLog::new(action, ResourceType::Connect, success)
+            .with_user_id(self.current_user.map(|u| u.to_string()))
+            .with_principal(Some(actor.to_string()))
+            .with_metadata(
+                "token_subject".to_string(),
+                format!("connect_token:{fingerprint}"),
+            )
+            .with_error_message(reason);
+        if let Some(bound) = bound_principal {
+            log = log.with_metadata("bound_principal".to_string(), bound.to_string());
+        }
+        if let Some(id) = token_id {
+            // A token id is not an identity/credential FK: the log is built
+            // directly carrying only resource_id (same policy as
+            // `audit_scope_denied` and the deletion events).
+            log = log.with_resource_id(Some(id.to_string()));
+        }
+        self.write_audit_row(log).await;
+    }
 }
 
 /// Map the ruled resource onto audit-row references: the row's resource type

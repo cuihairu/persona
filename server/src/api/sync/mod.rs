@@ -67,5 +67,5 @@ pub use wire::{
     RotateBeginRequest, WireOp, WirePayload,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod tests;

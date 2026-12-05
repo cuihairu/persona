@@ -299,7 +299,7 @@ pub async fn take_to_guest(
     take_messages(&state, &session_id, "to_guest").await
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod tests {
     use super::*;
     use crate::test_support::*;

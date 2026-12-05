@@ -514,14 +514,14 @@ Valve 变体 TOTP（HMAC-SHA1 + 30s + 动态截断 → 31 位值对 26 五次取
 
 ### 优先共用的业务能力
 
-- [ ] **ARCH-REUSE-001 [P1]** 统一验证码生成。浏览器桥的 `get_totp` 和桌面会拒绝缺少计数器的 HOTP，移动 FFI 和浏览器复制路径会按时间窗口计算。将桌面、移动和浏览器桥的即时验证码接入 `core/src/crypto/game_token.rs` 的统一分派，移除桥内重复的 Base32 和 HMAC 实现，维持各端的错误与响应契约。验收覆盖普通 TOTP、Steam Guard、厂商绑定令牌、缺少计数器的 HOTP，以及 CLI 显式计数器出码。
-- [ ] **ARCH-REUSE-002 [P1]** 由 `PersonaService` 一次创建完整凭据。桌面、浏览器桥和 CLI 批量导入当前先写加密内容，再补 URL、用户名、备注、标签等元数据。接入完整创建参数，先校验再落库，以完整条目生成创建历史和同步快照。验收时，失败无残留凭据，成功只记录一次创建，返回、历史和同步快照均包含请求提供的元数据。各宿主按原规则选择身份和完成确认。
-- [ ] **ARCH-REUSE-003 [P2]** 共用 CLI 与桌面的备份恢复文件操作，衔接 V1-BACKUP-004。在 Core 统一暂存校验、`.bak`、数据库替换与附件落盘的结果。桌面负责排空连接，CLI 负责提示和确认。验收覆盖旧格式、损坏备份、替换失败和库已替换但附件需要重试。
-- [ ] **ARCH-REUSE-004 [P2]** 共用同步传输类型。先收敛客户端与服务端的 `WireOp`、`WirePayload`、推拉报文，并沿用现有游标编解码。用真实 TCP 互通测试验证现有 JSON、Base64、游标和逐条校验行为。
-- [ ] **ARCH-REUSE-005 [P2]** 缩小 Server、Relay 的构建依赖（ARCH-REUSE-004）。按生产引用迁移可独立共用的协议与日志组件，复查 Relay 的正常依赖树，验收时 Relay 构建无需 Bitcoin、Alloy 等钱包实现依赖，保留同步、配对与原有迁移行为。隔离钱包实现时验证现有凭据类型和已存储数据仍可读取。
-- [ ] **ARCH-REUSE-006 [P3]** 在 CLI crate 内共用命令面和浏览器桥的同步配置及设备身份加载。两端分别处理宿主解锁与错误映射，继续复用 `SyncSession`。验收覆盖缺少令牌、设备未加入、设备身份损坏和正常同步。
-- [ ] **ARCH-REUSE-007 [P3]** 把通用 `ImportPlan` 从 1PUX 模块移到导入公共层，复用现有计划与应用流程。验收覆盖 1PUX 和通用格式的预览、落库与跳过结果。单条凭据一次落库由 ARCH-REUSE-002 跟踪。
-- [ ] **ARCH-REUSE-008 [P3]** 为浏览器桥的 Rust 报文与 TypeScript 客户端共用 JSON 契约样例。验收覆盖可选字段缺省、`null`、错误响应以及请求和响应的现有字段。
+- [x] **ARCH-REUSE-001 [P1]** 统一验证码生成。浏览器桥的 `get_totp` 和桌面会拒绝缺少计数器的 HOTP，移动 FFI 和浏览器复制路径会按时间窗口计算。将桌面、移动和浏览器桥的即时验证码接入 `core/src/crypto/game_token.rs` 的统一分派，移除桥内重复的 Base32 和 HMAC 实现，维持各端的错误与响应契约。验收覆盖普通 TOTP、Steam Guard、厂商绑定令牌、缺少计数器的 HOTP，以及 CLI 显式计数器出码。
+- [x] **ARCH-REUSE-002 [P1]** 由 `PersonaService` 一次创建完整凭据。桌面、浏览器桥和 CLI 批量导入当前先写加密内容，再补 URL、用户名、备注、标签等元数据。接入完整创建参数，先校验再落库，以完整条目生成创建历史和同步快照。验收时，失败无残留凭据，成功只记录一次创建，返回、历史和同步快照均包含请求提供的元数据。各宿主按原规则选择身份和完成确认。
+- [x] **ARCH-REUSE-003 [P2]** 共用 CLI 与桌面的备份恢复文件操作，衔接 V1-BACKUP-004。在 Core 统一暂存校验、`.bak`、数据库替换与附件落盘的结果。桌面负责排空连接，CLI 负责提示和确认。验收覆盖旧格式、损坏备份、替换失败和库已替换但附件需要重试。
+- [x] **ARCH-REUSE-004 [P2]** 共用同步传输类型。先收敛客户端与服务端的 `WireOp`、`WirePayload`、推拉报文，并沿用现有游标编解码。用真实 TCP 互通测试验证现有 JSON、Base64、游标和逐条校验行为。
+- [x] **ARCH-REUSE-005 [P2]** 缩小 Server、Relay 的构建依赖（ARCH-REUSE-004）。按生产引用迁移可独立共用的协议与日志组件，复查 Relay 的正常依赖树，验收时 Relay 构建无需 Bitcoin、Alloy 等钱包实现依赖，保留同步、配对与原有迁移行为。隔离钱包实现时验证现有凭据类型和已存储数据仍可读取。
+- [x] **ARCH-REUSE-006 [P3]** 在 CLI crate 内共用命令面和浏览器桥的同步配置及设备身份加载。两端分别处理宿主解锁与错误映射，继续复用 `SyncSession`。验收覆盖缺少令牌、设备未加入、设备身份损坏和正常同步。
+- [x] **ARCH-REUSE-007 [P3]** 把通用 `ImportPlan` 从 1PUX 模块移到导入公共层，复用现有计划与应用流程。验收覆盖 1PUX 和通用格式的预览、落库与跳过结果。单条凭据一次落库由 ARCH-REUSE-002 跟踪。
+- [x] **ARCH-REUSE-008 [P3]** 为浏览器桥的 Rust 报文与 TypeScript 客户端共用 JSON 契约样例。验收覆盖可选字段缺省、`null`、错误响应以及请求和响应的现有字段。
 
 ### 必拆文件 · 1,000 行及以上
 
@@ -529,43 +529,60 @@ Valve 变体 TOTP（HMAC-SHA1 + 30s + 动态截断 → 31 位值对 26 五次取
 
 #### 第一批 · 凭据、验证码与浏览器桥
 
-- [ ] **LAY-059 [P1]** `core/src/service/credentials.rs`（1,144 行）。按查询与元数据、新建与修改、敏感操作授权、历史恢复和扩展字段组织模块。保持同一操作的授权、写入与副作用顺序。涉及写入语义的调整见 ARCH-REUSE-002。
-- [ ] **LAY-060 [P1]** `cli/src/commands/bridge/mod.rs`（1,383 行）。入口负责帧读写和请求分派。把配对、填充与复制、条目详情和 Passkey 等分支移到对应处理器，保留报文、分派顺序和授权行为。验证码行为调整见 ARCH-REUSE-001。
-- [ ] **LAY-061 [P1]** `mobile/rust/src/business.rs`（1,237 行）。先迁出内联测试，再按身份、凭据、验证码拆分。验收现有 C ABI、JNI 接线与 JSON 信封兼容。
-- [ ] **LAY-062 [P2]** `core/src/service/tests/credentials.rs`（2,058 行）。按 CRUD、敏感操作门禁、历史恢复和元数据拆分，复用现有测试夹具。
+- [x] **LAY-059 [P1]** `core/src/service/credentials.rs`（1,144 行）。按查询与元数据、新建与修改、敏感操作授权、历史恢复和扩展字段组织模块。保持同一操作的授权、写入与副作用顺序。涉及写入语义的调整见 ARCH-REUSE-002。原入口拆后 12 行。
+- [x] **LAY-060 [P1]** `cli/src/commands/bridge/mod.rs`（1,383 行）。入口负责帧读写和请求分派。把配对、填充与复制、条目详情和 Passkey 等分支移到对应处理器，保留报文、分派顺序和授权行为。验证码行为调整见 ARCH-REUSE-001。原入口拆后 516 行。
+- [x] **LAY-061 [P1]** `mobile/rust/src/business.rs`（1,237 行）。先迁出内联测试，再按身份、凭据、验证码拆分。验收现有 C ABI、JNI 接线与 JSON 信封兼容。原入口拆后 92 行。
+- [x] **LAY-062 [P2]** `core/src/service/tests/credentials.rs`（2,058 行）。按 CRUD、敏感操作门禁、历史恢复和元数据拆分，复用现有测试夹具。原入口拆后 8 行。
 
 #### 第二批 · 浏览器与桌面同步
 
-- [ ] **LAY-063 [P1]** `browser/chromium-extension/src/popup.ts`（3,045 行）。沿用已有详情、筛选和导航模块，拆出连接与配对、密码生成、本地与云端库、条目表单、账户和 Watchtower。入口负责启动、区域切换和组装。
-- [ ] **LAY-064 [P1]** `desktop/src-tauri/src/commands/sync.rs`（2,050 行）。按配置、设备管理、授权与撤销、同步会话与冲突、配对拆分。验证 Tauri 命令注册，以及 HTTP 和云盘两条同步路径。
-- [ ] **LAY-065 [P2]** `browser/chromium-extension/src/nativeBridge.ts`（1,296 行）。拆分传输、配对与请求签名、按业务分组的请求和响应类型。原入口集中导出，验证 Chromium 与 Safari 使用的报文边界。
-- [ ] **LAY-066 [P2]** `browser/chromium-extension/src/background.ts`（1,063 行）。拆出菜单、状态与存储、自动填充、Passkey、条目写入等处理器。入口集中注册事件和消息分派。
+- [x] **LAY-063 [P1]** `browser/chromium-extension/src/popup.ts`（3,045 行）。沿用已有详情、筛选和导航模块，拆出连接与配对、密码生成、本地与云端库、条目表单、账户和 Watchtower。入口负责启动、区域切换和组装。原入口拆后 73 行。
+- [x] **LAY-064 [P1]** `desktop/src-tauri/src/commands/sync.rs`（2,050 行）。按配置、设备管理、授权与撤销、同步会话与冲突、配对拆分。验证 Tauri 命令注册，以及 HTTP 和云盘两条同步路径。原入口拆后 25 行。
+- [x] **LAY-065 [P2]** `browser/chromium-extension/src/nativeBridge.ts`（1,296 行）。拆分传输、配对与请求签名、按业务分组的请求和响应类型。原入口集中导出，验证 Chromium 与 Safari 使用的报文边界。原入口拆后 116 行。
+- [x] **LAY-066 [P2]** `browser/chromium-extension/src/background.ts`（1,063 行）。拆出菜单、状态与存储、自动填充、Passkey、条目写入等处理器。入口集中注册事件和消息分派。原入口拆后 366 行。
 
 #### 后续批次 · Core、服务端、CLI 和桌面命令
 
-- [ ] **LAY-067 [P2]** `server/src/api/number_matching.rs`（1,491 行）。先迁出内联测试，再按挑战、响应、限流与告警的职责整理。验证 HTTP 路由和审批流程。
-- [ ] **LAY-068 [P2]** `core/src/authz.rs`（1,287 行）。先迁出内联测试，再区分类型、分级策略和各主体的裁决规则。集中保留统一授权入口，验证主体权限与审计结果。
-- [ ] **LAY-069 [P2]** `cli/src/commands/connect.rs`（1,284 行）。按参数、令牌管理、服务及传输拆分并迁出内联测试。验证 TCP、Unix socket 和按平台注册的可用选项。
-- [ ] **LAY-070 [P2]** `cli/src/commands/wallet/commands.rs`（1,197 行）。按钱包生命周期、导入导出、地址与交易、口令轮换拆分处理器，集中保留参数分派并复用现有 PSBT 模块。
-- [ ] **LAY-071 [P2]** `cli/src/commands/add.rs`（1,031 行）。迁出内联测试，按交互收集、验证、保存和激活组织流程。验证交互和非交互入口。
-- [ ] **LAY-072 [P2]** `desktop/src-tauri/src/commands/wallet.rs`（1,001 行）。按助记词与钱包管理、地址、导入导出、交易签名拆分。验证命令注册、请求与响应格式及确认流程。
+- [x] **LAY-067 [P2]** `server/src/api/number_matching.rs`（1,491 行）。先迁出内联测试，再按挑战、响应、限流与告警的职责整理。验证 HTTP 路由和审批流程。原入口拆后 100 行。
+- [x] **LAY-068 [P2]** `core/src/authz.rs`（1,287 行）。先迁出内联测试，再区分类型、分级策略和各主体的裁决规则。集中保留统一授权入口，验证主体权限与审计结果。原入口拆后 132 行。
+- [x] **LAY-069 [P2]** `cli/src/commands/connect.rs`（1,284 行）。按参数、令牌管理、服务及传输拆分并迁出内联测试。验证 TCP、Unix socket 和按平台注册的可用选项。原入口拆后 181 行。
+- [x] **LAY-070 [P2]** `cli/src/commands/wallet/commands.rs`（1,197 行）。按钱包生命周期、导入导出、地址与交易、口令轮换拆分处理器，集中保留参数分派并复用现有 PSBT 模块。原入口拆后 510 行。
+- [x] **LAY-071 [P2]** `cli/src/commands/add.rs`（1,031 行）。迁出内联测试，按交互收集、验证、保存和激活组织流程。验证交互和非交互入口。原入口拆后 127 行。
+- [x] **LAY-072 [P2]** `desktop/src-tauri/src/commands/wallet.rs`（1,001 行）。按助记词与钱包管理、地址、导入导出、交易签名拆分。验证命令注册、请求与响应格式及确认流程。原入口拆后 13 行。
 
 #### 后续批次 · 测试和夹具
 
-- [ ] **LAY-073 [P2]** `desktop/src/components/SettingsModal.test.tsx`（2,864 行）。按通用设置、身份、同步、旅行模式等面板划分，复用 IPC mock 与渲染辅助。
-- [ ] **LAY-074 [P2]** `cli/tests/qa_multiclient.rs`（2,360 行）。按身份与会话、Connect、并发与长时运行、备份恢复分组。保留 `qa_multiclient` 测试目标，共用进程及临时库夹具。
-- [ ] **LAY-075 [P2]** `cli/src/commands/wallet/integration.rs`（2,266 行）。按钱包管理、导入导出、交易签名、口令轮换、PSBT 拆分，共用进程环境锁和夹具。
-- [ ] **LAY-076 [P2]** `core/src/service/tests/session.rs`（1,427 行）。按共享会话、自动锁、敏感操作复验、活动身份和监控生命周期分组。
-- [ ] **LAY-077 [P2]** `core/src/service/tests/connect.rs`（1,092 行）。按令牌生命周期、范围与能力、锁定、审计分组，落地时复核已有在途变更。
-- [ ] **LAY-078 [P2]** `core/src/service/tests/auth.rs`（1,042 行）。按用户与认证、旧库 KDF 升级、主密码轮换、根密钥保护分组。
-- [ ] **LAY-079 [P2]** `desktop/src/utils/api.test.ts`（1,026 行）。按现有 API 子模块组织契约测试，共用 invoke mock。
-- [ ] **LAY-080 [P2]** `desktop/src-tauri/src/command_layer_tests/identity.rs`（1,015 行）。按身份 CRUD、活动身份和切换行为分组，对照现有 `identity_auth` 和 `identity_init` 套件归位。
-- [ ] **LAY-081 [P2]** `desktop/src-tauri/src/command_layer_tests/mod.rs`（1,007 行）。按 MockRuntime、凭据与身份夹具、网络模拟服务、平台环境锁组织测试辅助，保留既有测试进程隔离。
-- [ ] **LAY-082 [P2]** `desktop/src-tauri/src/command_layer_tests/credential_crud.rs`（1,006 行）。按创建与类型矩阵、元数据更新、列表与删除行为拆分，对照现有明文和附件套件归位。
+- [x] **LAY-073 [P2]** `desktop/src/components/SettingsModal.test.tsx`（2,864 行）。按通用设置、身份、同步、旅行模式等面板划分，复用 IPC mock 与渲染辅助。拆为 9 个测试文件，最长 433 行。
+- [x] **LAY-074 [P2]** `cli/tests/qa_multiclient.rs`（2,360 行）。按身份与会话、Connect、并发与长时运行、备份恢复分组。保留 `qa_multiclient` 测试目标，共用进程及临时库夹具。原入口拆后 492 行。
+- [x] **LAY-075 [P2]** `cli/src/commands/wallet/integration.rs`（2,266 行）。按钱包管理、导入导出、交易签名、口令轮换、PSBT 拆分，共用进程环境锁和夹具。原入口拆后 191 行。
+- [x] **LAY-076 [P2]** `core/src/service/tests/session.rs`（1,427 行）。按共享会话、自动锁、敏感操作复验、活动身份和监控生命周期分组。原入口拆后 8 行。
+- [x] **LAY-077 [P2]** `core/src/service/tests/connect.rs`（1,092 行）。按令牌生命周期、范围与能力、锁定、审计分组，落地时复核已有在途变更。原入口拆后 215 行。
+- [x] **LAY-078 [P2]** `core/src/service/tests/auth.rs`（1,042 行）。按用户与认证、旧库 KDF 升级、主密码轮换、根密钥保护分组。原入口拆后 7 行。
+- [x] **LAY-079 [P2]** `desktop/src/utils/api.test.ts`（1,026 行）。按现有 API 子模块组织契约测试，共用 invoke mock。拆为 6 个测试文件，最长 214 行。
+- [x] **LAY-080 [P2]** `desktop/src-tauri/src/command_layer_tests/identity.rs`（1,015 行）。按身份 CRUD、活动身份和切换行为分组，对照现有 `identity_auth` 和 `identity_init` 套件归位。原入口拆后 175 行。
+- [x] **LAY-081 [P2]** `desktop/src-tauri/src/command_layer_tests/mod.rs`（1,007 行）。按 MockRuntime、凭据与身份夹具、网络模拟服务、平台环境锁组织测试辅助，保留既有测试进程隔离。原入口拆后 597 行。
+- [x] **LAY-082 [P2]** `desktop/src-tauri/src/command_layer_tests/credential_crud.rs`（1,006 行）。按创建与类型矩阵、元数据更新、列表与删除行为拆分，对照现有明文和附件套件归位。原入口拆后 105 行。
 
 ### 验收与下一批
 
-- [ ] **LAY-083 [P2]** 复查 800–999 行候选（基线 28 个）。优先处理混合业务职责、含大段内联测试或拆分后重新变大的入口。根据复查结果登记独立任务。
-- [ ] **LAY-084 [P2]** 汇总必拆文件的拆前和拆后行数、职责归属及测试结果。确认接口、IPC、FFI、存储格式和迁移兼容，保存相应的 Rust 模块测试、扩展 typecheck 与测试、桌面命令层和移动 Rust 桥的验证记录。平台构建与实机结果按实际证据登记。
+- [x] **LAY-083 [P2]** 复查 800–999 行候选（基线 28 个）。优先处理混合业务职责、含大段内联测试或拆分后重新变大的入口。根据复查结果登记独立任务。
+  本轮复查确认仍有 28 个文件在 800–999 行。下一轮先跟踪以下职责混合明显的文件，其余按功能迭代复查。
+
+  - [ ] **LAY-085 [P2]** `desktop/src-tauri/src/quick_access.rs`（999 行）。拆分快捷键注册、窗口与原生填充目标生命周期、内联测试。验证普通快捷入口和生成器热键。
+  - [ ] **LAY-086 [P2]** `core/src/sync/engine.rs`（970 行）。先迁出内存传输和引擎用例，再评估推、拉、游标与冲突处理是否需要各自模块。用真实同步和内存引擎回归验收。
+  - [ ] **LAY-087 [P2]** `core/src/service/session.rs`（966 行）。按进程内解锁与自动锁、共享会话行、身份切换和重认证门禁复查。按完整操作拆分，验证锁定与审计顺序。
+  - [ ] **LAY-088 [P2]** `desktop/src-tauri/src/passkey_bridge.rs`（962 行）。拆出 Unix Socket 传输、审批请求与前端交互、内联回归。结合系统支持矩阵验证条件编译。
+
+- [x] **LAY-084 [P2]** 汇总必拆文件的拆前和拆后行数、职责归属及测试结果。确认接口、IPC、FFI、存储格式和迁移兼容，保存相应的 Rust 模块测试、扩展 typecheck 与测试、桌面命令层和移动 Rust 桥的验证记录。平台构建与实机结果按实际证据登记。
 
 审核阶段已核对 Cargo 依赖和关键调用链，定向 OTP 测试 16 项通过。全量测试、跨平台实机和包体测量留待对应工单验收。
+
+
+本轮实施记录（2026-12-05）。24 个必拆文件均已降到千行以下，复扫的一方源码和测试中没有达到 1,000 行的文件。浏览器 `popup.ts` 从 3,045 行降至 73 行，`nativeBridge.ts` 从 1,296 行降至 116 行，`background.ts` 从 1,063 行降至 366 行。CLI Bridge 入口与桌面同步入口分别保留协议分派和命令导出。
+
+验证码计算和凭据创建已接入统一入口，创建测试覆盖失败无残留与成功时的完整历史、同步快照。备份恢复共用验证、同目录暂存与替换，附件失败时保留已恢复库并报告待补齐状态。同步推拉类型和游标、日志格式化实现共用 `persona-shared`。独立构建 Relay 的正常依赖树不含 Core、Bitcoin 或 Alloy。Relay 在只运行自身迁移的数据库中也可撤销设备。
+
+
+本轮验证。根工作区与桌面 Rust 的全目标编译检查、Fuzz 工作区检查、Rust 格式检查、Chromium 构建和桌面 TypeScript 检查通过。扩展 477 项测试、桌面前端 115 项相关测试通过，Chromium 无头烟测打开了普通条目和银行卡的新建表单。60 项 Rust 定向回归通过，覆盖 OTP、凭据创建、备份恢复、共享日志与游标、Relay 撤销以及真实 TCP 双设备同步。桌面前端因现有 pnpm 锁文件包含重复键和缺失的依赖快照，使用单独安装的桌面依赖验证。Windows、macOS、iOS 和鸿蒙未做实机验收。
+
+根工作区严格 Clippy 报告了原有未提交的 Connect 审计函数 `log_connect_token_event` 的参数数量告警。仅放宽 `too_many_arguments` 后，根工作区全目标与全特性 Clippy 通过。桌面 Rust 严格 Clippy 通过。

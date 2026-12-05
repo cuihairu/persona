@@ -66,6 +66,11 @@ pub fn generate_game_token_code_now(data: &GameTokenData) -> Result<GameTokenCod
     generate_game_token_code_at(data, chrono::Utc::now())
 }
 
+/// An HOTP credential requires its caller to supply an explicit counter.
+#[derive(Debug, thiserror::Error)]
+#[error("HOTP entries are counter-based and need an explicit counter — use `persona totp code <id> --counter N`")]
+pub struct ExplicitOtpCounterRequired;
+
 /// Generate the current token code from credential data: TwoFactor uses RFC
 /// TOTP, GameToken goes through the vendor dispatcher
 pub fn generate_code_now(data: &CredentialData) -> Result<GameTokenCode> {
@@ -85,7 +90,7 @@ pub fn generate_code_at(
             // instead of silently generating a wrong code against a time window
             // (the fail-closed stance described in the module header).
             if t.hotp.unwrap_or(false) {
-                bail!("HOTP entries are counter-based and need an explicit counter — use `persona totp code <id> --counter N`");
+                return Err(ExplicitOtpCounterRequired.into());
             }
             let c = super::totp::totp_at(t, at)?;
             Ok(GameTokenCode {
@@ -205,7 +210,7 @@ mod tests {
         let data = CredentialData::TwoFactor(hotp_data);
         let err = generate_code_now(&data)
             .expect_err("counter-based HOTP must not go through time windows");
-        assert!(err.to_string().contains("counter-based"));
+        assert!(err.is::<ExplicitOtpCounterRequired>());
         assert!(err.to_string().contains("--counter"));
     }
 

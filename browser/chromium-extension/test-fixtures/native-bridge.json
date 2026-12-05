@@ -1,0 +1,26 @@
+[
+  {
+    "name": "optional fields omitted",
+    "request": { "type": "status" },
+    "response": { "type": "status_response", "ok": true, "payload": { "locked": true } }
+  },
+  {
+    "name": "null correlation and payload fields",
+    "request": { "type": "status", "request_id": null, "payload": null, "auth": null },
+    "response": {
+      "type": "status_response",
+      "ok": true,
+      "payload": { "locked": true, "active_identity": null }
+    }
+  },
+  {
+    "name": "error with a correlation ID",
+    "request": { "type": "unsupported_action", "request_id": "contract-1", "payload": {} },
+    "response": {
+      "type": "error",
+      "request_id": "contract-1",
+      "ok": false,
+      "error": "unknown_type: unsupported_action"
+    }
+  }
+]

@@ -26,6 +26,7 @@ pub use state::AppState;
 
 /// Build the application router (full surface: events/backups/auth/
 /// accounts/sync/pairing + the OIDC provider face). `persona-server` entry.
+#[cfg(feature = "full")]
 pub fn build_router(state: AppState) -> Router {
     // Browser face nests at /oidc/* and the discovery documents sit at the
     // server ROOT (the issuer URL in /.well-known/openid-configuration is
@@ -48,6 +49,10 @@ pub fn build_router(state: AppState) -> Router {
 /// event surfaces are absent by construction (the relay crate never
 /// serves them).
 pub fn build_relay_router(state: AppState) -> Router {
+    // Both binaries may be built together with the full feature enabled.
+    // The relay still has only the static bearer identities and relay schema.
+    #[cfg(feature = "full")]
+    let state = AppState { srp: None, ..state };
     let api = Router::new()
         .nest("/sync", sync_routes(&state))
         .nest("/pairing", pairing_routes());
@@ -62,6 +67,7 @@ pub fn build_relay_router(state: AppState) -> Router {
 /// inside the decompression layer it becomes the "post-decompression plaintext"
 /// limit (guards against decompression bombs and also covers chunked requests
 /// without Content-Length).
+#[cfg(feature = "full")]
 fn full_api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/events", post(api::ingest).get(api::query))
@@ -253,6 +259,7 @@ fn sync_routes(state: &AppState) -> Router<AppState> {
 /// Bearer-gated like the sync routes — verification and throttling key on a device
 /// identity, unlike the account-less pairing relay. No decompression layer (payloads
 /// are small sealed blobs); 64 KiB body limit is far above any legitimate challenge.
+#[cfg(feature = "full")]
 fn nm_routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/pubkey", put(api::nm_enroll_key))
@@ -354,7 +361,7 @@ async fn health_check() -> &'static str {
     "OK"
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 pub(crate) mod test_support {
     use super::*;
     use axum::http::{Request as HttpRequest, StatusCode};
@@ -501,7 +508,7 @@ pub(crate) mod test_support {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod tests {
     use super::test_support::*;
     use super::{build_relay_router, state};

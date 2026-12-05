@@ -63,17 +63,7 @@ pub(super) type BridgeSyncSession =
 pub(super) async fn open_bridge_sync_session(
     db_path: &Path,
 ) -> Result<(BridgeSyncSession, PersonaService)> {
-    let server_url = read_sync_server_url(db_path).await?;
-    let db_key = db_path.to_string_lossy().to_string();
-    let token = read_keyring_entry(KEYRING_SERVICE_SYNC_TOKEN, &db_key)?
-        .filter(|t| !t.trim().is_empty())
-        .ok_or_else(|| anyhow!("sync_not_configured: sync server token is not set"))?;
-    let identity_raw = read_keyring_entry(KEYRING_SERVICE_DEVICE_IDENTITY, &db_key)?
-        .ok_or_else(|| anyhow!("sync_not_joined: this vault has not joined sync"))?;
-    let identity = persona_core::sync::device::DeviceIdentity::from_stored_json(&identity_raw)
-        .map_err(|e| {
-            anyhow!("sync_identity_corrupted: stored device identity is unreadable: {e}")
-        })?;
+    let connection = read_remote_connection(db_path).await?;
 
     let (service, _) = open_unlocked_service(db_path).await?;
     let db = open_db(db_path).await?;
@@ -85,9 +75,9 @@ pub(super) async fn open_bridge_sync_session(
         .map_err(|e| anyhow!("sync_session_failed: travel mode check failed: {e}"))?;
     let session = persona_core::sync::runtime::SyncSession::open(
         &db,
-        &identity,
-        &server_url,
-        &token,
+        &connection.identity,
+        &connection.server_url,
+        &connection.token,
         Box::new(move || travel_active),
     )
     .await

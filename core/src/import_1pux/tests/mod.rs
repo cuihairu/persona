@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::{CredentialData, CredentialType, SecurityLevel};
 
 use serde_json::json;
 use std::io::{Cursor, Write};

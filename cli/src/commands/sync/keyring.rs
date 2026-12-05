@@ -23,6 +23,38 @@ pub const KEYRING_SERVICE_DEVICE_IDENTITY: &str = "persona-device";
 /// The sync group key (zero-account pairing enrollment; value = hex of the 32-byte group key)
 pub const KEYRING_SERVICE_SYNC_GROUP: &str = "persona-sync-group";
 
+/// Connection data loaded in the same order for the CLI and native bridge.
+pub(crate) struct RemoteSyncConnection {
+    pub server_url: String,
+    pub token: String,
+    pub identity: DeviceIdentity,
+}
+
+pub(crate) async fn read_remote_connection(db_path: &Path) -> Result<RemoteSyncConnection> {
+    let server_url = read_sync_server_url(db_path).await?;
+    let account = db_path.to_string_lossy();
+    resolve_remote_connection(server_url, |service| read_entry(service, &account))
+}
+
+fn resolve_remote_connection(
+    server_url: String,
+    read: impl Fn(&str) -> Result<Option<String>>,
+) -> Result<RemoteSyncConnection> {
+    let token = read(KEYRING_SERVICE_SYNC_TOKEN)?
+        .filter(|token| !token.trim().is_empty())
+        .ok_or_else(|| anyhow!("sync_not_configured: sync server token is not set"))?;
+    let stored_identity = read(KEYRING_SERVICE_DEVICE_IDENTITY)?
+        .ok_or_else(|| anyhow!("sync_not_joined: this vault has not joined sync"))?;
+    let identity = DeviceIdentity::from_stored_json(&stored_identity).map_err(|error| {
+        anyhow!("sync_identity_corrupted: stored device identity is unreadable: {error}")
+    })?;
+    Ok(RemoteSyncConnection {
+        server_url,
+        token,
+        identity,
+    })
+}
+
 /// Read a keyring entry. A missing entry → `None`; the secret service being unavailable →
 /// error, **not** "unconfigured" — fail-closed: misreporting a broken keyring as "not
 /// joined to sync" would steer debugging in the wrong direction.
@@ -126,4 +158,37 @@ pub fn group_key_from_hex(value: &str) -> Option<[u8; 32]> {
         out[i] = ((hi << 4) | lo) as u8;
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::*;
+
+    #[test]
+    fn remote_connection_preserves_missing_and_invalid_keyring_errors() {
+        let url = "https://sync.example.com".to_string();
+        let stored = DeviceIdentity::generate("test device").unwrap();
+        let load = |token: Option<&str>, identity: Option<&str>| {
+            resolve_remote_connection(url.clone(), |service| match service {
+                KEYRING_SERVICE_SYNC_TOKEN => Ok(token.map(str::to_owned)),
+                KEYRING_SERVICE_DEVICE_IDENTITY => Ok(identity.map(str::to_owned)),
+                _ => panic!("unexpected keyring entry"),
+            })
+        };
+        for (token, identity, expected) in [
+            (None, None, "sync_not_configured:"),
+            (Some(" "), None, "sync_not_configured:"),
+            (Some("token"), None, "sync_not_joined:"),
+            (Some("token"), Some("invalid"), "sync_identity_corrupted:"),
+        ] {
+            let error = load(token, identity)
+                .err()
+                .expect("keyring input must fail");
+            assert!(error.to_string().starts_with(expected), "{error}");
+        }
+        let connection = load(Some("token"), Some(&stored.to_stored_json())).unwrap();
+        assert_eq!(connection.server_url, url);
+        assert_eq!(connection.token, "token");
+        assert_eq!(connection.identity.device_id, stored.device_id);
+    }
 }

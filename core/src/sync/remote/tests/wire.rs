@@ -43,7 +43,7 @@ fn corrupt_entries_are_skipped_not_fatal() {
     wire.payload = None;
     assert!(op_from_wire(to_in(wire)).is_none());
     let mut wire = op_to_wire(&sample_delete());
-    wire.payload = Some(WirePayloadOut {
+    wire.payload = Some(persona_shared::sync::WirePayload {
         ciphertext: "AAAA".to_string(),
         wrapped_item_key: "AAAA".to_string(),
     });

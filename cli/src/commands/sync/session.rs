@@ -10,7 +10,6 @@
 
 use anyhow::{anyhow, Result};
 use persona_core::storage::Database;
-use persona_core::sync::device::DeviceIdentity;
 use persona_core::sync::remote::HttpSyncRemote;
 use persona_core::sync::runtime::SyncSession;
 use persona_core::PersonaService;
@@ -31,16 +30,7 @@ pub(crate) async fn open_sync_session(
     ui: &dyn PromptUi,
 ) -> Result<(CliSyncSession, PersonaService)> {
     let db_path = config.get_database_path();
-    let server_url = keyring::read_sync_server_url(&db_path).await?;
-    let db_key = db_path.to_string_lossy().to_string();
-    let token = keyring::read_entry(keyring::KEYRING_SERVICE_SYNC_TOKEN, &db_key)?
-        .filter(|t| !t.trim().is_empty())
-        .ok_or_else(|| anyhow!("sync_not_configured: sync server token is not set"))?;
-    let identity_raw = keyring::read_entry(keyring::KEYRING_SERVICE_DEVICE_IDENTITY, &db_key)?
-        .ok_or_else(|| anyhow!("sync_not_joined: this vault has not joined sync"))?;
-    let identity = DeviceIdentity::from_stored_json(&identity_raw).map_err(|e| {
-        anyhow!("sync_identity_corrupted: stored device identity is unreadable: {e}")
-    })?;
+    let connection = keyring::read_remote_connection(&db_path).await?;
 
     let service = open_unlocked(config, ui).await?;
     let db = Database::from_file(&db_path)
@@ -56,9 +46,9 @@ pub(crate) async fn open_sync_session(
         .map_err(|e| anyhow!("sync_session_failed: travel mode check failed: {e}"))?;
     let session = SyncSession::open(
         &db,
-        &identity,
-        &server_url,
-        &token,
+        &connection.identity,
+        &connection.server_url,
+        &connection.token,
         Box::new(move || travel_active),
     )
     .await

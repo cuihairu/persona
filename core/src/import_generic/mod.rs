@@ -24,7 +24,7 @@
 
 use anyhow::Result;
 
-use crate::import_1pux::ImportPlan;
+use crate::import_plan::ImportPlan;
 
 mod bitwarden;
 mod csv;

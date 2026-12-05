@@ -390,3 +390,51 @@ pub(super) fn origin_to_site_host(origin: &str) -> Result<String> {
         other => Err(anyhow!("unsupported_origin: {other}")),
     }
 }
+
+pub(super) async fn handle_hello(
+    state_dir: &Path,
+    req: BridgeRequest,
+) -> Result<BridgeResponse<serde_json::Value>> {
+    let parsed: HelloPayload =
+        serde_json::from_value(req.payload).context("invalid payload for hello")?;
+
+    let require_pairing = std::env::var("PERSONA_BRIDGE_REQUIRE_PAIRING")
+        .map(|v| v != "0" && v.to_lowercase() != "false")
+        .unwrap_or(true);
+
+    let client_instance_id = parsed.client_instance_id.clone().unwrap_or_default();
+
+    let session = if require_pairing && !client_instance_id.is_empty() {
+        ensure_session(state_dir, &parsed.extension_id, &client_instance_id)?
+    } else {
+        None
+    };
+
+    // Detect running desktop/cli Connect server for unlock linkage.
+    let connect_port = detect_connect_server().await;
+
+    let payload = serde_json::json!({
+        "server_version": "0.1.0",
+        "protocol_version": 11,
+        "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "update_item", "create_item", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now", "check_breaches", "list_attachments", "download_attachment", "delete_attachment", "list_attachment_items", "list_items"],
+        "pairing_required": require_pairing && session.is_none(),
+        "paired": session.is_some(),
+        "session_id": session.as_ref().map(|s| s.session_id.clone()),
+        "session_expires_at_ms": session.as_ref().map(|s| s.expires_at_ms),
+        "connect_available": connect_port.is_some(),
+        "connect_port": connect_port,
+    });
+    Ok(ok(req.request_id, "hello_response", payload))
+}
+
+pub(super) async fn handle_status(
+    db_path: &Path,
+    req: BridgeRequest,
+) -> Result<BridgeResponse<serde_json::Value>> {
+    let (locked, active_identity) = compute_status(db_path).await?;
+    let payload = serde_json::json!({
+        "locked": locked,
+        "active_identity": active_identity
+    });
+    Ok(ok(req.request_id, "status_response", payload))
+}

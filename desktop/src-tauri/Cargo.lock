@@ -5093,6 +5093,7 @@ dependencies = [
  "num-bigint 0.5.1",
  "p256",
  "pbkdf2",
+ "persona-shared",
  "pkcs1",
  "pkcs8 0.11.0",
  "rand 0.10.3",
@@ -5116,7 +5117,6 @@ dependencies = [
  "tokio",
  "toml 1.1.6+spec-1.1.0",
  "tracing",
- "tracing-subscriber",
  "url",
  "uuid",
  "x25519-dalek",
@@ -5178,6 +5178,19 @@ dependencies = [
  "tokio",
  "uuid",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "persona-shared"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

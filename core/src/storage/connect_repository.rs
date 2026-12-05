@@ -73,6 +73,24 @@ impl ConnectTokenRepository {
         }
     }
 
+    /// Lookup by id; a miss returns `None`. Management-plane audit
+    /// (`V1-AUDIT-004`) fetches the row before revoking so the revocation
+    /// record carries the token's stable subject identifiers.
+    pub async fn find_by_id(&self, id: &Uuid) -> PersonaResult<Option<ConnectTokenRow>> {
+        let row = sqlx::query(
+            "SELECT id, label, hash, fingerprint, scope, principal, created_at, last_used_at, revoked_at, expires_at
+             FROM connect_tokens WHERE id = ?",
+        )
+        .bind(id.to_string())
+        .fetch_optional(self.db.pool())
+        .await
+        .map_err(|e| PersonaError::Database(e.to_string()))?;
+        match row {
+            Some(row) => Ok(Some(row_to_token(&row)?)),
+            None => Ok(None),
+        }
+    }
+
     /// Update `last_used_at`; callers are responsible for throttling
     /// (DR-2: count per request, persist in batches).
     pub async fn touch_last_used(&self, id: &Uuid, now: DateTime<Utc>) -> PersonaResult<()> {

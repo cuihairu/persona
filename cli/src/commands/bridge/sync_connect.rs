@@ -5,10 +5,8 @@ use super::*;
 /// entry, and renaming it breaks the chain).
 /// Single source: CLI `persona sync` and the extension bridge share `commands::sync::keyring`;
 /// this module only forwards, avoiding divergence between the two.
-pub(super) use crate::commands::sync::keyring::read_entry as read_keyring_entry;
 pub(super) use crate::commands::sync::keyring::{
-    open_own_group_key, read_sync_server_url, KEYRING_SERVICE_DEVICE_IDENTITY,
-    KEYRING_SERVICE_SYNC_TOKEN,
+    open_own_group_key, read_remote_connection, read_sync_server_url,
 };
 
 #[derive(Debug, Deserialize)]
@@ -33,31 +31,22 @@ pub(super) struct SyncConnectPayload {
 }
 
 pub(super) async fn run_sync_connect(db_path: &Path) -> Result<SyncConnectPayload> {
-    let server_url = read_sync_server_url(db_path).await?;
-    let db_key = db_path.to_string_lossy().to_string();
-    let token = read_keyring_entry(KEYRING_SERVICE_SYNC_TOKEN, &db_key)?
-        .filter(|t| !t.trim().is_empty())
-        .ok_or_else(|| anyhow!("sync_not_configured: sync server token is not set"))?;
-    let identity_raw = read_keyring_entry(KEYRING_SERVICE_DEVICE_IDENTITY, &db_key)?
-        .ok_or_else(|| anyhow!("sync_not_joined: this vault has not joined sync"))?;
-    let identity = persona_core::sync::device::DeviceIdentity::from_stored_json(&identity_raw)
-        .map_err(|e| {
-            anyhow!("sync_identity_corrupted: stored device identity is unreadable: {e}")
-        })?;
+    let connection = read_remote_connection(db_path).await?;
 
-    let admin = persona_core::sync::remote::SyncAdminApi::new(&server_url, &token)
-        .map_err(|e| anyhow!("sync_not_configured: invalid sync server configuration: {e}"))?;
+    let admin =
+        persona_core::sync::remote::SyncAdminApi::new(&connection.server_url, &connection.token)
+            .map_err(|e| anyhow!("sync_not_configured: invalid sync server configuration: {e}"))?;
     let entries = admin
         .group_keys()
         .await
         .map_err(|e| anyhow!("sync_server_unreachable: {e}"))?;
-    let group_key = open_own_group_key(&entries, &identity)?;
+    let group_key = open_own_group_key(&entries, &connection.identity)?;
 
     Ok(SyncConnectPayload {
-        server_url,
-        token,
-        device_id: identity.device_id.to_string(),
-        device_name: identity.device_name,
+        server_url: connection.server_url,
+        token: connection.token,
+        device_id: connection.identity.device_id.to_string(),
+        device_name: connection.identity.device_name,
         group_key_hex: hex::encode(group_key),
     })
 }

@@ -4,6 +4,8 @@
  * verifying the canonical JSON key ordering (aligned with the Rust implementation in cli bridge.rs).
  */
 import { createHmac, webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { TextEncoder as NodeTextEncoder } from 'node:util';
 import {
     sendNativeMessage,
@@ -173,6 +175,16 @@ function authedCall(kind: string): NativeCall {
 }
 
 describe('sendNativeMessage', () => {
+    const contractCases = JSON.parse(readFileSync(
+        join(__dirname, '../test-fixtures/native-bridge.json'), 'utf8'
+    )) as { name: string; request: Record<string, unknown>; response: NativeBridgeResponse }[];
+
+    it.each(contractCases)('preserves $name on the native wire', async ({ request, response }) => {
+        mock.setResponder(() => response);
+        expect(await sendNativeMessage(request)).toEqual(response);
+        expect(mock.calls[0].message).toEqual(request);
+    });
+
     it('resolves the raw response on the default host', async () => {
         mock.setResponder(() => ({ ok: true, payload: { locked: true } }));
         const response = await sendNativeMessage<{ locked: boolean }>({

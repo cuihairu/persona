@@ -4,9 +4,8 @@
 
 use std::collections::HashMap;
 
-use crate::import_1pux::{
-    parse_totp_value, ImportPlan, PlannedCredential, PlannedIdentity, SkippedItem,
-};
+use crate::import_1pux::parse_totp_value;
+use crate::import_plan::{ImportPlan, PlannedCredential, PlannedIdentity, SkippedItem};
 use crate::models::credential::{
     CredentialData, CredentialType, PasswordCredentialData, SecurityLevel,
 };

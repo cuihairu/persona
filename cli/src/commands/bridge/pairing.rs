@@ -335,3 +335,38 @@ pub(super) fn finalize_pairing(
     out.session = Some(session);
     Ok(out)
 }
+
+pub(super) async fn handle_pairing_request(
+    state_dir: &Path,
+    req: BridgeRequest,
+) -> Result<BridgeResponse<serde_json::Value>> {
+    let parsed: PairingRequestPayload =
+        serde_json::from_value(req.payload).context("invalid payload for pairing_request")?;
+    let pending = create_pairing_request(state_dir, parsed)?;
+    let payload = serde_json::json!({
+        "code": pending.code,
+        "expires_at_ms": pending.expires_at_ms,
+        "approval_command": format!("persona bridge --approve-code {}", pending.code),
+    });
+    Ok(ok(req.request_id, "pairing_response", payload))
+}
+
+pub(super) async fn handle_pairing_finalize(
+    state_dir: &Path,
+    req: BridgeRequest,
+) -> Result<BridgeResponse<serde_json::Value>> {
+    let parsed: PairingFinalizePayload =
+        serde_json::from_value(req.payload).context("invalid payload for pairing_finalize")?;
+    let pairing = finalize_pairing(state_dir, parsed)?;
+    let session = pairing
+        .session
+        .as_ref()
+        .ok_or_else(|| anyhow!("internal_error: missing session after pairing"))?;
+    let payload = serde_json::json!({
+        "paired": true,
+        "pairing_key_b64": pairing.key_b64,
+        "session_id": session.session_id,
+        "session_expires_at_ms": session.expires_at_ms,
+    });
+    Ok(ok(req.request_id, "pairing_finalize_response", payload))
+}

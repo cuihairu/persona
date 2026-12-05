@@ -1,10 +1,11 @@
-use super::wire::{kind_from_wire, op_from_wire, op_to_wire, WireOp, WireOpOut, WirePayloadOut};
+use super::wire::{kind_from_wire, op_from_wire, op_to_wire};
 use super::*;
 use crate::sync::engine::SyncRemote;
 use crate::sync::oplog::{ItemKind, OpType, SyncOp, SyncPayload};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
+use persona_shared::sync::WireOp;
 use uuid::Uuid;
 
 fn sample_put() -> SyncOp {
@@ -35,14 +36,14 @@ fn sample_delete() -> SyncOp {
     }
 }
 
-fn wire_to_op(wire: WireOpOut) -> Option<SyncOp> {
-    // WireOpOut has the same shape as WireOp; round-tripping through JSON keeps the tests faithful to the real wire
+fn wire_to_op(wire: WireOp) -> Option<SyncOp> {
+    // Round-tripping through JSON keeps the test faithful to the transport contract.
     let json = serde_json::to_value(&wire).unwrap();
     let parsed: WireOp = serde_json::from_value(json).unwrap();
     op_from_wire(parsed)
 }
 
-fn to_in(out: WireOpOut) -> WireOp {
+fn to_in(out: WireOp) -> WireOp {
     let json = serde_json::to_value(&out).unwrap();
     serde_json::from_value(json).unwrap()
 }

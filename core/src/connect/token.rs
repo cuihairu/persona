@@ -152,6 +152,15 @@ impl ConnectTokenRow {
     pub fn expired(&self) -> bool {
         self.expires_at.is_some_and(|t| t <= chrono::Utc::now())
     }
+
+    /// Stable, non-secret subject label for audit rows
+    /// (`V1-AUDIT-004`): `connect_token:<fingerprint>` — the AUDIT-001
+    /// principal-vocabulary shape. The fingerprint is a 16-hex prefix of
+    /// the stored hash, so it never reveals the token plaintext; it links a
+    /// token's grant, use and revocation to one traceable subject.
+    pub fn subject_label(&self) -> String {
+        format!("connect_token:{}", self.fingerprint)
+    }
 }
 
 /// Generate a presented token: `pconn_` + 32 random bytes as base64url

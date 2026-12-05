@@ -7,13 +7,21 @@
 //! mock-runtime/sqlx interaction this relies on.
 
 use crate::commands::*;
+
 use crate::token_store::{InMemoryTokenStore, TokenStore};
+
 use crate::types::*;
+
 use persona_core::models::credential::CredentialData;
+
 use std::collections::HashMap;
+
 use std::sync::Arc;
+
 use tauri::Manager;
+
 use tokio::sync::Mutex;
+
 use uuid::Uuid;
 
 /// Mock app with a fresh, uninitialized `AppState` and explicit backend
@@ -223,203 +231,6 @@ fn password_credential_request(identity_id: &str) -> CreateCredentialRequest {
             }],
         },
     }
-}
-
-// ---- S5 self-rescue hatch: full-vault encrypted backup file export (backup_export_to_file) ----
-
-// ---- S5 self-rescue hatch: restore the whole vault from a local file (backup_restore_from_file) ----
-
-// ---------------------------------------------------------------------------
-// S5-d server ciphertext vault (persona-server /api/v1/backups desktop wiring)
-//
-// Protocol correctness belongs to core (BackupClient) and the server
-// (backups.rs E2E); here we only test the host orchestration: gates
-// (uninitialized/unconfigured/locked), snapshot+push+evidence writeback, list
-// mapping, download -> staged DB swap (same semantics as file restore), and
-// delete idempotency. The relay is a hand-rolled TCP fake server (isomorphic
-// with the pairing relay fake: Bearer validation + single in-memory backup slot).
-// ---------------------------------------------------------------------------
-
-/// In-memory single-slot fake backup server: returns the base_url. The backup ID is
-/// always `bk-1` (push overwrites, 404 after delete); the Bearer token is always
-/// `tok-persona-1` (a mismatch returns a 401 envelope).
-fn spawn_mock_backup_server() -> String {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-
-    fn sha256_hex(bytes: &[u8]) -> String {
-        use sha2::{Digest, Sha256};
-        let mut hasher = Sha256::new();
-        hasher.update(bytes);
-        let digest = hasher.finalize();
-        digest.iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    struct Stub {
-        body: Option<Vec<u8>>,
-        deleted: bool,
-    }
-    let state = Arc::new(std::sync::Mutex::new(Stub {
-        body: None,
-        deleted: false,
-    }));
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { break };
-            let mut buf = Vec::new();
-            let mut byte = [0u8; 1];
-            while !buf.ends_with(b"\r\n\r\n") {
-                if stream.read(&mut byte).unwrap_or(0) == 0 {
-                    break;
-                }
-                buf.push(byte[0]);
-            }
-            let head = String::from_utf8_lossy(&buf).into_owned();
-            let request_line = head.lines().next().unwrap_or_default().to_string();
-            let content_length: usize = head
-                .lines()
-                .find(|l| l.to_ascii_lowercase().starts_with("content-length:"))
-                .and_then(|l| l.split_once(':').and_then(|(_, v)| v.trim().parse().ok()))
-                .unwrap_or(0);
-            let mut body = vec![0u8; content_length];
-            if content_length > 0 {
-                let _ = stream.read_exact(&mut body);
-            }
-            let method = request_line
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .to_string();
-            let path = request_line
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .to_string();
-            let auth = head
-                .lines()
-                .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
-                .and_then(|l| l.split_once(':'))
-                .map(|(_, v)| v.trim().to_string())
-                .unwrap_or_default();
-
-            let mut st = state.lock().unwrap();
-            let meta = |bytes: &[u8], id: &str| {
-                serde_json::json!({
-                    "id": id,
-                    "device_name": "stub-device",
-                    "size_bytes": bytes.len() as i64,
-                    "sha256": sha256_hex(bytes),
-                    "created_at": "2026-10-08T00:00:00Z",
-                })
-            };
-            let err = |code: &str, message: &str| {
-                serde_json::json!({ "error": { "code": code, "message": message } })
-                    .to_string()
-                    .into_bytes()
-            };
-            let (status, content_type, resp_body, etag): (u16, &'static str, Vec<u8>, String) =
-                if auth != "Bearer tok-persona-1" {
-                    (
-                        401,
-                        "application/json",
-                        err("unauthorized", "bad token"),
-                        String::new(),
-                    )
-                } else if method == "POST" && path == "/api/v1/backups" {
-                    st.body = Some(body.clone());
-                    st.deleted = false;
-                    let mut json = meta(&body, "bk-1");
-                    json["deduplicated"] = serde_json::json!(false);
-                    (
-                        201,
-                        "application/json",
-                        json.to_string().into_bytes(),
-                        String::new(),
-                    )
-                } else if method == "GET" && path.starts_with("/api/v1/backups?") {
-                    let items: Vec<serde_json::Value> = match st.body.as_ref() {
-                        Some(bytes) if !st.deleted => vec![meta(bytes, "bk-1")],
-                        _ => vec![],
-                    };
-                    let json = serde_json::json!({ "backups": items, "next_cursor": null });
-                    (
-                        200,
-                        "application/json",
-                        json.to_string().into_bytes(),
-                        String::new(),
-                    )
-                } else if method == "GET" && path == "/api/v1/backups/bk-1" {
-                    match st.body.as_ref() {
-                        Some(bytes) if !st.deleted => {
-                            let etag = format!("ETag: \"{}\"\r\n", sha256_hex(bytes));
-                            (200, "application/octet-stream", bytes.clone(), etag)
-                        }
-                        _ => (
-                            404,
-                            "application/json",
-                            err("not_found", "no such backup"),
-                            String::new(),
-                        ),
-                    }
-                } else if method == "DELETE" && path == "/api/v1/backups/bk-1" {
-                    if st.deleted {
-                        (
-                            404,
-                            "application/json",
-                            err("not_found", "no such backup"),
-                            String::new(),
-                        )
-                    } else {
-                        st.deleted = true;
-                        (204, "application/json", Vec::new(), String::new())
-                    }
-                } else {
-                    (
-                        404,
-                        "application/json",
-                        err("not_found", "no such route"),
-                        String::new(),
-                    )
-                };
-            drop(st);
-
-            let reason = match status {
-                201 => "Created",
-                204 => "No Content",
-                401 => "Unauthorized",
-                404 => "Not Found",
-                _ => "OK",
-            };
-            let response = format!(
-                "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\n{etag}Content-Length: {}\r\nConnection: close\r\n\r\n",
-                resp_body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-            if !resp_body.is_empty() {
-                let _ = stream.write_all(&resp_body);
-            }
-        }
-    });
-    format!("http://{addr}")
-}
-
-/// S5-d prerequisite: the sync config points at the fake server (URL into settings, token into keyring).
-async fn configure_backup_server(
-    app: &tauri::App<tauri::test::MockRuntime>,
-    base_url: &str,
-    token: &str,
-) {
-    let resp = set_sync_config(
-        true,
-        base_url.to_string(),
-        token.to_string(),
-        app.state::<AppState>(),
-    )
-    .await
-    .unwrap();
-    assert!(resp.success, "set_sync_config: {:?}", resp.error);
 }
 
 // ---------------------------------------------------------------------------
@@ -669,6 +480,7 @@ fn mock_provider(available: bool, force_fail: bool) -> Arc<persona_core::MockBio
 /// half-state" / "password-change linkage fail-closed deletes the entry" (the
 /// entry must be pre-placed in the internal store to simulate existing config).
 struct FailingSetStore(Arc<InMemoryTokenStore>);
+
 impl TokenStore for FailingSetStore {
     fn set(&self, _: &str, _: &str) -> Result<(), String> {
         Err("no secret service".to_string())
@@ -730,278 +542,56 @@ fn read_scope() -> persona_core::connect::ConnectTokenScope {
     }
 }
 
-// ---------------------------------------------------------------------------
-// connect_server_* command family (start/status/stop): unlock gate + lifecycle + idempotency.
-// The listener only binds 127.0.0.1:0 (OS-assigned); no external network needed.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// set_locale: same pattern as set_feature_flags (unlock gate + narrow write + full return),
-// plus rejection of invalid locales.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// set_tray_locale: the stateless render channel for tray right-click menu text (the truth lives
-// in the frontend i18n locale tables) -- no lock-screen gate (the menu follows the UI language
-// even when locked), and a harmless no-op when no tray exists.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Err arms of connect_token_*: locked (error_with_code path) and bad DB (pure error
-// path) -- the previous round-trip round only tested the Ok arm.
-// ---------------------------------------------------------------------------
-
-// ---- Account system (M2 tauri proxy layer) ----
-//
-// Gate semantics are of the same lineage as the sync command family: uninitialized /
-// server not configured / locked states are all rejected before any network access; Bearer
-// endpoints additionally require an account bearer in keyring (fail-closed). Token
-// lifecycle (srp_verify writes -> create_session overwrites -> revoke_session clears via
-// self-revocation, revoking another session leaves this device's token alone) is asserted
-// end-to-end with a one-shot TCP fake server. The wire contract (paths/methods/Bearer
-// presence/request body passthrough) is covered by core accounts::remote's 16 cases; not
-// repeated here.
-
-struct AccountMockRequest {
-    method: String,
-    path: String,
-    auth: Option<String>,
-    body: String,
-}
-
-/// One-shot account-domain fake server: reads one request per connection (head +
-/// Content-Length body), calls the handler for (status code, response body),
-/// writes back a minimal HTTP/1.1 response, and loops until the test ends
-/// (the listener lives for the thread's lifetime).
-fn spawn_account_mock<F>(handler: F) -> String
-where
-    F: Fn(&AccountMockRequest) -> (u16, String) + Send + 'static,
-{
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { break };
-            let mut buf = Vec::new();
-            let mut byte = [0u8; 1];
-            while !buf.ends_with(b"\r\n\r\n") {
-                if stream.read(&mut byte).unwrap_or(0) == 0 {
-                    break;
-                }
-                buf.push(byte[0]);
-            }
-            let head = String::from_utf8_lossy(&buf).into_owned();
-            let request_line = head.lines().next().unwrap_or_default().to_string();
-            let auth = head
-                .lines()
-                .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
-                .map(|l| {
-                    l.split_once(':')
-                        .map(|x| x.1)
-                        .unwrap_or_default()
-                        .trim()
-                        .to_string()
-                });
-            let content_length: usize = head
-                .lines()
-                .find(|l| l.to_ascii_lowercase().starts_with("content-length:"))
-                .and_then(|l| l.split_once(':')?.1.trim().parse().ok())
-                .unwrap_or(0);
-            let mut body = vec![0u8; content_length];
-            if content_length > 0 {
-                let _ = stream.read_exact(&mut body);
-            }
-            let (status, resp_body) = handler(&AccountMockRequest {
-                method: request_line
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or_default()
-                    .to_string(),
-                path: request_line
-                    .split_whitespace()
-                    .nth(1)
-                    .unwrap_or_default()
-                    .to_string(),
-                auth,
-                body: String::from_utf8_lossy(&body).into_owned(),
-            });
-            let reason = if status == 204 { "" } else { "OK" };
-            let resp = format!(
-                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
-                resp_body.len()
-            );
-            let _ = stream.write_all(resp.as_bytes());
-        }
-    });
-    format!("http://{addr}")
-}
-
-fn decode_b64(value: &str) -> Vec<u8> {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD
-        .decode(value)
-        .unwrap()
-}
-
-fn encode_b64(bytes: &[u8]) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
-// ---------------------------------------------------------------------------
-// Sync-group pairing command family (S1 desktop wiring)
-//
-// Protocol correctness belongs to core (`sync::pairing` covers all handshakes/error
-// codes/tampering/end-to-end in 11 cases); here we only test host orchestration: gates
-// (unlocked/not configured/already in a group), the session state machine, and group
-// key landing on both ends. The relay is a hand-rolled HTTP fake relay (isomorphic with
-// the core tests: in-memory bidirectional mailbox, routes identical to server
-// /pairing/*, single session).
-// ---------------------------------------------------------------------------
-
-/// One-shot TCP fake relay: returns the base_url. The session_id is always `sess-1` (single-session tests).
-fn spawn_mock_pairing_relay() -> String {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    #[derive(Default)]
-    struct Mailbox {
-        salt: Option<Vec<u8>>,
-        to_host: Vec<Vec<u8>>,
-        to_guest: Vec<Vec<u8>>,
-    }
-    let state = Arc::new(std::sync::Mutex::new(Mailbox::default()));
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { break };
-            let mut buf = Vec::new();
-            let mut byte = [0u8; 1];
-            while !buf.ends_with(b"\r\n\r\n") {
-                if stream.read(&mut byte).unwrap_or(0) == 0 {
-                    break;
-                }
-                buf.push(byte[0]);
-            }
-            let head = String::from_utf8_lossy(&buf).into_owned();
-            let request_line = head.lines().next().unwrap_or_default().to_string();
-            let content_length: usize = head
-                .lines()
-                .find(|l| l.to_ascii_lowercase().starts_with("content-length:"))
-                .and_then(|l| l.split_once(':').and_then(|(_, v)| v.trim().parse().ok()))
-                .unwrap_or(0);
-            let mut body = vec![0u8; content_length];
-            if content_length > 0 {
-                let _ = stream.read_exact(&mut body);
-            }
-            let method = request_line
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .to_string();
-            let path = request_line
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .to_string();
-            let body_str = String::from_utf8_lossy(&body).into_owned();
-            use base64::Engine as _;
-            let (status, resp_body) = {
-                let mut st = state.lock().unwrap();
-                let b64d = |v: &str| base64::engine::general_purpose::STANDARD.decode(v).unwrap();
-                let b64e = |v: &[u8]| base64::engine::general_purpose::STANDARD.encode(v);
-                if method == "POST" && path == "/api/v1/pairing/sessions" {
-                    let json: serde_json::Value = serde_json::from_str(&body_str).unwrap();
-                    st.salt = Some(b64d(json["salt"].as_str().unwrap()));
-                    (
-                        201,
-                        r#"{"session_id":"sess-1","expires_in_secs":600}"#.to_string(),
-                    )
-                } else if method == "GET" && path == "/api/v1/pairing/sessions/sess-1" {
-                    let json = serde_json::json!({
-                        "salt": b64e(st.salt.as_deref().unwrap_or_default()),
-                        "expires_in_secs": 600,
-                        "to_host_len": st.to_host.len() as i64,
-                        "to_guest_len": st.to_guest.len() as i64,
-                    });
-                    (200, json.to_string())
-                } else if path.ends_with("/messages/to-host") && method == "POST" {
-                    let json: serde_json::Value = serde_json::from_str(&body_str).unwrap();
-                    st.to_host.push(b64d(json["payload"].as_str().unwrap()));
-                    (202, "{}".to_string())
-                } else if path.ends_with("/messages/to-guest") && method == "POST" {
-                    let json: serde_json::Value = serde_json::from_str(&body_str).unwrap();
-                    st.to_guest.push(b64d(json["payload"].as_str().unwrap()));
-                    (202, "{}".to_string())
-                } else if path.ends_with("/messages/to-host") {
-                    let msgs: Vec<String> = st.to_host.drain(..).map(|m| b64e(&m)).collect();
-                    (200, serde_json::json!({ "messages": msgs }).to_string())
-                } else if path.ends_with("/messages/to-guest") {
-                    let msgs: Vec<String> = st.to_guest.drain(..).map(|m| b64e(&m)).collect();
-                    (200, serde_json::json!({ "messages": msgs }).to_string())
-                } else if method == "DELETE" {
-                    (204, String::new())
-                } else {
-                    (404, String::new())
-                }
-            };
-            let reason = if status == 204 { "" } else { "OK" };
-            let resp = format!(
-                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
-                resp_body.len()
-            );
-            let _ = stream.write_all(resp.as_bytes());
-        }
-    });
-    format!("http://{addr}")
-}
-
-/// Write sync config into an already-initialized vault (server_url points at the given address).
-async fn set_sync_server_url(
-    _app: &tauri::App<tauri::test::MockRuntime>,
-    db_path: &str,
-    url: &str,
-) {
-    use persona_core::models::SyncConfig;
-    use persona_core::storage::{Database, Repository, WorkspaceRepository};
-    let db = Database::from_file(db_path).await.unwrap();
-    let workspace_path = crate::commands::workspace_path_for_db_path(db_path);
-    let repo = WorkspaceRepository::new(db.clone());
-    let mut ws = crate::commands::ensure_workspace_for_path(&db, &workspace_path)
-        .await
-        .unwrap();
-    ws.settings.sync = Some(SyncConfig {
-        enabled: true,
-        server_url: url.to_string(),
-        server_token: String::new(),
-        cloud_drive_dir: None,
-        sync_transport: persona_core::SyncTransport::default(),
-    });
-    ws.touch();
-    repo.update(&ws).await.unwrap();
-}
-
 mod account;
+
 mod approval;
+
 mod biometric;
+
 mod connect;
+
 mod credential_attach;
+
 mod credential_crud;
+
 mod credential_secret;
+
 mod credential_totp;
+
 mod identity;
+
 mod identity_auth;
+
 mod identity_init;
+
 mod ipc_contract;
+
 mod passkey;
+
 mod settings;
+
 mod settings_backup;
+
 mod settings_quick;
+
 mod settings_sync;
+
 mod settings_travel;
+
 mod ssh;
+
 mod sync;
+
 mod wallet;
+
 mod wallet_io;
+
 mod wallet_tx;
+
+mod backup_fixtures;
+mod server_fixtures;
+
+use backup_fixtures::{configure_backup_server, spawn_mock_backup_server};
+use server_fixtures::{
+    decode_b64, encode_b64, set_sync_server_url, spawn_account_mock, spawn_mock_pairing_relay,
+};

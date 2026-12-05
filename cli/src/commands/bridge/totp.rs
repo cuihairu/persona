@@ -1,63 +1,109 @@
 use super::*;
+use persona_core::crypto::game_token::{
+    generate_code_now, ExplicitOtpCounterRequired, GameTokenCode,
+};
 
-pub(super) fn generate_totp_code_from_data(data: &TwoFactorData) -> Result<(String, u32, u32)> {
-    let secret_bytes = decode_totp_secret(&data.secret_key)?;
-    let now = chrono::Utc::now();
-    let period = data.period.max(1) as u64;
-    let timestamp = now.timestamp().max(0) as u64;
-    let counter = timestamp / period;
-    let digits = data.digits.clamp(4, 10) as u32;
-    let code_num = hotp(&secret_bytes, counter, &data.algorithm)?;
-    // 10^10 exceeds u32::MAX, so the power and modulus are computed in u64.
-    let modulo = 10_u64.pow(digits);
-    let value = u64::from(code_num) % modulo;
-    let code = format!("{:0width$}", value, width = digits as usize);
-    let remaining = (period - (timestamp % period)) as u32;
-    Ok((code, remaining, data.period.max(1)))
-}
-
-pub(super) fn hotp(secret: &[u8], counter: u64, algorithm: &str) -> Result<u32> {
-    let msg = counter.to_be_bytes();
-    let algo = algorithm.to_ascii_uppercase();
-    let hash = if algo == "SHA256" {
-        type HmacSha256 = Hmac<sha2::Sha256>;
-        let mut mac = HmacSha256::new_from_slice(secret).context("invalid secret")?;
-        mac.update(&msg);
-        mac.finalize().into_bytes().to_vec()
-    } else if algo == "SHA512" {
-        type HmacSha512 = Hmac<Sha512>;
-        let mut mac = HmacSha512::new_from_slice(secret).context("invalid secret")?;
-        mac.update(&msg);
-        mac.finalize().into_bytes().to_vec()
-    } else {
-        type HmacSha1 = Hmac<sha1::Sha1>;
-        let mut mac = HmacSha1::new_from_slice(secret).context("invalid secret")?;
-        mac.update(&msg);
-        mac.finalize().into_bytes().to_vec()
-    };
-
-    let offset = (hash.last().copied().unwrap_or(0) & 0x0f) as usize;
-    if offset + 4 > hash.len() {
-        return Err(anyhow!("invalid_hmac_output"));
+pub(super) fn generate_bridge_otp(data: &CredentialData) -> Result<GameTokenCode> {
+    if !matches!(
+        data,
+        CredentialData::TwoFactor(_) | CredentialData::GameToken(_)
+    ) {
+        return Err(anyhow!("unsupported_credential_type"));
     }
-    let slice = &hash[offset..offset + 4];
-    let binary = ((slice[0] as u32 & 0x7f) << 24)
-        | ((slice[1] as u32) << 16)
-        | ((slice[2] as u32) << 8)
-        | slice[3] as u32;
-    Ok(binary)
+    generate_code_now(data).map_err(|error| {
+        if error.is::<ExplicitOtpCounterRequired>() {
+            anyhow!("hotp_not_supported: {error}")
+        } else {
+            error
+        }
+    })
 }
 
-pub(super) fn decode_totp_secret(secret: &str) -> Result<Vec<u8>> {
-    let normalized: String = secret
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .map(|c| c.to_ascii_uppercase())
-        .collect::<String>()
-        .trim_matches('=')
-        .to_string();
-    BASE32_NOPAD
-        .decode(normalized.as_bytes())
-        .or_else(|_| BASE32.decode(normalized.as_bytes()))
-        .map_err(|e| anyhow!("invalid_base32_secret: {e}"))
+pub(super) async fn handle_get_totp(
+    db_path: &Path,
+    state_dir: &Path,
+    req: BridgeRequest,
+) -> Result<BridgeResponse<serde_json::Value>> {
+    require_authenticated_session(state_dir, &req)?;
+    let parsed: TotpPayload =
+        serde_json::from_value(req.payload).context("invalid payload for get_totp")?;
+    let host = origin_to_host(&parsed.origin)?;
+
+    let require_gesture = gesture_required();
+
+    if require_gesture && !parsed.user_gesture {
+        warn!(
+            origin = %parsed.origin,
+            item_id = %parsed.item_id,
+            "totp request rejected: user_gesture required but not provided"
+        );
+        return Err(anyhow!(
+            "user_gesture_required: totp must be triggered by explicit user action"
+        ));
+    }
+
+    let (service, active_identity_id) = open_unlocked_service(db_path).await?;
+
+    let item_id =
+        uuid::Uuid::parse_str(&parsed.item_id).map_err(|e| anyhow!("invalid item_id uuid: {e}"))?;
+
+    let cred = service
+        .get_credential(&item_id)
+        .await?
+        .ok_or_else(|| anyhow!("not_found"))?;
+    if let Some(active) = active_identity_id {
+        if cred.identity_id != active {
+            return Err(anyhow!(
+                "wrong_identity: switch active identity to access this credential"
+            ));
+        }
+    }
+    if cred.credential_type != CredentialType::TwoFactor {
+        return Err(anyhow!("unsupported_credential_type"));
+    }
+
+    if cred.url.is_none() {
+        return Err(anyhow!(
+            "origin_binding_required: totp entries must have a URL set"
+        ));
+    }
+
+    if !validate_origin_binding(&host, cred.url.as_deref()) {
+        warn!(
+            origin = %parsed.origin,
+            host = %host,
+            cred_url = ?cred.url,
+            item_id = %parsed.item_id,
+            "totp request rejected: origin mismatch"
+        );
+        return Err(anyhow!(
+            "origin_mismatch: request origin does not match credential URL"
+        ));
+    }
+
+    let data = service
+        .get_credential_data(&item_id)
+        .await?
+        .ok_or_else(|| anyhow!("not_found"))?;
+
+    let code = generate_bridge_otp(&data)?;
+
+    info!(
+        event = "bridge_totp_success",
+        origin = %parsed.origin,
+        host = %host,
+        item_id = %parsed.item_id,
+        item_name = %cred.name,
+        "totp code generated"
+    );
+
+    Ok(ok(
+        req.request_id,
+        "totp_response",
+        serde_json::to_value(TotpResponse {
+            code: code.code,
+            remaining_seconds: code.remaining_seconds,
+            period: code.period,
+        })?,
+    ))
 }

@@ -58,49 +58,34 @@ pub async fn create_credential(
 
                 let credential_data = request.credential_data.to_credential_data();
 
+                let metadata = persona_core::NewCredentialMetadata {
+                    url: request.url,
+                    username: request.username,
+                    notes: request
+                        .notes
+                        .map(|notes| notes.trim().to_string())
+                        .filter(|notes| !notes.is_empty()),
+                    tags: request
+                        .tags
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|tag| tag.trim().to_string())
+                        .filter(|tag| !tag.is_empty())
+                        .collect(),
+                    ..Default::default()
+                };
                 match service
-                    .create_credential(
+                    .create_credential_with_metadata(
                         identity_uuid,
                         request.name,
                         credential_type,
                         security_level,
                         &credential_data,
+                        metadata,
                     )
                     .await
                 {
-                    Ok(mut credential) => {
-                        if let Some(url) = request.url {
-                            credential.url = Some(url);
-                        }
-                        if let Some(username) = request.username {
-                            credential.username = Some(username);
-                        }
-                        if let Some(notes) = request.notes {
-                            let trimmed = notes.trim().to_string();
-                            credential.notes = if trimmed.is_empty() {
-                                None
-                            } else {
-                                Some(trimmed)
-                            };
-                        }
-                        if let Some(tags) = request.tags {
-                            credential.tags = tags
-                                .into_iter()
-                                .map(|t| t.trim().to_string())
-                                .filter(|t| !t.is_empty())
-                                .collect();
-                        }
-
-                        match service.update_credential(&credential).await {
-                            Ok(updated_credential) => {
-                                Ok(ApiResponse::success(updated_credential.into()))
-                            }
-                            Err(e) => Ok(ApiResponse::error(format!(
-                                "Failed to update credential: {}",
-                                e
-                            ))),
-                        }
-                    }
+                    Ok(credential) => Ok(ApiResponse::success(credential.into())),
                     Err(e) => Ok(ApiResponse::error(format!(
                         "Failed to create credential: {}",
                         e
@@ -489,32 +474,21 @@ pub async fn get_totp_code(
 
     let data =
         ok_or_error_response!(credential_data.ok_or_else(|| "Credential not found".to_string()));
-    match data {
+    match &data {
         CredentialData::TwoFactor(tf) => {
-            // HOTP is counter-based; the desktop has no counter concept —
-            // fail explicitly (pointing at the CLI's --counter usage)
-            // rather than returning an error code about a time window.
-            if tf.hotp.unwrap_or(false) {
-                return Ok(ApiResponse::error(
-                    "HOTP entries require an explicit counter — use `persona totp code <id> --counter N`"
-                        .to_string(),
-                ));
-            }
-            // The protocol logic is pushed down into core (RFC 4226/6238);
-            // the desktop side only calls it.
             let generated = ok_or_error_response_ctx!(
-                persona_core::crypto::totp::totp_now(&tf),
+                persona_core::crypto::game_token::generate_code_now(&data),
                 "Failed to generate TOTP code: {}"
             );
 
             Ok(ApiResponse::success(TotpCodeResponse {
                 code: generated.code,
                 remaining_seconds: generated.remaining_seconds,
-                period: tf.period.max(1),
+                period: generated.period,
                 digits: tf.digits.clamp(4, 10),
-                algorithm: tf.algorithm,
-                issuer: tf.issuer,
-                account_name: tf.account_name,
+                algorithm: tf.algorithm.clone(),
+                issuer: tf.issuer.clone(),
+                account_name: tf.account_name.clone(),
             }))
         }
         // Game tokens go through core's unified scheduler (Steam Guard can
@@ -522,7 +496,7 @@ pub async fn get_totp_code(
         // than emitting an error code)
         CredentialData::GameToken(gt) => {
             let generated = ok_or_error_response_ctx!(
-                persona_core::crypto::game_token::generate_game_token_code_now(&gt),
+                persona_core::crypto::game_token::generate_code_now(&data),
                 "Failed to generate game token code: {}"
             );
 
@@ -532,8 +506,8 @@ pub async fn get_totp_code(
                 period: generated.period,
                 digits: persona_core::crypto::STEAM_GUARD_DIGITS as u8,
                 algorithm: gt.provider.to_ascii_uppercase(),
-                issuer: gt.issuer,
-                account_name: gt.account_name,
+                issuer: gt.issuer.clone(),
+                account_name: gt.account_name.clone(),
             }))
         }
         _ => Ok(ApiResponse::error(

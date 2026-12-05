@@ -21,9 +21,9 @@ use colored::Colorize;
 use crate::config::CliConfig;
 use crate::utils::prompt::{PromptUi, TerminalUi};
 use env::{client_from_env, resolve_passphrase};
-use persona_core::backup::{
-    create_backup_bytes_with_attachments, materialize_attachments, restore_backup_bytes,
-};
+#[cfg(test)]
+use persona_core::backup::restore_backup_bytes;
+use persona_core::backup::{create_backup_bytes_with_attachments, StagedVaultRestore};
 use persona_core::Database;
 use std::path::PathBuf;
 
@@ -241,33 +241,10 @@ pub(crate) async fn execute_with(
             };
             let db_path = config.get_database_path();
 
-            // Decrypt and re-verify into a temp file in the same directory; only touch the existing database once that succeeds.
-            // The staging half also hash-verifies every attachment body (V1-BACKUP-004) — a corrupt
-            // body fails here, before the current vault is touched. Bodies are materialized only
-            // after the vault swap so a failed swap never clobbers the live blob store.
-            let mut staged = db_path.clone();
-            staged.set_extension("restore.tmp");
-            let attachment_plan = restore_backup_bytes(&ciphertext, &passphrase, &staged)
+            let staged = StagedVaultRestore::prepare(&ciphertext, &passphrase, &db_path)
                 .context("restore failed; the current vault was not touched")?;
-            if db_path.exists() {
-                let mut backup_path = db_path.clone();
-                backup_path.set_extension("bak");
-                std::fs::copy(&db_path, &backup_path)
-                    .with_context(|| format!("failed to back up {} first", db_path.display()))?;
-            }
-            std::fs::rename(&staged, &db_path).with_context(|| {
-                format!("failed to move the restored file to {}", db_path.display())
-            })?;
-            if !attachment_plan.is_empty() {
-                let attachments_dir = db_path
-                    .parent()
-                    .unwrap_or_else(|| std::path::Path::new("."))
-                    .join("attachments");
-                materialize_attachments(&attachment_plan, &attachments_dir).context(
-                    "the vault was restored, but attachment bodies failed to materialize — \
-                     run the restore again to retry",
-                )?;
-            }
+            let restored = staged.replace()?;
+            restored.restore_attachments()?;
             println!(
                 "{}",
                 format!(
@@ -276,14 +253,13 @@ pub(crate) async fn execute_with(
                 )
                 .green()
             );
-            let backup_path = db_path.with_extension("bak");
-            if backup_path.exists() {
+            if let Some(backup_path) = restored.backup_copy() {
                 println!(
                     "{}",
                     format!("   previous vault kept at {}", backup_path.display()).bright_black()
                 );
             }
-            if attachment_plan.is_empty() {
+            if !restored.carries_attachments() {
                 println!(
                     "{}",
                     "   this backup carries no attachment bodies (old format or none stored)"

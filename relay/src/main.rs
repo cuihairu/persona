@@ -9,11 +9,11 @@
 //! from coverage measurement. Router and handlers live in the
 //! `persona-server` library target and are unit-tested there.
 
-use persona_core::RedactedLoggerBuilder;
 use persona_server::auth::AuthTokens;
 use persona_server::build_relay_router;
 use persona_server::metrics::Metrics;
 use persona_server::state::{self, AppState};
+use persona_shared::logging::RedactedLoggerBuilder;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tracing::{info, warn, Level};

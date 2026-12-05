@@ -18,11 +18,9 @@
 //! the three submodules and the tests; function bodies are split into
 //! submodules by domain.
 
-use std::collections::HashMap;
+pub use crate::import_plan::{ImportPlan, PlannedCredential, PlannedIdentity, SkippedItem};
 
 use serde::Deserialize;
-
-use crate::models::credential::{CredentialData, CredentialType, SecurityLevel};
 
 mod container;
 mod fields;
@@ -179,49 +177,6 @@ impl FieldValue {
 #[derive(Debug, Clone)]
 pub struct OnePasswordExport {
     accounts: Vec<Account>,
-}
-
-/// A persona identity to create for a 1Password vault.
-#[derive(Debug, Clone)]
-pub struct PlannedIdentity {
-    /// 1Password vault UUID, used to link planned credentials back to this identity.
-    pub vault_uuid: String,
-    pub name: String,
-    pub description: String,
-}
-
-/// A persona credential to create, with all fields the importer can fill.
-#[derive(Debug, Clone)]
-pub struct PlannedCredential {
-    /// Owning vault UUID (links to [`PlannedIdentity::vault_uuid`]).
-    pub vault_uuid: String,
-    pub name: String,
-    pub credential_type: CredentialType,
-    pub security_level: SecurityLevel,
-    pub credential_data: CredentialData,
-    pub url: Option<String>,
-    pub username: Option<String>,
-    pub notes: Option<String>,
-    pub tags: Vec<String>,
-    pub metadata: HashMap<String, String>,
-    pub is_favorite: bool,
-}
-
-/// An item that will not be imported, with a human-readable reason.
-#[derive(Debug, Clone)]
-pub struct SkippedItem {
-    pub vault_name: String,
-    pub title: String,
-    pub category: String,
-    pub reason: String,
-}
-
-/// The full result of mapping a 1PUX export onto persona structures.
-#[derive(Debug, Clone, Default)]
-pub struct ImportPlan {
-    pub identities: Vec<PlannedIdentity>,
-    pub credentials: Vec<PlannedCredential>,
-    pub skipped: Vec<SkippedItem>,
 }
 
 /// Common presentation fields shared by every mapped credential.

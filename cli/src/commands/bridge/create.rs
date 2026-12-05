@@ -62,37 +62,26 @@ pub(super) async fn run_create_item(
         anyhow!("no_active_identity: switch to an identity before creating an item")
     })?;
 
-    // create_credential fills the encrypted payload; username/url/tags are
-    // presentation fields patched on afterwards (same pattern as the
-    // save_credential create branch).
     let kind_debug = format!("{kind:?}");
-    let mut credential = service
-        .create_credential(
+    let metadata = persona_core::NewCredentialMetadata {
+        username: parsed
+            .username
+            .as_deref()
+            .and_then(super::edit::trim_or_none),
+        url: parsed.url.as_deref().and_then(super::edit::trim_or_none),
+        tags: parsed.tags.unwrap_or_default(),
+        ..Default::default()
+    };
+    let credential = service
+        .create_credential_with_metadata(
             identity_id,
             title,
             kind,
             persona_core::models::SecurityLevel::High,
             &parsed.data,
+            metadata,
         )
         .await?;
-    let mut patched = false;
-    if let Some(u) = parsed.username.as_deref() {
-        credential.username = crate::commands::bridge::edit::trim_or_none(u);
-        patched = true;
-    }
-    if let Some(u) = parsed.url.as_deref() {
-        credential.url = crate::commands::bridge::edit::trim_or_none(u);
-        patched = true;
-    }
-    if let Some(tags) = parsed.tags.clone() {
-        credential.tags = tags;
-        patched = true;
-    }
-    let credential = if patched {
-        service.update_credential(&credential).await?
-    } else {
-        credential
-    };
 
     info!(
         event = "bridge_create_item",
