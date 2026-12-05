@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private val vault = Executors.newSingleThreadExecutor()
         private var serviceOpened = false // Accessed only on the vault worker.
+        @Volatile private var bridgeReady = false // Written on the vault worker, read on main in submit().
     }
 
     private val pollSession = object : Runnable {
@@ -223,11 +224,20 @@ class MainActivity : AppCompatActivity() {
                 .trim('-').take(48)
         )
 
-        status.text = runCatching {
-            PersonaBridge.personaInit()
-            // The version may be null when the runtime has not started — the display layer falls back to "unknown" rather than crashing
-            "桥已连通 · persona ${PersonaBridge.personaVersion() ?: "未知"}"
-        }.getOrElse { "桥加载失败：${it.message}" }
+        // The JNI bootstrap blocks until the native runtime is up — keep it off
+        // the main thread. This completion deliberately bypasses runWorker's
+        // foreground/epoch guard (onCreate runs before onResume flips
+        // `foreground`), and submit() gates on bridgeReady so no vault call can
+        // reach the bridge before personaInit has finished.
+        vault.execute {
+            val text = runCatching {
+                PersonaBridge.personaInit()
+                // The version may be null when the runtime has not started — the display layer falls back to "unknown" rather than crashing
+                "桥已连通 · persona ${PersonaBridge.personaVersion() ?: "未知"}"
+            }.getOrElse { "桥加载失败：${it.message}" }
+            bridgeReady = true
+            runOnUiThread { status.text = text }
+        }
 
         initButton = findViewById(R.id.init_button)
         initButton.setOnClickListener { submit() }
@@ -310,6 +320,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun submit() {
         if (sessionBusy) return
+        if (!bridgeReady) {
+            status.text = "桥初始化中，请稍候"
+            return
+        }
         val master = password.text.toString()
         if (master.isEmpty()) {
             status.text = "请输入主密码"
