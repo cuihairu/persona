@@ -52,6 +52,11 @@ object PersonaBridge {
      * with parseBusiness; the data value is the created credential (metadata). */
     external fun personaCredentialCreate(payload: String): String?
 
+    /** Metadata edit (`MOBILE-ANDROID-002`): payload = `{"credential_id", ...}`
+     * patch — only provided fields change, empty string clears url/username/
+     * notes (desktop contract). Business envelope, parse with parseBusiness. */
+    external fun personaCredentialUpdate(payload: String): String?
+
     /** Password generator (`MOBILE-ANDROID-003`): payload = the shared
      * generator options JSON (all fields optional, core defaults 16 chars all
      * sets). Business envelope, parse with parseBusiness; data.passwords is

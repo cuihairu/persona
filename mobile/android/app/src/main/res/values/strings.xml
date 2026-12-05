@@ -24,6 +24,12 @@
     <string name="entry_username_hint">用户名 / 邮箱（可选）</string>
     <string name="entry_password_hint">密码</string>
     <string name="create_entry_action">创建条目</string>
+    <string name="edit_entry_label">编辑条目（点列表行载入；留空 = 清空该字段）</string>
+    <string name="edit_name_hint">条目名称</string>
+    <string name="edit_username_hint">用户名（记录字段）</string>
+    <string name="edit_notes_hint">备注</string>
+    <string name="edit_save_action">保存修改</string>
+    <string name="edit_cancel_action">取消编辑</string>
     <string name="settings_bridge_label">桥状态</string>
     <string name="settings_version_label">桥版本</string>
     <string name="settings_vault_label">保险库路径</string>

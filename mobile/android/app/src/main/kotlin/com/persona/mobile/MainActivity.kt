@@ -18,7 +18,8 @@ import org.json.JSONObject
 /**
  * Native first screen: verifies JNI bridge connectivity (version number) and
  * exercises the init/unlock/lock lifecycle. After unlocking it enters the
- * three-tab business area (Data = credential list + entry creation /
+ * three-tab business area (Data = credential list + entry creation + metadata
+ * edit (`MOBILE-ANDROID-002`) /
  * Tools = password generator + refresh + lock / Settings = bridge and vault
  * info); the credential list is fetched through the business FFI
  * (`persona_credential_search`, envelope `{"ok":bool,"error"?,"data":[]}`) and
@@ -50,9 +51,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var genSymbols: CheckBox
     private lateinit var genResult: TextView
     private lateinit var genCopyButton: Button
+    private lateinit var editName: EditText
+    private lateinit var editUsername: EditText
+    private lateinit var editNotes: EditText
+    private lateinit var editSaveButton: Button
+    private lateinit var editCancelButton: Button
 
     /** Last generated password, the copy button's source (memory only). */
     private var lastPassword: String? = null
+
+    /** List items from the last search, position-aligned with the rendered
+     * rows — the row click reads id/name/username from here (UI thread). */
+    private var listedCredentials: List<org.json.JSONObject> = emptyList()
+
+    /** Credential being edited, null = edit form idle (buttons disabled). */
+    private var editingId: String? = null
     private lateinit var settingsBridge: TextView
     private lateinit var settingsVersion: TextView
     private lateinit var settingsVault: TextView
@@ -94,6 +107,11 @@ class MainActivity : AppCompatActivity() {
         genSymbols = findViewById(R.id.gen_symbols)
         genResult = findViewById(R.id.gen_result)
         genCopyButton = findViewById(R.id.gen_copy_button)
+        editName = findViewById(R.id.edit_name)
+        editUsername = findViewById(R.id.edit_username)
+        editNotes = findViewById(R.id.edit_notes)
+        editSaveButton = findViewById(R.id.edit_save_button)
+        editCancelButton = findViewById(R.id.edit_cancel_button)
         settingsBridge = findViewById(R.id.settings_bridge_value)
         settingsVersion = findViewById(R.id.settings_version_value)
         settingsVault = findViewById(R.id.settings_vault_value)
@@ -169,6 +187,35 @@ class MainActivity : AppCompatActivity() {
                     view,
                 )
             }.start()
+        }
+
+        // 编辑条目（MOBILE-ANDROID-002）：行点击只读列表快照并填表（UI 线程），
+        // 保存走自有线程的桥调用；取消不发任何调用。
+        editSaveButton.setOnClickListener { view ->
+            val id = editingId
+            if (id == null) {
+                status.text = "先点列表行选择要编辑的条目"
+                return@setOnClickListener
+            }
+            val name = editName.text.toString().trim()
+            if (name.isEmpty()) {
+                status.text = "条目名称不能为空"
+                return@setOnClickListener
+            }
+            view.isEnabled = false
+            Thread {
+                saveEntry(
+                    id,
+                    name,
+                    editUsername.text.toString(),
+                    editNotes.text.toString(),
+                    view,
+                )
+            }.start()
+        }
+        editCancelButton.setOnClickListener {
+            exitEditMode()
+            status.text = "已取消编辑（未发送任何更改）"
         }
 
         // Remote-auth wiring (Settings tab): widget text is read here on the
@@ -279,8 +326,8 @@ class MainActivity : AppCompatActivity() {
         credentialCount.text = "共 ${items.length()} 条凭据"
         settingsCount.text = "${items.length()} 条"
         credentialEmpty.visibility = if (items.length() == 0) View.VISIBLE else View.GONE
-        for (i in 0 until items.length()) {
-            val item = items.optJSONObject(i) ?: continue
+        listedCredentials = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+        for ((i, item) in listedCredentials.withIndex()) {
             val row = layoutInflater.inflate(R.layout.credential_row, credentialList, false)
             row.findViewById<TextView>(R.id.row_name).text = item.optString("name")
             // org.json's optString returns the literal "null" for JSON null, so treat it as empty
@@ -289,6 +336,8 @@ class MainActivity : AppCompatActivity() {
                 item.optString("credential_type", "").takeIf { it.isNotBlank() && it != "null" },
             ).filterNotNull().joinToString(" · ")
             row.findViewById<TextView>(R.id.row_meta).text = meta
+            // 行点击进入编辑（MOBILE-ANDROID-002）：position 对齐 listedCredentials
+            row.setOnClickListener { loadEntryForEdit(i) }
             credentialList.addView(row)
         }
     }
@@ -336,6 +385,60 @@ class MainActivity : AppCompatActivity() {
                 refreshDataTab()
             } else {
                 status.text = "创建失败：$error"
+            }
+            button.isEnabled = true
+        }
+    }
+
+    // ---- 编辑条目（数据 tab，MOBILE-ANDROID-002）：persona_credential_update
+    // 元数据补丁（仅传字段变更，空串=清空 url/username/notes，桌面同契约）；
+    // 密文编辑需先有 credential_data 读接口（update_data 会拿不到既有 email
+    // 而误清它），不在本面。 ----
+
+    private fun loadEntryForEdit(position: Int) {
+        val item = listedCredentials.getOrNull(position) ?: return
+        editingId = item.optString("id")
+        editName.setText(item.optString("name"))
+        editUsername.setText(item.optString("username").takeIf { it != "null" } ?: "")
+        editNotes.setText(item.optString("notes").takeIf { it != "null" } ?: "")
+        editSaveButton.isEnabled = true
+        editCancelButton.isEnabled = true
+        status.text = "编辑：${item.optString("name")}"
+    }
+
+    private fun exitEditMode() {
+        editingId = null
+        editName.text.clear()
+        editUsername.text.clear()
+        editNotes.text.clear()
+        editSaveButton.isEnabled = false
+        editCancelButton.isEnabled = false
+    }
+
+    private fun saveEntry(
+        id: String,
+        name: String,
+        username: String,
+        notes: String,
+        button: View,
+    ) {
+        // 名称必填（trim 后判空）；username/notes 原样发送——空串即清空，
+        // 与桌面 UpdateCredentialRequest 同契约
+        val payload = org.json.JSONObject().apply {
+            put("credential_id", id)
+            put("name", name)
+            put("username", username)
+            put("notes", notes)
+        }
+        val (ok, error) =
+            PersonaBridge.parseBusiness(PersonaBridge.personaCredentialUpdate(payload.toString()))
+        runOnUiThread {
+            if (ok) {
+                exitEditMode()
+                status.text = "已更新：$name"
+                refreshDataTab()
+            } else {
+                status.text = "更新失败：$error"
             }
             button.isEnabled = true
         }
