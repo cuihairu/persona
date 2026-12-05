@@ -1,0 +1,16 @@
+# MOBILE-ANDROID-012 manifest comparison (2026-12-05)
+
+## debug variant (app-debug.apk): acceptance login page declared, exported=true (0xffffffff)
+      E: activity (line=38)
+        A: android:name(0x01010003)="com.persona.mobile.TestLoginActivity" (Raw: "com.persona.mobile.TestLoginActivity")
+        A: android:exported(0x01010010)=(type 0x12)0xffffffff
+
+## release variant (app-release-unsigned.apk): acceptance page ABSENT
+(grep over the full manifest tree: no match — the debug source set never merges into release)
+
+## release variant persona components (production surface only)
+      A: android:name(0x01010003)="com.persona.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" (Raw: "com.persona.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+      A: android:name(0x01010003)="com.persona.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" (Raw: "com.persona.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        A: android:name(0x01010003)="com.persona.mobile.MainActivity" (Raw: "com.persona.mobile.MainActivity")
+        A: android:name(0x01010003)="com.persona.mobile.AutofillSelectionActivity" (Raw: "com.persona.mobile.AutofillSelectionActivity")
+        A: android:name(0x01010003)="com.persona.mobile.PersonaAutofillService" (Raw: "com.persona.mobile.PersonaAutofillService")

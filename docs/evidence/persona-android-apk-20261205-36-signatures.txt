@@ -1,0 +1,10 @@
+# MOBILE-ANDROID-012 signatures (2026-12-05)
+
+## debug variant: debug key
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: b251c710f2a557f5d4be56adf01839af11777f018c413b8fee4facf73edec8b8
+
+## release variant without PERSONA_ANDROID_* env: unsigned by design
+DOES NOT VERIFY
+ERROR: Missing META-INF/MANIFEST.MF
+(apksigner verify exit=1 — no META-INF signature, fails closed)

@@ -1,0 +1,12 @@
+# MOBILE-ANDROID-012 external release signing end-to-end (2026-12-05)
+
+throwaway keystore: keytool -genkeypair -keystore ~/.cache/tmp/persona-release-test.keystore -alias persona-test (PKCS12, storepass==keypass)
+env: PERSONA_ANDROID_KEYSTORE / PERSONA_ANDROID_STORE_PASSWORD / PERSONA_ANDROID_KEY_ALIAS / PERSONA_ANDROID_KEY_PASSWORD
+build: PERSONA_ANDROID_* env set -> ./gradlew assembleRelease -> app-release.apk (renamed from -unsigned when signed)
+
+## apksigner verify --print-certs
+Signer #1 certificate DN: CN=persona acceptance, OU=acceptance, O=persona, C=CN
+Signer #1 certificate SHA-256 digest: e5f5900f4948df172aca19b2d78cd0fbf59ff625b449517347f14713d61204fa
+
+## apksigner verify (exit=0)
+VERIFY OK
