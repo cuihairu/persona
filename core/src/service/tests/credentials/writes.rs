@@ -103,6 +103,69 @@ async fn create_with_metadata_persists_one_complete_item_and_snapshot() {
 }
 
 #[tokio::test]
+async fn create_normalizes_username_like_edit_clear() {
+    let (db, service) = unlocked_service().await;
+    let identity = service
+        .create_identity("Owner".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let data = CredentialData::Password(PasswordCredentialData {
+        password: "example-password".to_string(),
+        email: None,
+        security_questions: vec![],
+    });
+    let metadata = |username: Option<&str>| NewCredentialMetadata {
+        username: username.map(str::to_string),
+        ..Default::default()
+    };
+
+    // Create and update must land in the same stored state: trimmed, and an
+    // all-whitespace username is "no username" (edit-clear parity).
+    let trimmed = service
+        .create_credential_with_metadata(
+            identity.id,
+            "trimmed".to_string(),
+            CredentialType::Password,
+            SecurityLevel::Medium,
+            &data,
+            metadata(Some("  bob  ")),
+        )
+        .await
+        .unwrap();
+    let stored = service.get_credential(&trimmed.id).await.unwrap().unwrap();
+    assert_eq!(stored.username.as_deref(), Some("bob"));
+
+    let blank = service
+        .create_credential_with_metadata(
+            identity.id,
+            "blank".to_string(),
+            CredentialType::Password,
+            SecurityLevel::Medium,
+            &data,
+            metadata(Some("   ")),
+        )
+        .await
+        .unwrap();
+    let stored = service.get_credential(&blank.id).await.unwrap().unwrap();
+    assert_eq!(stored.username, None);
+
+    let absent = service
+        .create_credential_with_metadata(
+            identity.id,
+            "absent".to_string(),
+            CredentialType::Password,
+            SecurityLevel::Medium,
+            &data,
+            metadata(None),
+        )
+        .await
+        .unwrap();
+    let stored = service.get_credential(&absent.id).await.unwrap().unwrap();
+    assert_eq!(stored.username, None);
+    let _ = db;
+}
+
+#[tokio::test]
 async fn update_credential_data_reuses_item_key_and_keeps_attachments() {
     let (db, mut service) = unlocked_service().await;
 

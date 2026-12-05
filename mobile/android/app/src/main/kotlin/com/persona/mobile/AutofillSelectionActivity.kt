@@ -69,8 +69,12 @@ class AutofillSelectionActivity : AppCompatActivity() {
                 if (ok && password.isNotEmpty()) {
                     val dataset = Dataset.Builder(RemoteViews(packageName, R.layout.autofill_dataset))
                         .setValue(target.password, AutofillValue.forText(password))
+                    // org.json stringifies an explicit JSON null as "null" — the
+                    // create/update contract stores an empty username as null, so
+                    // that literal must count as "no username" here or fill would
+                    // type "null" into the login form.
                     val username = data?.optString("username", "").orEmpty()
-                    if (username.isNotEmpty()) {
+                    if (username.isNotEmpty() && username != "null") {
                         target.username?.let { dataset.setValue(it, AutofillValue.forText(username)) }
                     }
                     setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset.build()))

@@ -45,7 +45,9 @@ class PersonaAutofillService : AutofillService() {
             if (id.isBlank() || !target.accepts(url) || item.optString("credential_type") != "Password") continue
             val presentation = RemoteViews(packageName, R.layout.autofill_dataset).apply {
                 setTextViewText(R.id.autofill_dataset_name, item.optString("name"))
-                setTextViewText(R.id.autofill_dataset_meta, item.optString("username", ""))
+                // org.json renders an explicit JSON null username as "null" —
+                // keep the dataset meta blank like the list rows do.
+                setTextViewText(R.id.autofill_dataset_meta, item.optString("username", "").takeUnless { it == "null" } ?: "")
             }
             val selection = Intent(this, AutofillSelectionActivity::class.java).apply {
                 data = Uri.fromParts("persona-fill", UUID.randomUUID().toString(), null)

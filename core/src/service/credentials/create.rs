@@ -128,7 +128,12 @@ impl PersonaService {
         );
 
         credential.url = metadata.url;
-        credential.username = metadata.username;
+        // Normalize like update does: trim, and an all-whitespace username means
+        // "no username" so create and edit-clear land in the same stored state.
+        credential.username = metadata
+            .username
+            .map(|u| u.trim().to_string())
+            .filter(|u| !u.is_empty());
         credential.notes = metadata.notes;
         credential.tags = metadata.tags;
         credential.metadata = metadata.metadata;
