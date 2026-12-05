@@ -39,12 +39,25 @@ iOS（Swift）/ Android（Kotlin）/ 鸿蒙（ArkTS）三端**原生**开发。*
 | vault 初始化/解锁/锁定 | ✅ | ✅（模拟器实测） | ✅（桥同语义） | ❌ stub |
 | 凭据列表（元数据浏览） | ✅ | ✅（search 列表 + 001 创建表单 + 002 元数据编辑） | ✅（数据 tab：search 列表 + 条目详情解密视图，无增删改 UI） | ❌ |
 | 凭据增删改/密码生成 | ✅ | ⚠️（2026-12-05：创建/元数据编辑/生成器已接，`b6dba93`·`ff46875`·`4a95d55`；delete 与 update_data（密码/url/secret 改写）宿主 UI 未接） | ❌（iOS 宿主增删改 UI 未接；详情解密经 persona_credential_data） | ❌ |
-| 系统 Autofill 服务 | —（web 填充由浏览器扩展承担） | ✅（004：锁定拒填门禁，模拟器实测） | ❌ | ❌ |
+| 系统 Autofill 服务 | —（web 填充由浏览器扩展承担） | ✅（004：锁定拒填门禁，模拟器实测） | ❌ | ❌ 平台不支持（007：系统保险箱无第三方供体 API，见下） |
 | 服务器登录感知（注册/SRP 登录/设备清单） | ✅（CLI/服务器侧） | ✅（模拟器实测，herald 告警闭环） | ⚠️ 桥+UI 已就位（设置 tab：`Persona.h`/`PersonaBridge.swift`/`SettingsView.swift`，待 macOS 构建验收） | ❌ |
 | 同步上报（configure_sync） | ✅ | ✅（桥就位） | ✅ | ❌ |
 | 自动锁定/超时策略 | ✅ | ❌ | ❌ | ❌ |
 
 （基线表 2026-11-28 立，2026-12-05 按 MOBILE-ANDROID-001–004 落地刷新；生物识别仍 gap——MOBILE-ANDROID-005 待物理设备。）
+
+### 鸿蒙系统填充能力对照（MOBILE-HARMONY-007，2026-12-06 文档级对照）
+
+目标版本 HarmonyOS 6.0（`compatibleSdkVersion: 6.0.0(20)`，harmony/build-profile.json5）。
+系统填充 = 「密码保险箱」（密码自动填充服务，API 12 起提供，当前版本文档未变），
+**凭证存在系统自建保险箱内（关键资产存储 Asset Store Kit + 统一用户认证），不在第三方库**：
+
+- **应用侧只有消费面**：ArkUI `TextInput` 标注 `InputType.USER_NAME / Password / NUMBER_PASSWORD / NEW_PASSWORD`（+ `enableAutoFill`、`passwordRules`）、ArkWeb 表单规格（静态 form、单一 password input、`autocomplete="username"`）。应用只负责标注自己的输入框，保存/填充/强密码生成全部由系统保险箱完成（用户侧开关「自动填充和保存」+ 锁屏密码/生物认证门）。
+- **无供体 API**：官方文档族（passwordvault-overview / -quick-adaptation / -save / -update / -autofill / -custom-layout / -special-scenarios）全部是「应用适配自己登录界面」的消费侧指南，不存在「第三方密码库/填充供体接入」的 API 或权限面；系统入口只出系统保险箱自己的条目。
+- **结论与执行条件（MOBILE-HARMONY-009）**：按现验收口径（「系统入口能选择测试条目并填入登录页」）**平台不支持，009 在华为开放第三方供体 API 前不可执行**；重启条件 = API 版本升级时复查官方文档族是否新增供体接入面。第三方输入法是相邻但不同构的通道（非本单所指「系统入口」，且与 persona 本地桥进程形态不匹配），不作为替代路径。
+- 实机约束：消费面验收（若未来做）需真机或 DevEco 模拟器 + 用户开启保险箱开关；本结论为 API 表面事实，不依赖实机。
+
+来源（2026-12-06 取证）：developer.huawei.com/consumer/cn/doc/harmonyos-guides/{passwordvault-overview, passwordvault-quick-adaptation, passwordvault-autofill-acc-password} 及 doccenter-capabilities/passwordvault-apps.md。
 
 iOS 构建走 imac（P1）；鸿蒙 napi 层 P2 设计先行。
 
