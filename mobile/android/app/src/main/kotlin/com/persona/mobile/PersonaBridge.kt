@@ -52,6 +52,12 @@ object PersonaBridge {
      * with parseBusiness; the data value is the created credential (metadata). */
     external fun personaCredentialCreate(payload: String): String?
 
+    /** Password generator (`MOBILE-ANDROID-003`): payload = the shared
+     * generator options JSON (all fields optional, core defaults 16 chars all
+     * sets). Business envelope, parse with parseBusiness; data.passwords is
+     * the generated list. */
+    external fun personaGeneratePassword(payload: String): String?
+
     // ---- Remote auth FFI (business envelope, parse with parseBusiness) — the
     // mobile side of the server's login-awareness surface: `deviceName` is the
     // fingerprint the server ledger keys on, so the default should identify

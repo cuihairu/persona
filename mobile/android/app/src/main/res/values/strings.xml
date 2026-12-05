@@ -10,6 +10,14 @@
     <string name="tab_tools">工具</string>
     <string name="tab_settings">设置</string>
     <string name="reload_list_action">重新加载凭据列表</string>
+    <string name="gen_label">密码生成器（MOBILE-CORE-002 桥）</string>
+    <string name="gen_length_hint">长度（4–256，默认 16）</string>
+    <string name="gen_upper">大写字母</string>
+    <string name="gen_lower">小写字母</string>
+    <string name="gen_digits">数字</string>
+    <string name="gen_symbols">符号</string>
+    <string name="gen_action">生成密码</string>
+    <string name="gen_copy_action">复制到剪贴板</string>
     <string name="credential_empty">暂无凭据</string>
     <string name="create_entry_label">新建登录条目（归属分身自动解析）</string>
     <string name="entry_name_hint">条目名称（如 GitHub）</string>

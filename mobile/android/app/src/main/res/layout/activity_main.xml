@@ -151,10 +151,98 @@
                 android:orientation="vertical"
                 android:padding="24dp">
 
+                <!-- 密码生成器（MOBILE-ANDROID-003）：走 MOBILE-CORE-002 的
+                     persona_generate_password 纯计算桥，无需解锁/初始化；
+                     非法选项组合原样透出错误信封，不做静默钳制 -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="13sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="@string/gen_label" />
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/gen_length"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="@string/gen_length_hint"
+                    android:inputType="number" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <CheckBox
+                        android:id="@+id/gen_upper"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:checked="true"
+                        android:text="@string/gen_upper" />
+
+                    <CheckBox
+                        android:id="@+id/gen_lower"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:checked="true"
+                        android:text="@string/gen_lower" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <CheckBox
+                        android:id="@+id/gen_digits"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:checked="true"
+                        android:text="@string/gen_digits" />
+
+                    <CheckBox
+                        android:id="@+id/gen_symbols"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:checked="true"
+                        android:text="@string/gen_symbols" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/gen_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/gen_action" />
+
+                <TextView
+                    android:id="@+id/gen_result"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:fontFamily="monospace"
+                    android:textIsSelectable="true"
+                    android:textSize="16sp" />
+
+                <Button
+                    android:id="@+id/gen_copy_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:enabled="false"
+                    android:text="@string/gen_copy_action" />
+
                 <Button
                     android:id="@+id/reload_button"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
                     android:text="@string/reload_list_action" />
 
                 <Button

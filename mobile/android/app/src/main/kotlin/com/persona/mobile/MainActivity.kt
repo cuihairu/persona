@@ -1,9 +1,13 @@
 package com.persona.mobile
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,11 +19,13 @@ import org.json.JSONObject
  * Native first screen: verifies JNI bridge connectivity (version number) and
  * exercises the init/unlock/lock lifecycle. After unlocking it enters the
  * three-tab business area (Data = credential list + entry creation /
- * Tools = refresh + lock / Settings = bridge and vault info); the credential
- * list is fetched through the business FFI (`persona_credential_search`,
- * envelope `{"ok":bool,"error"?,"data":[]}`) and only metadata is displayed,
- * with no decryption; entry creation rides `persona_credential_create_auto`
- * (`MOBILE-ANDROID-001`), which resolves the owning identity natively.
+ * Tools = password generator + refresh + lock / Settings = bridge and vault
+ * info); the credential list is fetched through the business FFI
+ * (`persona_credential_search`, envelope `{"ok":bool,"error"?,"data":[]}`) and
+ * only metadata is displayed, with no decryption; entry creation rides
+ * `persona_credential_create_auto` (`MOBILE-ANDROID-001`), which resolves the
+ * owning identity natively; the Tools generator rides the pure-computation
+ * `persona_generate_password` bridge (`MOBILE-ANDROID-003`).
  */
 class MainActivity : AppCompatActivity() {
 
@@ -37,6 +43,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var entryName: EditText
     private lateinit var entryUsername: EditText
     private lateinit var entryPassword: EditText
+    private lateinit var genLength: EditText
+    private lateinit var genUpper: CheckBox
+    private lateinit var genLower: CheckBox
+    private lateinit var genDigits: CheckBox
+    private lateinit var genSymbols: CheckBox
+    private lateinit var genResult: TextView
+    private lateinit var genCopyButton: Button
+
+    /** Last generated password, the copy button's source (memory only). */
+    private var lastPassword: String? = null
     private lateinit var settingsBridge: TextView
     private lateinit var settingsVersion: TextView
     private lateinit var settingsVault: TextView
@@ -71,6 +87,13 @@ class MainActivity : AppCompatActivity() {
         entryName = findViewById(R.id.entry_name)
         entryUsername = findViewById(R.id.entry_username)
         entryPassword = findViewById(R.id.entry_password)
+        genLength = findViewById(R.id.gen_length)
+        genUpper = findViewById(R.id.gen_upper)
+        genLower = findViewById(R.id.gen_lower)
+        genDigits = findViewById(R.id.gen_digits)
+        genSymbols = findViewById(R.id.gen_symbols)
+        genResult = findViewById(R.id.gen_result)
+        genCopyButton = findViewById(R.id.gen_copy_button)
         settingsBridge = findViewById(R.id.settings_bridge_value)
         settingsVersion = findViewById(R.id.settings_version_value)
         settingsVault = findViewById(R.id.settings_vault_value)
@@ -108,6 +131,26 @@ class MainActivity : AppCompatActivity() {
             status.text = if (ok) "已锁定" else "锁定失败：$error"
             refreshUnlockState()
         }
+        // 密码生成器（MOBILE-ANDROID-003）：选项文本 UI 线程读，桥调用自有
+        // 线程（桥出参走 JSON 信封，纯计算但也别占 UI 线程）；复制是纯本地
+        // ClipboardManager 写入，无需线程。
+        findViewById<Button>(R.id.gen_button).setOnClickListener { view ->
+            view.isEnabled = false
+            Thread {
+                generatePassword(view)
+            }.start()
+        }
+        genCopyButton.setOnClickListener {
+            val pw = lastPassword
+            if (pw == null) {
+                status.text = "先生成密码再复制"
+            } else {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("persona password", pw))
+                status.text = "已复制 ${pw.length} 位密码"
+            }
+        }
+
         reloadButton.setOnClickListener {
             refreshDataTab()
             status.text = "凭据列表已刷新"
@@ -293,6 +336,42 @@ class MainActivity : AppCompatActivity() {
                 refreshDataTab()
             } else {
                 status.text = "创建失败：$error"
+            }
+            button.isEnabled = true
+        }
+    }
+
+    // ---- 密码生成器（工具 tab，MOBILE-ANDROID-003）：转发 MOBILE-CORE-002
+    // 的纯计算桥 persona_generate_password，无需解锁/初始化。长度越界不在
+    // Kotlin 侧特判：>256 由原生层钳制（桌面滑条兜底口径），<4 由 core 校验
+    // 响亮拒绝——两侧一套口径，避免双重钳制语义。 ----
+
+    private fun generatePassword(button: View) {
+        val length = genLength.text.toString().toIntOrNull() ?: 16
+        val payload = org.json.JSONObject().apply {
+            put("length", length)
+            put("include_uppercase", genUpper.isChecked)
+            put("include_lowercase", genLower.isChecked)
+            put("include_numbers", genDigits.isChecked)
+            put("include_symbols", genSymbols.isChecked)
+        }
+        val (ok, error, envelope) =
+            PersonaBridge.parseBusiness(PersonaBridge.personaGeneratePassword(payload.toString()))
+        runOnUiThread {
+            if (ok) {
+                val passwords = envelope?.optJSONObject("data")?.optJSONArray("passwords")
+                val first =
+                    if (passwords != null && passwords.length() > 0) passwords.optString(0) else null
+                if (first.isNullOrEmpty()) {
+                    status.text = "生成失败：空结果"
+                } else {
+                    lastPassword = first
+                    genResult.text = first
+                    genCopyButton.isEnabled = true
+                    status.text = "已生成 ${first.length} 位密码"
+                }
+            } else {
+                status.text = "生成失败：$error"
             }
             button.isEnabled = true
         }

@@ -290,6 +290,37 @@ pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialCr
     })
 }
 
+/// Password generator from the Tools tab (`MOBILE-ANDROID-003`): forwards to
+/// `persona_generate_password` — pure computation, no vault access and no
+/// unlock needed; option errors come back as the same unified business
+/// envelope instead of silent clamping.
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaGeneratePassword(
+    mut env: EnvUnowned,
+    _class: JClass,
+    payload: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let payload = match jstring_to_cstring(env, &payload) {
+            Ok(s) => s,
+            Err(e) => {
+                // Invalid input also follows the business envelope semantics so Kotlin only needs to parse one business format
+                let degraded = format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    serde_json::to_string(&e).unwrap_or_else(|_| "\"error\"".to_string())
+                );
+                return env
+                    .new_string(&degraded)
+                    .map(|s| s.into_raw())
+                    .unwrap_or(std::ptr::null_mut());
+            }
+        };
+        // SAFETY: the CString lives to the end of the call; the pointer is valid inside persona_generate_password.
+        let json = unsafe { super::generator::persona_generate_password(payload.as_ptr()) };
+        business_json_to_jstring(env, json)
+    })
+}
+
 /// Business-envelope error JSON for an unparseable argument (same shape as
 /// the personaCredentialSearch forward so Kotlin parses one business format).
 fn remote_arg_error(env: &mut Env, e: &str) -> jstring {
