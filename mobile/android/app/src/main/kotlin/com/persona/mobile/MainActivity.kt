@@ -124,6 +124,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         foreground = true
+        // Work in flight across onPause is discarded by the epoch guard in
+        // runWorker, so the buttons that work disabled would stay dead —
+        // restore them before anything schedules new work.
+        initButton.isEnabled = true
+        setActionsEnabled(true)
         initButton.setText(if (getDatabasePath("persona.db").exists()) R.string.unlock_action else R.string.init_action)
         handler.post(pollSession)
     }
@@ -352,6 +357,12 @@ class MainActivity : AppCompatActivity() {
         password.text.clear()
         credentialList.removeAllViews()
         listedCredentials = emptyList()
+        // The count/empty labels are session state too: leaving the last
+        // unlocked numbers on a locked session misstates the vault.
+        credentialCount.text = ""
+        credentialEmpty.text = ""
+        credentialEmpty.visibility = View.GONE
+        settingsCount.text = ""
         entryName.text.clear()
         entryUsername.text.clear()
         entryUrl.text.clear()
