@@ -591,7 +591,7 @@ Valve 变体 TOTP（HMAC-SHA1 + 30s + 动态截断 → 31 位值对 26 五次取
 - [x] **LAY-083 [P2]** 复查 800–999 行候选（基线 28 个）。优先处理混合业务职责、含大段内联测试或拆分后重新变大的入口。根据复查结果登记独立任务。
   本轮复查确认仍有 28 个文件在 800–999 行。下一轮先跟踪以下职责混合明显的文件，其余按功能迭代复查。
 
-  - [ ] **LAY-085 [P2]** `desktop/src-tauri/src/quick_access.rs`（999 行）。拆分快捷键注册、窗口与原生填充目标生命周期、内联测试。验证普通快捷入口和生成器热键。
+  - [x] **LAY-085 [P2]** `desktop/src-tauri/src/quick_access.rs`（999 行）。拆分快捷键注册、窗口与原生填充目标生命周期、内联测试。验证普通快捷入口和生成器热键。2026-12-05 完成（`d64833b`）：拆为 `quick_access/` 目录模块——mod.rs（86：模块文档 + 窗口/事件标签常量 + `pub use` 重导出，外部 `quick_access::X` 路径零改动）+ accelerator.rs（52：平台默认键/parse/normalize）+ status.rs（124：QuickAccessRuntime/GeneratorStatus/QuickAccessStatus/OpenCredentialPayload 及 snapshot）+ registration.rs（315：install_plugin + grab 引擎 + apply_from_settings/apply_explicit×2）+ windows.rs（253：toggle/open/close 生命周期 + 填充目标 capture/clear（cfg windows 双臂）+ dispatch_shortcut + 主窗口聚焦）+ tests.rs（240：15 个单测原样迁出）。验证：`cargo check --all-targets --all-features` 绿、`cargo fmt --all -- --check` 绿、`cargo test --lib` 294/0（拆前基线同数）。
   - [ ] **LAY-086 [P2]** `core/src/sync/engine.rs`（970 行）。先迁出内存传输和引擎用例，再评估推、拉、游标与冲突处理是否需要各自模块。用真实同步和内存引擎回归验收。
   - [ ] **LAY-087 [P2]** `core/src/service/session.rs`（966 行）。按进程内解锁与自动锁、共享会话行、身份切换和重认证门禁复查。按完整操作拆分，验证锁定与审计顺序。
   - [ ] **LAY-088 [P2]** `desktop/src-tauri/src/passkey_bridge.rs`（962 行）。拆出 Unix Socket 传输、审批请求与前端交互、内联回归。结合系统支持矩阵验证条件编译。
