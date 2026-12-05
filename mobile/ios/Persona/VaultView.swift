@@ -18,7 +18,7 @@ struct VaultView: View {
                     }
                 } else if credentials.isEmpty {
                     Section {
-                        Text("暂无凭据。条目经扩展/桌面端创建后同步至此。")
+                        Text("此保险库暂无凭据。当前版本可浏览已有条目。")
                             .foregroundStyle(.secondary)
                     }
                 } else {

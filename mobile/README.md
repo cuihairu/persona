@@ -76,11 +76,17 @@ CI：`desktop-build.yml` android job（cargo ndk → jniLibs → gradle assemble
 与 Android 同构；静态库链接与 `xcodebuild test` 验收待 macOS 硬件）：
 
 ```bash
-rustup target add aarch64-apple-ios
-cargo build -p persona-mobile --release --target aarch64-apple-ios   # staticlib
-cd mobile/ios && xcodegen gen   # 由 project.yml 生成 Xcode 工程
+# 从仓库根目录执行。下例构建 Apple Silicon 模拟器用的静态库。
+rustup target add aarch64-apple-ios-sim
+cargo build --locked -p persona-mobile --release --target aarch64-apple-ios-sim
+cd mobile/ios
+xcodegen gen
 open Persona.xcodeproj
 ```
+
+在 Xcode 选择 Persona scheme 和已安装的 iOS 模拟器，运行 App 或执行 Product → Test。
+Intel Mac 模拟器使用 Rust 目标 `x86_64-apple-ios`。真机构建使用
+`aarch64-apple-ios`，并需要在 Xcode 配置设备签名。
 
 ### 鸿蒙
 

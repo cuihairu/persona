@@ -13,8 +13,8 @@ final class BridgeSmokeTests: XCTestCase {
 
     func testLockWhenNotInitializedFailsGracefully() {
         let result = PersonaBridge.serviceLock()
-        if case .failure(let message) = result {
-            XCTAssertFalse(message.isEmpty)
+        if case .failure(let error) = result {
+            XCTAssertFalse(error.message.isEmpty)
         }
         // Locking while uninitialized may fail or succeed (idempotent); both are legal, just assert no crash
     }
@@ -37,6 +37,15 @@ final class BridgeSmokeTests: XCTestCase {
         XCTAssertEqual(envelope.array?.count, 2)
         XCTAssertEqual(envelope.array?.first?["id"] as? String, "a")
         XCTAssertNil(envelope.object)
+    }
+
+    func testParseBusinessReadsNestedDeviceList() {
+        let envelope = PersonaBridge.parseBusiness(
+            #"{"ok":true,"data":{"devices":[{"device":"ios-demo","ok_count":1}]}}"#)
+        XCTAssertTrue(envelope.ok)
+        XCTAssertEqual(envelope.devices?.count, 1)
+        XCTAssertEqual(envelope.devices?.first?["device"] as? String, "ios-demo")
+        XCTAssertNil(envelope.array)
     }
 
     func testParseBusinessReadsErrorEnvelope() {

@@ -2,7 +2,7 @@ import Foundation
 import PersonaFFI
 
 /// Swift wrapper over the persona-mobile staticlib: C ABI -> Swift-friendly types.
-/// Out parameters are uniformly Result<Void, String>; PersonaResult.error_message
+/// Service calls return Result<Void, PersonaBridgeError>; PersonaResult.error_message
 /// is returned via persona_free_result immediately after being consumed, to avoid leaks.
 enum PersonaBridge {
 
@@ -12,7 +12,7 @@ enum PersonaBridge {
         return String(cString: c)
     }
 
-    static func serviceInit(dbPath: String, masterPassword: String) -> Result<Void, String> {
+    static func serviceInit(dbPath: String, masterPassword: String) -> Result<Void, PersonaBridgeError> {
         dbPath.withCString { db in
             masterPassword.withCString { pw in
                 let r = persona_service_init(db, pw)
@@ -21,13 +21,13 @@ enum PersonaBridge {
         }
     }
 
-    static func serviceUnlock(masterPassword: String) -> Result<Void, String> {
+    static func serviceUnlock(masterPassword: String) -> Result<Void, PersonaBridgeError> {
         masterPassword.withCString { pw in
             settle(persona_service_unlock(pw))
         }
     }
 
-    static func serviceLock() -> Result<Void, String> {
+    static func serviceLock() -> Result<Void, PersonaBridgeError> {
         settle(persona_service_lock())
     }
 
@@ -35,7 +35,7 @@ enum PersonaBridge {
         persona_service_is_unlocked()
     }
 
-    static func shutdown() -> Result<Void, String> {
+    static func shutdown() -> Result<Void, PersonaBridgeError> {
         settle(persona_shutdown())
     }
 
@@ -126,12 +126,17 @@ enum PersonaBridge {
     }
 
     /// Convert the C struct result into a Swift Result and return ownership of error_message
-    private static func settle(_ r: PersonaResult) -> Result<Void, String> {
+    private static func settle(_ r: PersonaResult) -> Result<Void, PersonaBridgeError> {
         if r.success { return .success(()) }
         let message = r.error_message.map { String(cString: $0) } ?? "Unknown error"
         persona_free_result(r)
-        return .failure(message)
+        return .failure(PersonaBridgeError(message: message))
     }
+}
+
+struct PersonaBridgeError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
 }
 
 /// Parsed business envelope: ok flag, error message and the data payload.
@@ -144,6 +149,9 @@ struct BusinessEnvelope {
 
     /// data as an object payload (register/login/devices/totp/credential_data).
     var object: [String: Any]? { data as? [String: Any] }
+
+    /// The remote device endpoint returns an object containing a devices array.
+    var devices: [[String: Any]]? { object?["devices"] as? [[String: Any]] }
 
     /// data as an array payload (search/list results).
     var array: [[String: Any]]? { data as? [[String: Any]] }

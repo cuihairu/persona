@@ -451,12 +451,23 @@
 - [x] **MOBILE-ANDROID-004** 接入 Android Autofill Service。验收时，系统启用 Persona 后可在测试登录页填入所选条目，锁定时走约定门禁。（2026-12-05 落地 `f886614`：JNI `personaCredentialData` 前向接既有 `persona_credential_data` 解密读（MOBILE-ANDROID-002 勾行注记「桥无 credential_data 读接口」**有误，就此更正**——C ABI 一直在，缺的只是 JNI/Kotlin 接线；Rust 业务层零改动，27/27 沿用）。新增 `PersonaAutofillService`：hint 匹配（userName/emailAddress/password + idEntry/hint 文本回退），每条 Password 条目一个 dataset——用户名取记录 username 缺省回落 email，密码按次经 `persona_credential_data` 解密；锁定/未初始化先查 `personaServiceIsUnlocked`，不出任何数据集只弹 toast（约定门禁=先拒后填，密文不过桥）；非 Password 载荷或解密失败（如 Critical 档根门封印）静默跳过；onSaveRequest 安静拒绝（创建走 Data tab）。替身登录页 `TestLoginActivity`（显式 autofillHints + 「请求自动填充」按钮调 `AutofillManager.requestAutofill(username)` 作确定性触发点）。坑注记：RemoteViews 白名单拒 `TwoLineListItem`（android.R.layout.simple_list_item_2 实测炸 FillUi "Class not allowed to be inflated"），数据集呈现用自家双行 LinearLayout；`requestAutofill` 打在按钮上系统不发 fill request，必须打可填充字段。验收：persona-m1 AVD——`settings put secure autofill_service` 启用（dumpsys 确认 defaultService）→ 解锁 → 替身页触发 → 数据集浮层「GitHub-Prod / octocat@example.com」（screencap 不捕系统浮层，uiautomator dump 文本节点为证）→ 点选 → 用户名填入 octocat@example.com、密码 8 位圆点（hunter2x 等长，字段高亮）→ 工具 tab 锁定后再触发：零数据集、字段保持 hint 占位；证据 `docs/evidence/persona-android-emulator-20261205-{11-autofill-trigger,12-autofill-filled,13-autofill-locked-refused}.png`）
 - [ ] **MOBILE-ANDROID-005** 接入 Android 生物识别解锁。验收时，物理设备上能注册和解锁，取消或不可用时保持锁定或进入已定义的回退流程。
 - [ ] **MOBILE-ANDROID-006** 验收物理 Android 设备的基础流程。验收时，arm64 候选 APK 完成安装、解锁、浏览分身与凭据、可用的复制及 TOTP 路径，记录每步结果。
-- [ ] **MOBILE-IOS-001** 在 macOS/Xcode 构建并运行现有 iOS 客户端。验收时，静态库链接成功，XCTest 运行，模拟器可完成解锁、列表、详情和 TOTP 冒烟。
+- [ ] **MOBILE-IOS-001 [P0]** 在 macOS/Xcode 构建并运行现有 iOS 客户端。已将 Swift 桥的错误封装为遵循 `Error` 的类型，修正 Rust 静态库路径并按真机和模拟器目标选择产物，配置 XCTest 依赖 App target。验收时，从干净检出生成工程，模拟器成功链接并运行 XCTest，完成建库、解锁、列表、详情和 TOTP 冒烟，同时验证真机构建。
 - [ ] **MOBILE-IOS-002** 接通 iOS 条目新建（MOBILE-IOS-001）。验收时，从列表创建测试登录条目并在重载后读回。
 - [ ] **MOBILE-IOS-003** 接通 iOS 条目编辑（MOBILE-IOS-001、MOBILE-CORE-001）。验收时，编辑既有测试登录条目的字段，重载后读回；取消不变更。
 - [ ] **MOBILE-IOS-004** 接通 iOS 密码生成器（MOBILE-IOS-001、MOBILE-CORE-002）。验收时，工具页能生成并复制符合所选规则的密码。
 - [ ] **MOBILE-IOS-005** 接入 iOS AutoFill 凭据扩展（MOBILE-IOS-001）。验收时，系统启用 Persona 后能选择测试条目并填入登录页，锁定时走约定门禁。
 - [ ] **MOBILE-IOS-006** 接入 iOS 生物识别解锁（MOBILE-IOS-001）。验收时，物理设备上验证注册、解锁、取消和不可用回退。
+- [ ] **MOBILE-IOS-007 [P1]** 验收冷启动解锁。已区分新库和已有库的入口，进程首次认证时打开持久化保险库。验收时，首次建库、手动锁定后解锁、杀进程后按「解锁」打开同一库均成功，错误密码保持锁定。
+- [ ] **MOBILE-IOS-008 [P1]** 验收凭据详情遮罩。默认只显示明确列出的非秘密字段，OTP 种子、银行卡号、CVV、安全问题答案和未知字段需主动揭示。项密码保护的种子和哈希不展示。验收时，逐类检查默认显示、主动揭示、离开后重新进入的状态。
+- [ ] **MOBILE-IOS-009 [P1]** 验收 iOS 会话过期和前后台切换。界面在失活时撤下凭据视图，重新激活后先检查 Rust 会话；前台定期检查超时。验收时，打开并揭示测试凭据，分别触发闲置超时、手动锁定和前后台切换，确认敏感详情不会继续显示。
+- [ ] **MOBILE-IOS-010 [P2]** 验收 TOTP 到期和重试。剩余时间持续更新，过期码隐藏，可手动刷新，失败后仍可重试。验收时，跨验证码周期检查旧码隐藏、新码可生成，以及生成失败后无需退出详情。
+- [ ] **MOBILE-IOS-011 [P2]** 验收服务器设备清单。iOS 按 `data.devices` 解析，设备清单请求使用签发令牌的服务器。验收时核对登录后的空列表、非空列表、手动刷新和接口失败提示。
+- [ ] **MOBILE-IOS-012 [P2]** 接通 iOS 的保险库同步配置和首次拉取。空列表提示已按当前能力修正。验收时，iOS 配对后能拉取其他客户端建立的测试凭据，并在重启后重新读到。
+
+iOS 审查修复已更新到 Swift 和 XcodeGen 配置。macOS 构建、XCTest、模拟器和真机验收仍待执行，因此以上对应条目保留未勾选状态。
+
+#### 鸿蒙
+
 - [ ] **MOBILE-HARMONY-001** 构建和加载共享 C ABI 的 N-API 包装。验收时，DevEco 模拟器上的 HAP 加载真实库并返回版本值。
 - [ ] **MOBILE-HARMONY-002** 将初始化、解锁和锁定接入真实桥（MOBILE-HARMONY-001）。验收时，临时库可初始化、锁定和再解锁，错误口令返回真实失败。
 - [ ] **MOBILE-HARMONY-003** 增加解锁后的凭据浏览路径（MOBILE-HARMONY-002）。验收时，能浏览分身和条目，打开测试凭据详情并显示 TOTP。

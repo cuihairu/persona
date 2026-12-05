@@ -13,7 +13,7 @@ struct SettingsView: View {
     @State private var remoteDevice = SettingsView.defaultDeviceName
     @State private var remotePassword = ""
     @State private var remoteStatus = ""
-    @State private var remoteToken: String?
+    @State private var remoteSession: (base: String, token: String)?
     @State private var deviceLines: [String] = []
 
     /// Default device name identifies this device in the server's
@@ -41,10 +41,10 @@ struct SettingsView: View {
                     LabeledContent("凭据数", value: "\(model.credentialCount)")
                 }
                 Section("服务器登录感知（登录即上报设备指纹）") {
-                    TextField("服务器地址（如 http://10.0.2.2:18903）", text: $remoteServer)
+                    TextField("服务器地址（HTTPS）", text: $remoteServer)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
-                    TextField("引导令牌（bootstrap Bearer）", text: $remoteBootstrap)
+                    SecureField("引导令牌（bootstrap Bearer）", text: $remoteBootstrap)
                         .textInputAutocapitalization(.never)
                     TextField("设备名", text: $remoteDevice)
                         .textInputAutocapitalization(.never)
@@ -54,6 +54,7 @@ struct SettingsView: View {
                         Button("SRP 登录") { remoteLogin() }
                         Button("刷新设备清单") { refreshRemoteDevices() }
                     }
+                    .buttonStyle(.borderless)
                     if !remoteStatus.isEmpty {
                         Text(remoteStatus).font(.footnote)
                     }
@@ -103,38 +104,39 @@ struct SettingsView: View {
             remoteStatus = "请填写服务器地址、设备名与设备密码"
             return
         }
+        remoteSession = nil
+        deviceLines = []
         remoteStatus = "登录中…"
         DispatchQueue.global(qos: .userInitiated).async {
             let envelope = PersonaBridge.parseBusiness(
                 PersonaBridge.remoteLogin(baseUrl: base, deviceName: name, password: pass))
             DispatchQueue.main.async {
-                guard envelope.ok else {
+                guard envelope.ok, let data = envelope.object,
+                      let token = data["token"] as? String, !token.isEmpty else {
                     remoteStatus = "登录失败：\(envelope.error ?? "未知错误")"
                     return
                 }
-                let data = envelope.object ?? [:]
-                remoteToken = data["token"] as? String
+                remoteSession = (base, token)
                 let expires = data["expires_in_secs"] as? Int ?? 0
                 let fingerprint = (data["session_key_fingerprint"] as? String ?? "").prefix(12)
                 remoteStatus = "SRP 登录成功：\(name)（指纹已上报 · 令牌 \(expires)s · 会话 \(fingerprint)…）"
-                refreshRemoteDevices(base: base)
+                refreshRemoteDevices()
             }
         }
     }
 
-    private func refreshRemoteDevices(base: String? = nil) {
-        let (serverBase, _, _) = normalizedRemoteInputs
-        let baseUrl = base ?? serverBase
-        let token = remoteToken
-        guard !baseUrl.isEmpty, token != nil else {
+    private func refreshRemoteDevices() {
+        guard let session = remoteSession, session.base == normalizedRemoteInputs.base else {
             remoteStatus = "先 SRP 登录拿到令牌，再刷新设备清单"
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
             let envelope = PersonaBridge.parseBusiness(
-                PersonaBridge.remoteDevices(baseUrl: baseUrl, token: token!))
+                PersonaBridge.remoteDevices(baseUrl: session.base, token: session.token))
             DispatchQueue.main.async {
-                guard envelope.ok, let devices = envelope.array else {
+                guard remoteSession?.token == session.token,
+                      normalizedRemoteInputs.base == session.base else { return }
+                guard envelope.ok, let devices = envelope.devices else {
                     remoteStatus = "设备清单获取失败：\(envelope.error ?? "未知错误")"
                     return
                 }
