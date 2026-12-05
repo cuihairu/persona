@@ -30,6 +30,10 @@
     <string name="edit_notes_hint">备注</string>
     <string name="edit_save_action">保存修改</string>
     <string name="edit_cancel_action">取消编辑</string>
+    <string name="test_login_label">替身登录页（自动填充验收靶场）</string>
+    <string name="test_login_username_hint">用户名</string>
+    <string name="test_login_password_hint">密码</string>
+    <string name="test_login_request_action">请求自动填充</string>
     <string name="settings_bridge_label">桥状态</string>
     <string name="settings_version_label">桥版本</string>
     <string name="settings_vault_label">保险库路径</string>

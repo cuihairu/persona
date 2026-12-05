@@ -352,6 +352,37 @@ pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialUp
     })
 }
 
+/// Credential payload read from the autofill face (`MOBILE-ANDROID-004`):
+/// forwards to `persona_credential_data` — decrypting read, gated by the
+/// bridge's sensitive semantics (locked → error envelope; Critical tier
+/// stays sealed until the root-secret layer is lifted).
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialData(
+    mut env: EnvUnowned,
+    _class: JClass,
+    credential_id: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let credential_id = match jstring_to_cstring(env, &credential_id) {
+            Ok(s) => s,
+            Err(e) => {
+                // Invalid input also follows the business envelope semantics so Kotlin only needs to parse one business format
+                let degraded = format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    serde_json::to_string(&e).unwrap_or_else(|_| "\"error\"".to_string())
+                );
+                return env
+                    .new_string(&degraded)
+                    .map(|s| s.into_raw())
+                    .unwrap_or(std::ptr::null_mut());
+            }
+        };
+        // SAFETY: the CString lives to the end of the call; the pointer is valid inside persona_credential_data.
+        let json = unsafe { super::business::persona_credential_data(credential_id.as_ptr()) };
+        business_json_to_jstring(env, json)
+    })
+}
+
 /// Business-envelope error JSON for an unparseable argument (same shape as
 /// the personaCredentialSearch forward so Kotlin parses one business format).
 fn remote_arg_error(env: &mut Env, e: &str) -> jstring {

@@ -57,6 +57,12 @@ object PersonaBridge {
      * notes (desktop contract). Business envelope, parse with parseBusiness. */
     external fun personaCredentialUpdate(payload: String): String?
 
+    /** Decrypted credential payload (`MOBILE-ANDROID-004`): credential_id is
+     * the row UUID; data is the externally tagged CredentialData
+     * (`{"Password":{...}}`). Locked sessions and sealed Critical-tier rows
+     * return the error envelope — the autofill face refuses on either. */
+    external fun personaCredentialData(credentialId: String): String?
+
     /** Password generator (`MOBILE-ANDROID-003`): payload = the shared
      * generator options JSON (all fields optional, core defaults 16 chars all
      * sets). Business envelope, parse with parseBusiness; data.passwords is
