@@ -17,6 +17,18 @@ pub struct AuditLogQuery {
     pub limit: Option<usize>,
 }
 
+/// Payload of one Connect token lifecycle audit row (`V1-AUDIT-004`); grouped
+/// so the single builder stays under the argument-count lint.
+pub(crate) struct ConnectTokenAuditEvent<'a> {
+    pub action: AuditAction,
+    pub success: bool,
+    pub actor: &'a str,
+    pub token_id: Option<Uuid>,
+    pub fingerprint: &'a str,
+    pub bound_principal: Option<&'a str>,
+    pub reason: Option<String>,
+}
+
 impl PersonaService {
     /// Query audit logs (descending by time). Requires the service to be unlocked.
     ///
@@ -289,16 +301,16 @@ impl PersonaService {
     /// identity stays the token row id. Secret material never lands in the
     /// row: no token plaintext, no stored hash (the fingerprint is a 16-hex
     /// prefix of the hash and does not reveal the token).
-    pub(crate) async fn log_connect_token_event(
-        &self,
-        action: AuditAction,
-        success: bool,
-        actor: &str,
-        token_id: Option<Uuid>,
-        fingerprint: &str,
-        bound_principal: Option<&str>,
-        reason: Option<String>,
-    ) {
+    pub(crate) async fn log_connect_token_event(&self, event: ConnectTokenAuditEvent<'_>) {
+        let ConnectTokenAuditEvent {
+            action,
+            success,
+            actor,
+            token_id,
+            fingerprint,
+            bound_principal,
+            reason,
+        } = event;
         let mut log = AuditLog::new(action, ResourceType::Connect, success)
             .with_user_id(self.current_user.map(|u| u.to_string()))
             .with_principal(Some(actor.to_string()))

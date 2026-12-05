@@ -171,3 +171,99 @@ async fn connect_scope_denial_writes_unauthorized_access_audit() {
         .unwrap();
     assert_eq!(after.len(), 1, "granted read must not add a denial audit");
 }
+
+/// `V1-AUDIT-004`: grant, use, and revoke all trace to one stable token
+/// subject (`connect_token:<fingerprint>`), the post-revoke attempt stays on
+/// the same subject with a failure reason, and no row anywhere carries the
+/// presented token value.
+#[tokio::test]
+async fn connect_token_grant_use_revoke_trace_to_one_subject_without_plaintext() {
+    let (service, db) = connect_fixture().await;
+
+    let (presented, row) = service
+        .create_connect_token(
+            "audit-trace".into(),
+            connect_read_scope(),
+            Some("browser-extension".into()),
+            None,
+        )
+        .await
+        .unwrap();
+    let subject = format!("connect_token:{}", row.fingerprint);
+    assert_eq!(row.subject_label(), subject);
+
+    assert!(service
+        .connect_authenticate(&presented)
+        .await
+        .unwrap()
+        .is_some());
+    assert!(service.revoke_connect_token(&row.id).await.unwrap());
+    assert!(service
+        .connect_authenticate(&presented)
+        .await
+        .unwrap()
+        .is_none());
+
+    let rows = service
+        .query_audit_logs(AuditLogQuery {
+            limit: Some(200),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let token_rows: Vec<_> = rows
+        .iter()
+        .filter(|l| l.metadata.get("token_subject").map(|s| s.as_str()) == Some(subject.as_str()))
+        .collect();
+    let actions: Vec<_> = token_rows.iter().map(|l| l.action.clone()).collect();
+    assert!(
+        actions.contains(&AuditAction::ConnectTokenCreated),
+        "grant edge audited: {actions:?}"
+    );
+    assert!(
+        actions.contains(&AuditAction::ConnectTokenUsed),
+        "use edges audited: {actions:?}"
+    );
+    assert!(
+        actions.contains(&AuditAction::ConnectTokenRevoked),
+        "revoke edge audited: {actions:?}"
+    );
+    assert!(
+        token_rows
+            .iter()
+            .any(|l| l.error_message.as_deref() == Some("revoked token")),
+        "post-revoke attempt lands on the same subject with the reason"
+    );
+
+    // Grant and revoke name the calling principal; the data-plane use names
+    // the token subject itself.
+    let created = token_rows
+        .iter()
+        .find(|l| l.action == AuditAction::ConnectTokenCreated)
+        .unwrap();
+    assert_eq!(created.principal.as_deref(), Some("local_session"));
+    let revoked = token_rows
+        .iter()
+        .find(|l| l.action == AuditAction::ConnectTokenRevoked)
+        .unwrap();
+    assert_eq!(revoked.principal.as_deref(), Some("local_session"));
+    assert_eq!(
+        created.resource_id.as_deref(),
+        Some(row.id.to_string().as_str())
+    );
+    assert_eq!(
+        revoked.resource_id.as_deref(),
+        Some(row.id.to_string().as_str())
+    );
+
+    // No row for this token may carry the presented value (the plaintext is
+    // only ever hashed into the row the token table keeps).
+    for line in &token_rows {
+        let serialized = serde_json::to_string(line).unwrap();
+        assert!(
+            !serialized.contains(&presented),
+            "audit row leaks the token plaintext: {serialized}"
+        );
+    }
+    let _ = db;
+}

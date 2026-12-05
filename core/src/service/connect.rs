@@ -142,15 +142,15 @@ impl PersonaService {
         // Grant edge (`V1-AUDIT-004`): the created row carries the token's
         // stable subject identifiers (fingerprint trace key + the binding it
         // was granted to), attributed to the calling principal.
-        self.log_connect_token_event(
-            AuditAction::ConnectTokenCreated,
-            true,
-            &caller.principal_label(),
-            Some(row.id),
-            &row.fingerprint,
-            row.principal.as_deref(),
-            None,
-        )
+        self.log_connect_token_event(ConnectTokenAuditEvent {
+            action: AuditAction::ConnectTokenCreated,
+            success: true,
+            actor: &caller.principal_label(),
+            token_id: Some(row.id),
+            fingerprint: &row.fingerprint,
+            bound_principal: row.principal.as_deref(),
+            reason: None,
+        })
         .await;
 
         Ok((presented, row))
@@ -192,15 +192,15 @@ impl PersonaService {
         let row = repo.find_by_id(id).await?;
         let revoked = repo.revoke(id, chrono::Utc::now()).await?;
         if let (true, Some(row)) = (revoked, row) {
-            self.log_connect_token_event(
-                AuditAction::ConnectTokenRevoked,
-                true,
-                &caller.principal_label(),
-                Some(row.id),
-                &row.fingerprint,
-                row.principal.as_deref(),
-                None,
-            )
+            self.log_connect_token_event(ConnectTokenAuditEvent {
+                action: AuditAction::ConnectTokenRevoked,
+                success: true,
+                actor: &caller.principal_label(),
+                token_id: Some(row.id),
+                fingerprint: &row.fingerprint,
+                bound_principal: row.principal.as_deref(),
+                reason: None,
+            })
             .await;
         }
         Ok(revoked)
@@ -221,15 +221,15 @@ impl PersonaService {
                 // Unknown token (`V1-AUDIT-004`): no row exists, but the
                 // presented value still derives a fingerprint, so the refusal
                 // carries the same subject shape as every other edge.
-                self.log_connect_token_event(
-                    AuditAction::ConnectTokenUsed,
-                    false,
-                    &format!("connect_token:{fp}"),
-                    None,
-                    &fp,
-                    None,
-                    Some(format!("unknown token {fp}")),
-                )
+                self.log_connect_token_event(ConnectTokenAuditEvent {
+                    action: AuditAction::ConnectTokenUsed,
+                    success: false,
+                    actor: &format!("connect_token:{fp}"),
+                    token_id: None,
+                    fingerprint: &fp,
+                    bound_principal: None,
+                    reason: Some(format!("unknown token {fp}")),
+                })
                 .await;
             }
             return Ok(None);
@@ -237,15 +237,15 @@ impl PersonaService {
         let subject = row.subject_label();
         if row.revoked() {
             if self.connect_throttle_should_write(&format!("revoked:{}", row.id)) {
-                self.log_connect_token_event(
-                    AuditAction::ConnectTokenUsed,
-                    false,
-                    &subject,
-                    Some(row.id),
-                    &row.fingerprint,
-                    row.principal.as_deref(),
-                    Some("revoked token".to_string()),
-                )
+                self.log_connect_token_event(ConnectTokenAuditEvent {
+                    action: AuditAction::ConnectTokenUsed,
+                    success: false,
+                    actor: &subject,
+                    token_id: Some(row.id),
+                    fingerprint: &row.fingerprint,
+                    bound_principal: row.principal.as_deref(),
+                    reason: Some("revoked token".to_string()),
+                })
                 .await;
             }
             return Ok(None);
@@ -253,15 +253,15 @@ impl PersonaService {
         // Expired tokens are rejected in the same shape as revoked ones (migration 019: expires_at check).
         if row.expired() {
             if self.connect_throttle_should_write(&format!("expired:{}", row.id)) {
-                self.log_connect_token_event(
-                    AuditAction::ConnectTokenUsed,
-                    false,
-                    &subject,
-                    Some(row.id),
-                    &row.fingerprint,
-                    row.principal.as_deref(),
-                    Some("expired token".to_string()),
-                )
+                self.log_connect_token_event(ConnectTokenAuditEvent {
+                    action: AuditAction::ConnectTokenUsed,
+                    success: false,
+                    actor: &subject,
+                    token_id: Some(row.id),
+                    fingerprint: &row.fingerprint,
+                    bound_principal: row.principal.as_deref(),
+                    reason: Some("expired token".to_string()),
+                })
                 .await;
             }
             return Ok(None);
@@ -270,15 +270,15 @@ impl PersonaService {
             repo.touch_last_used(&row.id, chrono::Utc::now()).await?;
             // Use edge (`V1-AUDIT-004`): the token is the acting principal on
             // its own data plane, so the row names it by subject label.
-            self.log_connect_token_event(
-                AuditAction::ConnectTokenUsed,
-                true,
-                &subject,
-                Some(row.id),
-                &row.fingerprint,
-                row.principal.as_deref(),
-                None,
-            )
+            self.log_connect_token_event(ConnectTokenAuditEvent {
+                action: AuditAction::ConnectTokenUsed,
+                success: true,
+                actor: &subject,
+                token_id: Some(row.id),
+                fingerprint: &row.fingerprint,
+                bound_principal: row.principal.as_deref(),
+                reason: None,
+            })
             .await;
         }
         Ok(Some(row))
