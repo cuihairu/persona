@@ -1279,7 +1279,8 @@ ever rides a row — passwords/TOTP codes stay behind `copy` / `get_totp` /
         "url": "https://github.com",
         "is_favorite": false,
         "has_totp": false,
-        "updated_at": "2026-12-02T04:00:00Z"
+        "updated_at": "2026-12-02T04:00:00Z",
+        "tags": ["work"]
       }
     ],
     "total": 123,
@@ -1289,6 +1290,10 @@ ever rides a row — passwords/TOTP codes stay behind `copy` / `get_totp` /
 ```
 
 - Rows sort newest-first (`updated_at`); `username_hint` / `url` are omitted when blank.
+- `tags` (additive v11 field): the item's real vault tags. The popup's tag filter
+  combines them with the kind/favorite/search filters on the local face; the field is
+  omitted on tag-less rows and by bridges predating it (older extensions ignore it, so
+  the tag bar stays empty rather than inventing entries) — no version bump required.
 - Scoped to the active identity; with no active identity the whole vault is listed.
 - The host stops at 500 rows and sets `truncated: true` (`total` still reports the full
   count): Chrome caps native-messaging frames at 1 MB and metadata rows run ~200 B, so the

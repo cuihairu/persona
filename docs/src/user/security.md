@@ -115,21 +115,31 @@ AES-256-GCM); server-side backup custody likewise stores ciphertext only,
 and restore needs **both the backup passphrase and the master password** —
 losing either loses the backup (no custody, no reset).
 
-The v1 backup/restore promise:
+The backup/restore promise:
 
 - **Scope**: a backup captures the whole database (identities, credentials,
   attachment _metadata_, audit and change-history rows) as a physical SQLite
-  snapshot. Attachment **file bodies live outside the database and are not
-  part of v1 backups** — after a restore, credentials that had attachments
-  are present, but their files must be re-added.
-- **Old backups**: restore accepts both current (gzip-compressed) backups
-  and legacy uncompressed encrypted exports; the PERSENC1 container is the
-  same one the CLI `--encrypt` export writes.
+  snapshot. Attachment **file bodies ride new-format backups too**
+  (V1-BACKUP-003): they are appended to the database snapshot inside the
+  PERSENC1 container at their **at-rest bytes** — an encrypted-at-rest
+  attachment stays ciphertext, so the backup never exposes body plaintext
+  even before the container is counted. Devices missing a body file still
+  back up the rest, metadata-only for that file. After a restore the
+  materialized bodies land byte-identically under `<vault dir>/attachments`
+  (V1-BACKUP-004).
+- **Old backups**: restore accepts both new-format backups and older
+  database-only ones (plus legacy uncompressed encrypted exports); the
+  PERSENC1 container is the same one the CLI `--encrypt` export writes.
+  Old backups restore unchanged — bodies they do not carry are simply
+  absent after a restore.
 - **Corruption and wrong passphrase**: restore verifies the full chain
-  (decrypt, decompress with CRC check, SQLite header check) into a staged
-  file before touching anything; a corrupt input or a wrong backup
-  passphrase fails with **no partial file left and the existing vault
-  untouched**. A successful restore keeps a `.bak` of the previous vault.
+  (decrypt, decompress with CRC check, SQLite header check, and every
+  carried body's sha256) into a staged file before touching anything; a
+  corrupt input, a corrupt body, or a wrong backup passphrase fails with
+  **no partial file left and the existing vault untouched**. A successful
+  restore keeps a `.bak` of the previous vault, and the carried bodies are
+  materialized only after the vault swap — a failed swap never disturbs
+  the previous vault's attachment files.
 
 **Protection tiers (v1)**: credential `SecurityLevel` values map to three
 protection tiers — **normal** (`Low`, `Medium`), **sensitive** (`High`),

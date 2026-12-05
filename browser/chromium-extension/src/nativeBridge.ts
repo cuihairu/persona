@@ -966,6 +966,10 @@ export interface ListItem {
     has_totp: boolean;
     /** RFC3339 last-modification timestamp (the list's sort key). */
     updated_at: string;
+    /** The item's real vault tags (additive v11 field). Absent on tag-less
+     * rows and on bridges predating the field — the tag bar then stays
+     * empty instead of inventing entries. */
+    tags?: string[];
 }
 
 export interface ListItemsResponsePayload {

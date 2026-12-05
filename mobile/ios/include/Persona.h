@@ -100,8 +100,26 @@ const char *persona_credential_data(const char *credential_id);
 /* data is a boolean indicating whether the row existed. */
 const char *persona_credential_delete(const char *credential_id);
 
+/* payload JSON: {"credential_id","name"?,"url"?,"username"?,"notes"?,
+ * "tags"?,"is_favorite"?,"security_level"?} — metadata patch; only the
+ * provided fields change ("" clears url/username/notes). The encrypted
+ * payload is untouched (secret edits go through persona_credential_update_data). */
+const char *persona_credential_update(const char *payload);
+
+/* payload JSON: {"credential_id","credential_data":{...}} — replaces the
+ * encrypted payload (externally tagged CredentialData, same shape as
+ * persona_credential_create); re-sealed under the entry's existing item key. */
+const char *persona_credential_update_data(const char *payload);
+
 /* Full-text search over metadata; "" returns every credential. */
 const char *persona_credential_search(const char *query);
+
+/* Generate password(s): payload JSON {"length"?, "include_lowercase"?,
+ * "include_uppercase"?, "include_numbers"?, "include_symbols"?,
+ * "pronounceable"?, "words"?, "count"?} (all fields optional, core
+ * defaults); data is {"passwords":[...]}. Pure computation — no unlock
+ * needed; invalid options return the error envelope. */
+const char *persona_generate_password(const char *payload);
 
 /* Current TOTP code for a TwoFactor credential: data is
  * {"code","remaining_seconds","period","digits","algorithm","issuer",

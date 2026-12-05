@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自动填充验收的替身登录页（MOBILE-ANDROID-004）：显式 autofillHints 的
+     普通登录表单；「请求自动填充」按钮调 requestAutofill() 让走查有确定性
+     触发点，不等系统的焦点启发式。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAutofill="yes"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="16sp"
+        android:text="@string/test_login_label" />
+
+    <EditText
+        android:id="@+id/test_login_username"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:hint="@string/test_login_username_hint"
+        android:importantForAutofill="yes"
+        android:autofillHints="userName"
+        android:inputType="text" />
+
+    <EditText
+        android:id="@+id/test_login_password"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="@string/test_login_password_hint"
+        android:importantForAutofill="yes"
+        android:autofillHints="password"
+        android:inputType="textPassword" />
+
+    <Button
+        android:id="@+id/request_autofill_button"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/test_login_request_action" />
+</LinearLayout>

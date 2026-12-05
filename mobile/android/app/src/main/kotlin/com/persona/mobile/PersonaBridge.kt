@@ -46,6 +46,29 @@ object PersonaBridge {
     /** Full-text credential search (metadata only, payloads are not decrypted; empty string = all). May be null (both JVM layers down) */
     external fun personaCredentialSearch(query: String): String?
 
+    /** Entry creation (`MOBILE-ANDROID-001`): payload = credential JSON without
+     * identity_id — the native side resolves the owning identity itself (first
+     * identity, or a provisioned default persona). Business envelope, parse
+     * with parseBusiness; the data value is the created credential (metadata). */
+    external fun personaCredentialCreate(payload: String): String?
+
+    /** Metadata edit (`MOBILE-ANDROID-002`): payload = `{"credential_id", ...}`
+     * patch — only provided fields change, empty string clears url/username/
+     * notes (desktop contract). Business envelope, parse with parseBusiness. */
+    external fun personaCredentialUpdate(payload: String): String?
+
+    /** Decrypted credential payload (`MOBILE-ANDROID-004`): credential_id is
+     * the row UUID; data is the externally tagged CredentialData
+     * (`{"Password":{...}}`). Locked sessions and sealed Critical-tier rows
+     * return the error envelope — the autofill face refuses on either. */
+    external fun personaCredentialData(credentialId: String): String?
+
+    /** Password generator (`MOBILE-ANDROID-003`): payload = the shared
+     * generator options JSON (all fields optional, core defaults 16 chars all
+     * sets). Business envelope, parse with parseBusiness; data.passwords is
+     * the generated list. */
+    external fun personaGeneratePassword(payload: String): String?
+
     // ---- Remote auth FFI (business envelope, parse with parseBusiness) — the
     // mobile side of the server's login-awareness surface: `deviceName` is the
     // fingerprint the server ledger keys on, so the default should identify

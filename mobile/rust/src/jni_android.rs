@@ -259,6 +259,130 @@ pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialSe
 // login-awareness surface — same business envelope semantics as above)
 // ---------------------------------------------------------------------------
 
+/// Entry creation from the phone UI (`MOBILE-ANDROID-001`): forwards to the
+/// auto variant of `persona_credential_create`, which resolves the owning
+/// identity itself (first identity, or a provisioned default "默认分身") —
+/// the Kotlin side never mints UUIDs or builds identity JSON.
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialCreate(
+    mut env: EnvUnowned,
+    _class: JClass,
+    payload: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let payload = match jstring_to_cstring(env, &payload) {
+            Ok(s) => s,
+            Err(e) => {
+                // Invalid input also follows the business envelope semantics so Kotlin only needs to parse one business format
+                let degraded = format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    serde_json::to_string(&e).unwrap_or_else(|_| "\"error\"".to_string())
+                );
+                return env
+                    .new_string(&degraded)
+                    .map(|s| s.into_raw())
+                    .unwrap_or(std::ptr::null_mut());
+            }
+        };
+        // SAFETY: the CString lives to the end of the call; the pointer is valid inside persona_credential_create_auto.
+        let json = unsafe { super::business::persona_credential_create_auto(payload.as_ptr()) };
+        business_json_to_jstring(env, json)
+    })
+}
+
+/// Password generator from the Tools tab (`MOBILE-ANDROID-003`): forwards to
+/// `persona_generate_password` — pure computation, no vault access and no
+/// unlock needed; option errors come back as the same unified business
+/// envelope instead of silent clamping.
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaGeneratePassword(
+    mut env: EnvUnowned,
+    _class: JClass,
+    payload: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let payload = match jstring_to_cstring(env, &payload) {
+            Ok(s) => s,
+            Err(e) => {
+                // Invalid input also follows the business envelope semantics so Kotlin only needs to parse one business format
+                let degraded = format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    serde_json::to_string(&e).unwrap_or_else(|_| "\"error\"".to_string())
+                );
+                return env
+                    .new_string(&degraded)
+                    .map(|s| s.into_raw())
+                    .unwrap_or(std::ptr::null_mut());
+            }
+        };
+        // SAFETY: the CString lives to the end of the call; the pointer is valid inside persona_generate_password.
+        let json = unsafe { super::generator::persona_generate_password(payload.as_ptr()) };
+        business_json_to_jstring(env, json)
+    })
+}
+
+/// Metadata edit from the phone UI (`MOBILE-ANDROID-002`): forwards to
+/// `persona_credential_update` — a patch of the provided fields only
+/// (empty string clears url/username/notes, desktop contract); the encrypted
+/// payload stays untouched.
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialUpdate(
+    mut env: EnvUnowned,
+    _class: JClass,
+    payload: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let payload = match jstring_to_cstring(env, &payload) {
+            Ok(s) => s,
+            Err(e) => {
+                // Invalid input also follows the business envelope semantics so Kotlin only needs to parse one business format
+                let degraded = format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    serde_json::to_string(&e).unwrap_or_else(|_| "\"error\"".to_string())
+                );
+                return env
+                    .new_string(&degraded)
+                    .map(|s| s.into_raw())
+                    .unwrap_or(std::ptr::null_mut());
+            }
+        };
+        // SAFETY: the CString lives to the end of the call; the pointer is valid inside persona_credential_update.
+        let json = unsafe { super::business::persona_credential_update(payload.as_ptr()) };
+        business_json_to_jstring(env, json)
+    })
+}
+
+/// Credential payload read from the autofill face (`MOBILE-ANDROID-004`):
+/// forwards to `persona_credential_data` — decrypting read, gated by the
+/// bridge's sensitive semantics (locked → error envelope; Critical tier
+/// stays sealed until the root-secret layer is lifted).
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialData(
+    mut env: EnvUnowned,
+    _class: JClass,
+    credential_id: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let credential_id = match jstring_to_cstring(env, &credential_id) {
+            Ok(s) => s,
+            Err(e) => {
+                // Invalid input also follows the business envelope semantics so Kotlin only needs to parse one business format
+                let degraded = format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    serde_json::to_string(&e).unwrap_or_else(|_| "\"error\"".to_string())
+                );
+                return env
+                    .new_string(&degraded)
+                    .map(|s| s.into_raw())
+                    .unwrap_or(std::ptr::null_mut());
+            }
+        };
+        // SAFETY: the CString lives to the end of the call; the pointer is valid inside persona_credential_data.
+        let json = unsafe { super::business::persona_credential_data(credential_id.as_ptr()) };
+        business_json_to_jstring(env, json)
+    })
+}
+
 /// Business-envelope error JSON for an unparseable argument (same shape as
 /// the personaCredentialSearch forward so Kotlin parses one business format).
 fn remote_arg_error(env: &mut Env, e: &str) -> jstring {
