@@ -14,10 +14,12 @@ import org.json.JSONObject
 /**
  * Native first screen: verifies JNI bridge connectivity (version number) and
  * exercises the init/unlock/lock lifecycle. After unlocking it enters the
- * three-tab business area (Data = credential list / Tools = refresh + lock /
- * Settings = bridge and vault info); the credential list is fetched through the
- * business FFI (`persona_credential_search`, envelope `{"ok":bool,"error"?,"data":[]}`)
- * and only metadata is displayed, with no decryption.
+ * three-tab business area (Data = credential list + entry creation /
+ * Tools = refresh + lock / Settings = bridge and vault info); the credential
+ * list is fetched through the business FFI (`persona_credential_search`,
+ * envelope `{"ok":bool,"error"?,"data":[]}`) and only metadata is displayed,
+ * with no decryption; entry creation rides `persona_credential_create_auto`
+ * (`MOBILE-ANDROID-001`), which resolves the owning identity natively.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -32,6 +34,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var credentialList: LinearLayout
     private lateinit var credentialCount: TextView
     private lateinit var credentialEmpty: TextView
+    private lateinit var entryName: EditText
+    private lateinit var entryUsername: EditText
+    private lateinit var entryPassword: EditText
     private lateinit var settingsBridge: TextView
     private lateinit var settingsVersion: TextView
     private lateinit var settingsVault: TextView
@@ -63,6 +68,9 @@ class MainActivity : AppCompatActivity() {
         credentialList = findViewById(R.id.credential_list)
         credentialCount = findViewById(R.id.credential_count)
         credentialEmpty = findViewById(R.id.credential_empty)
+        entryName = findViewById(R.id.entry_name)
+        entryUsername = findViewById(R.id.entry_username)
+        entryPassword = findViewById(R.id.entry_password)
         settingsBridge = findViewById(R.id.settings_bridge_value)
         settingsVersion = findViewById(R.id.settings_version_value)
         settingsVault = findViewById(R.id.settings_vault_value)
@@ -103,6 +111,21 @@ class MainActivity : AppCompatActivity() {
         reloadButton.setOnClickListener {
             refreshDataTab()
             status.text = "凭据列表已刷新"
+        }
+
+        // 新建条目（MOBILE-ANDROID-001）：widget 文本在 UI 线程读取，桥调用在
+        // 自有线程跑——UI 线程绝不等原生层（原生侧阻塞在 tokio runtime 上），
+        // 与 remote 面同一线程纪律。
+        findViewById<Button>(R.id.create_entry_button).setOnClickListener { view ->
+            view.isEnabled = false
+            Thread {
+                createEntry(
+                    entryName.text.toString().trim(),
+                    entryUsername.text.toString().trim(),
+                    entryPassword.text.toString(),
+                    view,
+                )
+            }.start()
         }
 
         // Remote-auth wiring (Settings tab): widget text is read here on the
@@ -224,6 +247,54 @@ class MainActivity : AppCompatActivity() {
             ).filterNotNull().joinToString(" · ")
             row.findViewById<TextView>(R.id.row_meta).text = meta
             credentialList.addView(row)
+        }
+    }
+
+    // ---- 新建登录条目（数据 tab，MOBILE-ANDROID-001）：归属分身由原生层自解析
+    // （取首个分身，空库自动配「默认分身」），Kotlin 侧不铸造 UUID、不拼分身 JSON。 ----
+
+    private fun createEntry(name: String, username: String, password: String, button: View) {
+        if (name.isEmpty() || password.isEmpty()) {
+            runOnUiThread {
+                status.text = "请填写条目名称与密码"
+                button.isEnabled = true
+            }
+            return
+        }
+        // externally tagged 密文载荷 {"Password": {...}}；用户名/邮箱映射到
+        // email 记录字段（与桌面/QA 同口径），留空即 null；等级取 High（密码类语义）
+        val email = username.ifEmpty { null }
+        val payload = org.json.JSONObject().apply {
+            put("name", name)
+            put("credential_type", "Password")
+            put("security_level", "High")
+            put(
+                "credential_data",
+                org.json.JSONObject().apply {
+                    put(
+                        "Password",
+                        org.json.JSONObject().apply {
+                            put("password", password)
+                            put("email", email ?: org.json.JSONObject.NULL)
+                            put("security_questions", org.json.JSONArray())
+                        },
+                    )
+                },
+            )
+        }
+        val (ok, error) =
+            PersonaBridge.parseBusiness(PersonaBridge.personaCredentialCreate(payload.toString()))
+        runOnUiThread {
+            if (ok) {
+                entryName.text.clear()
+                entryUsername.text.clear()
+                entryPassword.text.clear()
+                status.text = "已创建：$name（列表已刷新）"
+                refreshDataTab()
+            } else {
+                status.text = "创建失败：$error"
+            }
+            button.isEnabled = true
         }
     }
 

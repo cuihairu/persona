@@ -11,6 +11,11 @@
     <string name="tab_settings">设置</string>
     <string name="reload_list_action">重新加载凭据列表</string>
     <string name="credential_empty">暂无凭据</string>
+    <string name="create_entry_label">新建登录条目（归属分身自动解析）</string>
+    <string name="entry_name_hint">条目名称（如 GitHub）</string>
+    <string name="entry_username_hint">用户名 / 邮箱（可选）</string>
+    <string name="entry_password_hint">密码</string>
+    <string name="create_entry_action">创建条目</string>
     <string name="settings_bridge_label">桥状态</string>
     <string name="settings_version_label">桥版本</string>
     <string name="settings_vault_label">保险库路径</string>

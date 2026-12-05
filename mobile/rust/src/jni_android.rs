@@ -259,6 +259,37 @@ pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialSe
 // login-awareness surface — same business envelope semantics as above)
 // ---------------------------------------------------------------------------
 
+/// Entry creation from the phone UI (`MOBILE-ANDROID-001`): forwards to the
+/// auto variant of `persona_credential_create`, which resolves the owning
+/// identity itself (first identity, or a provisioned default "默认分身") —
+/// the Kotlin side never mints UUIDs or builds identity JSON.
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialCreate(
+    mut env: EnvUnowned,
+    _class: JClass,
+    payload: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let payload = match jstring_to_cstring(env, &payload) {
+            Ok(s) => s,
+            Err(e) => {
+                // Invalid input also follows the business envelope semantics so Kotlin only needs to parse one business format
+                let degraded = format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    serde_json::to_string(&e).unwrap_or_else(|_| "\"error\"".to_string())
+                );
+                return env
+                    .new_string(&degraded)
+                    .map(|s| s.into_raw())
+                    .unwrap_or(std::ptr::null_mut());
+            }
+        };
+        // SAFETY: the CString lives to the end of the call; the pointer is valid inside persona_credential_create_auto.
+        let json = unsafe { super::business::persona_credential_create_auto(payload.as_ptr()) };
+        business_json_to_jstring(env, json)
+    })
+}
+
 /// Business-envelope error JSON for an unparseable argument (same shape as
 /// the personaCredentialSearch forward so Kotlin parses one business format).
 fn remote_arg_error(env: &mut Env, e: &str) -> jstring {

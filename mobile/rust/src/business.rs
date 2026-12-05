@@ -282,6 +282,74 @@ pub unsafe extern "C" fn persona_credential_create(payload: *const c_char) -> *m
     })
 }
 
+/// Mobile-face variant of [`persona_credential_create`] (`MOBILE-ANDROID-001`):
+/// `identity_id` is optional — when absent the first identity is used, and a
+/// vault with no identities gets a default "默认分身" (Personal) provisioned
+/// first. The phone UI has no identity-management screen, so entry creation
+/// must be self-contained; desktop flows keep using the strict variant.
+///
+/// # Safety
+/// `payload` must be a valid null-terminated UTF-8 JSON string pointer.
+#[no_mangle]
+pub unsafe extern "C" fn persona_credential_create_auto(payload: *const c_char) -> *mut c_char {
+    #[derive(serde::Deserialize)]
+    struct AutoPayload {
+        identity_id: Option<Uuid>,
+        name: String,
+        credential_type: CredentialType,
+        security_level: SecurityLevel,
+        /// Externally tagged enum: {"Password": {...}} / {"TwoFactor": {...}} / …
+        credential_data: CredentialData,
+    }
+    let parsed = unsafe { parse_payload::<AutoPayload>(payload) };
+    let payload = match parsed {
+        Ok(p) => p,
+        Err(e) => return err_envelope(&e),
+    };
+    runtime::block_on(async move {
+        let guard = match service_guard().await {
+            Ok(g) => g,
+            Err(e) => return err_envelope(&e),
+        };
+        let service = guard.as_ref().expect("service_guard ensures Some");
+        let identity_id = match payload.identity_id {
+            Some(id) => id,
+            None => match service.get_identities().await {
+                Ok(list) if !list.is_empty() => list[0].id,
+                Ok(_) => match service
+                    .create_identity_full(Identity::new(
+                        "默认分身".to_owned(),
+                        IdentityType::Personal,
+                    ))
+                    .await
+                {
+                    Ok(created) => created.id,
+                    Err(e) => {
+                        return err_envelope(&format!(
+                            "Failed to create the default identity: {}",
+                            e
+                        ))
+                    }
+                },
+                Err(e) => return err_envelope(&format!("Failed to list identities: {}", e)),
+            },
+        };
+        match service
+            .create_credential(
+                identity_id,
+                payload.name,
+                payload.credential_type,
+                payload.security_level,
+                &payload.credential_data,
+            )
+            .await
+        {
+            Ok(created) => ok_envelope(&created),
+            Err(e) => err_envelope(&format!("Failed to create credential: {}", e)),
+        }
+    })
+}
+
 /// Lists all credentials for an identity (metadata only, no decrypted payload).
 ///
 /// # Safety
@@ -663,6 +731,16 @@ mod tests {
             expect_err(unsafe { persona_credential_search(cstr("x").as_ptr()) }),
             "Service not initialized"
         );
+        // auto variant: omitting identity_id parses fine (Option), then the
+        // uninitialized check fires the same way
+        let auto_payload = cstr(
+            r#"{"name":"x","credential_type":"Password","security_level":"High",
+                "credential_data":{"Password":{"password":"p","email":null,"security_questions":[]}}}"#,
+        );
+        assert_eq!(
+            expect_err(unsafe { persona_credential_create_auto(auto_payload.as_ptr()) }),
+            "Service not initialized"
+        );
         assert_eq!(
             expect_err(unsafe { persona_totp_code(id.as_ptr()) }),
             "Service not initialized"
@@ -818,6 +896,63 @@ mod tests {
         );
         let created = expect_ok(unsafe { persona_credential_create(cstr(&payload).as_ptr()) });
         created["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn credential_create_auto_provisions_a_default_identity_on_a_fresh_vault() {
+        let _guard = test_lock();
+        reset_state();
+        init_unlocked("biz-credential-auto");
+
+        // no identity_id in the payload, and the fresh vault has no identities:
+        // the auto variant provisions the default persona, then creates the entry
+        let payload = cstr(
+            r#"{"name":"Auto Entry","credential_type":"Password","security_level":"High",
+                "credential_data":{"Password":{"password":"hunter2","email":null,"security_questions":[]}}}"#,
+        );
+        let created = expect_ok(unsafe { persona_credential_create_auto(payload.as_ptr()) });
+        assert_eq!(created["data"]["name"], json!("Auto Entry"));
+
+        // exactly one identity now exists, named 默认分身, and it owns the entry
+        let identities = expect_ok(persona_identity_list());
+        let list = identities["data"].as_array().unwrap();
+        assert_eq!(list.len(), 1, "default identity provisioned once");
+        assert_eq!(list[0]["name"], json!("默认分身"));
+        let identity_id = list[0]["id"].as_str().unwrap().to_string();
+        let owned = expect_ok(unsafe { persona_credential_list(cstr(&identity_id).as_ptr()) });
+        assert_eq!(owned["data"].as_array().unwrap().len(), 1);
+
+        // a second auto entry reuses the provisioned identity (no duplicate persona)
+        let second = cstr(
+            r#"{"name":"Auto Entry 2","credential_type":"Password","security_level":"Medium",
+                "credential_data":{"Password":{"password":"p2","email":null,"security_questions":[]}}}"#,
+        );
+        expect_ok(unsafe { persona_credential_create_auto(second.as_ptr()) });
+        let identities_again = expect_ok(persona_identity_list());
+        assert_eq!(identities_again["data"].as_array().unwrap().len(), 1);
+
+        // both entries are searchable by name metadata
+        let hits = expect_ok(unsafe { persona_credential_search(cstr("Auto Entry").as_ptr()) });
+        assert_eq!(hits["data"].as_array().unwrap().len(), 2);
+
+        // an explicit identity_id is honored verbatim (strict behavior preserved)
+        let other = expect_ok(unsafe {
+            persona_identity_create(cstr(r#"{"name":"Work","identity_type":"Work"}"#).as_ptr())
+        });
+        let other_id = other["data"]["id"].as_str().unwrap().to_string();
+        let pinned = format!(
+            r#"{{"identity_id":"{}","name":"Pinned","credential_type":"Password",
+                "security_level":"Low",
+                "credential_data":{{"Password":{{"password":"p3","email":null,"security_questions":[]}}}}}}"#,
+            other_id
+        );
+        let pinned_created =
+            expect_ok(unsafe { persona_credential_create_auto(cstr(&pinned).as_ptr()) });
+        let owned_list = expect_ok(unsafe { persona_credential_list(cstr(&other_id).as_ptr()) });
+        assert_eq!(owned_list["data"].as_array().unwrap().len(), 1);
+        assert_eq!(pinned_created["data"]["name"], json!("Pinned"));
+
+        assert_ok_shutdown();
     }
 
     #[test]

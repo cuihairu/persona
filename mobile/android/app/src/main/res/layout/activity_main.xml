@@ -94,6 +94,47 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:orientation="vertical" />
+
+                <!-- 新建登录条目（MOBILE-ANDROID-001）：归属分身由原生层解析
+                     （首个分身，空库自动配默认分身），创建成功后列表自动刷新 -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:textSize="13sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="@string/create_entry_label" />
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/entry_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="@string/entry_name_hint"
+                    android:inputType="text" />
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/entry_username"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="@string/entry_username_hint"
+                    android:inputType="text" />
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/entry_password"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="@string/entry_password_hint"
+                    android:inputType="textPassword" />
+
+                <Button
+                    android:id="@+id/create_entry_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/create_entry_action" />
             </LinearLayout>
         </ScrollView>
 
