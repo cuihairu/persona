@@ -74,7 +74,13 @@
     "linux": {
       "deb": {
         "files": {
-          "/usr/share/polkit-1/actions/com.persona.desktop.biometric-unlock.policy": "polkit/com.persona.desktop.biometric-unlock.policy"
+          "/usr/share/polkit-1/actions/com.persona.desktop.biometric-unlock.policy": "polkit/com.persona.desktop.biometric-unlock.policy",
+          "/usr/share/metainfo/com.persona.desktop.metainfo.xml": "linux/com.persona.desktop.metainfo.xml"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/share/metainfo/com.persona.desktop.metainfo.xml": "linux/com.persona.desktop.metainfo.xml"
         }
       }
     },

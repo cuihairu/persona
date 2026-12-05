@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AppStream metadata for the Persona desktop application (Linux AppImage /
+  deb / rpm packaging). metadata_license describes THIS file (CC0-1.0),
+  not the program — the program license lives in project_license and the
+  repo LICENSE. Wired into the bundles via tauri.conf.json
+  bundle.linux.{deb,appimage}.files -> /usr/share/metainfo/.
+-->
+<component type="desktop-application">
+  <id>com.persona.desktop</id>
+  <launchable type="desktop-id">persona-desktop.desktop</launchable>
+  <name>Persona</name>
+  <summary>Local-first password manager and identity vault</summary>
+  <description>
+    <p>
+      Persona is a local-first password manager and identity vault.
+      Secrets stay on your device: vault data is encrypted at rest with a
+      master password, sync is opt-in per store, and nothing is uploaded
+      by default.
+    </p>
+    <ul>
+      <li>Local-first encrypted vault (master password, key derivation at rest)</li>
+      <li>Biometric unlock via system polkit authentication</li>
+      <li>Bridge protocol vault list (v11) for multi-vault workflows</li>
+      <li>Explicit opt-in sync per store — never implicit, scope shown when enabled</li>
+      <li>System tray integration and light/dark themes</li>
+    </ul>
+  </description>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <url type="homepage">https://github.com/cuihairu/persona</url>
+  <url type="bugtracker">https://github.com/cuihairu/persona/issues</url>
+  <update_contact>cuihairu@users.noreply.github.com</update_contact>
+  <developer>
+    <name translate="no">cuihairu</name>
+  </developer>
+  <releases>
+    <!-- Rolling builds; version comes from tauri.conf.json at bundle time.
+         Update the date entry when cutting tagged releases. -->
+    <release version="0.1.0" date="2026-12-02" type="development">
+      <description>
+        <p>Development build from the main branch.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1" />
+  <provides>
+    <binary>persona-desktop</binary>
+  </provides>
+  <keywords>
+    <keyword translate="no">password</keyword>
+    <keyword translate="no">vault</keyword>
+    <keyword translate="no">identity</keyword>
+    <keyword translate="no">local-first</keyword>
+  </keywords>
+</component>
