@@ -29,8 +29,10 @@
 #[test]
 fn command_ipc_arg_keys_match_api_ts_snake_case() {
     // After the command-layer split (LAY-004) the source lives in the
-    // per-family files under commands/; all families are concatenated at
-    // compile time, and the contract assertion logic is unchanged.
+    // per-family files under commands/; the wallet and sync families were
+    // split a level deeper (LAY-064/072) into per-area files; all families
+    // are concatenated at compile time, and the contract assertion logic is
+    // unchanged.
     let source = concat!(
         include_str!("../commands/account.rs"),
         include_str!("../commands/attachments.rs"),
@@ -47,9 +49,17 @@ fn command_ipc_arg_keys_match_api_ts_snake_case() {
         include_str!("../commands/quickaccess.rs"),
         include_str!("../commands/reveal.rs"),
         include_str!("../commands/ssh.rs"),
-        include_str!("../commands/sync.rs"),
+        include_str!("../commands/sync/authorization.rs"),
+        include_str!("../commands/sync/config.rs"),
+        include_str!("../commands/sync/devices.rs"),
+        include_str!("../commands/sync/pairing.rs"),
+        include_str!("../commands/sync/runtime.rs"),
         include_str!("../commands/travel.rs"),
-        include_str!("../commands/wallet.rs"),
+        include_str!("../commands/wallet/addresses.rs"),
+        include_str!("../commands/wallet/format.rs"),
+        include_str!("../commands/wallet/lifecycle.rs"),
+        include_str!("../commands/wallet/transactions.rs"),
+        include_str!("../commands/wallet/transfer.rs"),
     );
 
     // (command name, multi-word snake_case keys sent by api.ts) — 2026-09-28 full audit
@@ -131,7 +141,7 @@ fn command_ipc_arg_keys_match_api_ts_snake_case() {
         {
             Some(idx) => idx,
             None => {
-                failures.push(format!("{name}: definition not found in commands.rs"));
+                failures.push(format!("{name}: definition not found in commands/ sources"));
                 continue;
             }
         };

@@ -15,25 +15,17 @@ async fn credential_history_tracks_create_and_favorite_toggle() {
     assert!(resp.success, "{:?}", resp.error);
     let cred = resp.data.expect("credential created");
 
-    // Initially: created (v1) + the immediately following metadata top-up
-    // updated (v2) — the desktop create command is create-then-update by
-    // architecture, so two db writes are two real history entries
+    // One-shot full creation (ARCH-REUSE-002): the desktop create command
+    // writes the complete entry in one shot, so a single db write is a
+    // single "created" history row — no metadata top-up "updated" row
     let resp = get_credential_history(cred.id.clone(), app.state::<AppState>())
         .await
         .unwrap();
     assert!(resp.success, "{:?}", resp.error);
     let history = resp.data.expect("history returned");
-    assert_eq!(history.len(), 2);
-    assert_eq!(history[0].change_type, "updated");
-    assert_eq!(history[0].version, 2);
-    // The top-up diff = the four metadata fields of the form: url/username/notes/tags
-    assert_eq!(history[0].changes.len(), 4);
-    assert!(history[0]
-        .changes
-        .iter()
-        .all(|c| c.field != "encrypted_data"));
-    assert_eq!(history[1].change_type, "created");
-    assert_eq!(history[1].version, 1);
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].change_type, "created");
+    assert_eq!(history[0].version, 1);
 
     // Toggling favorite -> an updated row whose diff contains only is_favorite
     let resp = toggle_credential_favorite(cred.id.clone(), app.state::<AppState>())
@@ -45,9 +37,9 @@ async fn credential_history_tracks_create_and_favorite_toggle() {
         .await
         .unwrap();
     let history = resp.data.expect("history returned");
-    assert_eq!(history.len(), 3);
+    assert_eq!(history.len(), 2);
     assert_eq!(history[0].change_type, "updated");
-    assert_eq!(history[0].version, 3);
+    assert_eq!(history[0].version, 2);
     assert_eq!(history[0].changes.len(), 1);
     assert_eq!(history[0].changes[0].field, "is_favorite");
     assert_eq!(history[0].changes[0].old_value, "false");
@@ -91,15 +83,17 @@ async fn restore_credential_version_reverts_metadata() {
     .unwrap();
     assert!(resp.success, "{:?}", resp.error);
 
-    // Restore to v1 (the created state): the form top-up and the rename roll back together
+    // Restore to v1 (the created state): v1 carries the complete entry under
+    // one-shot creation, so the rename and its metadata roll back to the
+    // original full form
     let resp = restore_credential_version(cred.id.clone(), 1, app.state::<AppState>())
         .await
         .unwrap();
     assert!(resp.success, "{:?}", resp.error);
     let restored = resp.data.expect("restored");
     assert_eq!(restored.name, "Versioned");
-    assert_eq!(restored.username, None);
-    assert_eq!(restored.url, None);
+    assert_eq!(restored.username.as_deref(), Some("alice"));
+    assert_eq!(restored.url.as_deref(), Some("https://example.com"));
 
     let resp = get_credential_history(cred.id.clone(), app.state::<AppState>())
         .await
