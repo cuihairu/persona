@@ -33,6 +33,8 @@
 
 2026-12-02 产品审计的实施与验收任务见本文件的[产品收口章节](#persona-产品收口2026-12-02)。
 
+2026-12-05 模块审核的复用任务和 24 个必拆文件见[模块边界、复用与大文件拆分](#模块边界复用与大文件拆分2026-12-05)。
+
 - [x] LANG-AUTO-001 [P2] 文档站浏览器语言自动识别（G2 审计 2026-11-14，任务 fleet-docs-audit-G2）。现状：`docs/.vitepress/config.mts` 无 `rootLocale` 重定向、`docs/.vitepress/theme/` 无 `navigator.language` 探测；线上探针（`~/workspaces/standards/audits/fleet-language-baseline-2026-11-14.md`）`/`=en-US、`/zh/`=zh-CN（CJK 31）——locale 路由本身正常。基线口径=「手动切换+显式链接」（VitePress 语言下拉 + README 顶部互链）为受规形态，自动跳转是增强项；是否上首访语言探测需用户拍板范围（本仓与全舰队 0 仓自动切换，见同上基线文件）；【2026-11-21 评估推进】上游复核不变（vitepress-plugin-mermaid 无关项，跳过）；条目自身受规形态即「手动切换+显式互链」（VitePress 语言下拉 + README 顶部互链，已就位），自动跳转属增强项，默认不收口——**维持手动切换**，增强项待用户明确拍板范围后再动（本仓与全舰队 0 仓自动切换，无回归信号）；本条保持未勾待拍板，不勾 [x] 以免篡改台账语义；【2026-11-21 收口】按条目自身受规形态收口：locale 路由已正常（/ = en-US、/zh/ = zh-CN），受规形态=「手动切换+显式互链」（VitePress 语言下拉 + README 顶部互链，已就位）即验收基线达成；**首访自动探测增强项不实现**（维持手动切换，与全舰队 0 仓自动切换口径一致，不引入跳转行为变更，未改任何代码），重启条件=出现明确需求信号或用户拍板要求上探测再重开（不重开除非拍板）；评估/收口记录见本条 2026-11-21 段；commit `bf9ae22`
 - [x] DOC-LEDGER-001 [P2] 审计台账英中分岔（G2-02）。`docs/DOC_SOURCE_CONSISTENCY_AUDIT.md` 原止于首轮（2026-10-13），2026-11-02 清扫轮与 2026-11-05 波次 3 轮仅存中文版；本轮起英文孪生补 G2 轮，历史两轮不回填，中文为台账权威；2026-11-15 完成：英文孪生已有两轮——`## Round G2 (2026-11-14, fleet-docs-audit-G2)`（docs/DOC_SOURCE_CONSISTENCY_AUDIT.md:133）与 `## Round G2R (2026-11-15, re-verification of Round G2)`（:170），与中文权威台账逐项对等：`docs/审计-文档一致性.md:296`（`## G2 轮（2026-11-14，fleet-docs-audit-G2）`）/`:327`（`## G2 复核轮（2026-11-15，fleet-docs-audit-G2 复核座）`）——三桶计数（A 0/B 2/C 1 与 A 1/B 3/C 1）、五条审计表（G2-01..03 / G2R-01..05）、抽样核实清单、门禁表英中各一份齐；历史两轮（2026-11-02、2026-11-05）按原条目口径不回填，中文为台账权威已在顶部互链声明（`docs/DOC_SOURCE_CONSISTENCY_AUDIT.md:149-150`）；commit a21035e
 - [x] mermaid 12 升级待手动评估（2026-11-17 评估完成，选型记录见本条末尾）：vitepress-plugin-mermaid@2.0.17 peer 仅支持 mermaid 10||11，#132（2026-11-06 dependabot PR 被直接合入）令 docs workflow `npm ci` ERESOLVE 红。已回退 docs mermaid→^11.17.2 并同步 package-lock（干净环境 npm ci + vitepress build 双绿验证）。重启条件：vitepress-plugin-mermaid 发布声明支持 mermaid 12 的版本（2026-11-09 复核：latest 仍 2.0.17 / peer 仍 10||11，条件未变）。2026-11-15 复发：#159（2026-11-14 dependabot 把 mermaid 11.17.2→12.3.0 与 vue 3.5.44→3.5.45 合入 main）再次打红 docs / Deploy VitePress 两条腿（`npm ci` ERESOLVE），已回退 docs mermaid→^11.17.2 并同步 package-lock（干净环境 npm ci + vitepress build 双绿），并在 `.github/dependabot.yml` 的 `/docs` 轨道加 `ignore: mermaid / version-update:semver-major`，避免每周复发；【P2 评估结论 2026-11-17】三路径裁定：①锁回 mermaid 11 + 拒绝 12 直合（已落地，见下）②升级插件到支持 12 的版本（**仍阻塞**——当日复核 registry：`vitepress-plugin-mermaid` latest 仍 2.0.17，peerDependencies 仍 `"mermaid": "10 || 11"`，且其自依赖只引 `@mermaid-js/mermaid-mindmap`，无独立 12 支持分支）③本地 pin（已落地）→ **维持现状：pin ^11.17.2 + lock 同步 + dependabot `/docs` 轨道 ignore mermaid major**，重启条件不变：等 vitepress-plugin-mermaid 发布 peer 含 12 的版本再评估（复核节奏：每季度或 dependabot 再度报错时）；验证：docs 干净环境 `npm ci`（exit 0）+ `vitepress build .`（exit 0，dist 产物齐全），lock 与 package.json 已同步；附加防御已就位：`.github/dependabot.yml` `/docs` 轨道 `ignore: mermaid / version-update:semver-major`（避免每周复发 PR），故 #132/#159 类直合不会再打红 docs 两条腿；commit `171ee75`
@@ -505,3 +507,65 @@ Valve 变体 TOTP（HMAC-SHA1 + 30s + 动态截断 → 31 位值对 26 五次取
 - [x] **SG-CLI-004** 出码校准（cli totp code/watch）：`calibrated_now` 仅对 steam_guard 条目应用偏移（RFC TOTP 与 vendor-bound 提供者永远本地时钟）；无偏移回退本地时钟。
 - [x] **SG-DESK-001** 桌面编译面：`CredentialDataRequest::GameToken` 构造补 serial_number；桌面 `get_totp_code` 已有 5 字符+倒计时展示（game_token 统一调度）；桌面侧校准 UI 留后续工单。
 - [x] **SG-DOCS-001** 设计文档中英双份（docs/src/design/steam-guard.md + zh/）+ 侧边栏两语言；安全边界（Session 凭据硬拒绝/revocation 不入库/零 Steam API 出码/QueryTime 唯一例外）入文档；VitePress 构建验收已过（`npm run build` BUILD_EXIT=0；h2 数比对 6/6 两语言；无 `{{` 泄漏；无死链）。
+
+## 模块边界、复用与大文件拆分（2026-12-05）
+
+审核基线为 `9e94fee` 加当时工作树。桌面、CLI、浏览器、移动端、SSH Agent、Connect、Server 和 Relay 按宿主、协议和运行职责分层。业务操作经 `PersonaService` 收口，宿主负责系统交互和协议适配。Connect 已由桌面和 CLI 共用实现，移动三端已共用 Rust FFI，Relay 已共用服务端的同步与配对路由及迁移。Relay 的构建依赖另见 ARCH-REUSE-005。上一轮 [LAY 清单](#源码分层分析-2026-11-07)保留为历史，以下条目跟踪当前路径。
+
+### 优先共用的业务能力
+
+- [ ] **ARCH-REUSE-001 [P1]** 统一验证码生成。浏览器桥的 `get_totp` 和桌面会拒绝缺少计数器的 HOTP，移动 FFI 和浏览器复制路径会按时间窗口计算。将桌面、移动和浏览器桥的即时验证码接入 `core/src/crypto/game_token.rs` 的统一分派，移除桥内重复的 Base32 和 HMAC 实现，维持各端的错误与响应契约。验收覆盖普通 TOTP、Steam Guard、厂商绑定令牌、缺少计数器的 HOTP，以及 CLI 显式计数器出码。
+- [ ] **ARCH-REUSE-002 [P1]** 由 `PersonaService` 一次创建完整凭据。桌面、浏览器桥和 CLI 批量导入当前先写加密内容，再补 URL、用户名、备注、标签等元数据。接入完整创建参数，先校验再落库，以完整条目生成创建历史和同步快照。验收时，失败无残留凭据，成功只记录一次创建，返回、历史和同步快照均包含请求提供的元数据。各宿主按原规则选择身份和完成确认。
+- [ ] **ARCH-REUSE-003 [P2]** 共用 CLI 与桌面的备份恢复文件操作，衔接 V1-BACKUP-004。在 Core 统一暂存校验、`.bak`、数据库替换与附件落盘的结果。桌面负责排空连接，CLI 负责提示和确认。验收覆盖旧格式、损坏备份、替换失败和库已替换但附件需要重试。
+- [ ] **ARCH-REUSE-004 [P2]** 共用同步传输类型。先收敛客户端与服务端的 `WireOp`、`WirePayload`、推拉报文，并沿用现有游标编解码。用真实 TCP 互通测试验证现有 JSON、Base64、游标和逐条校验行为。
+- [ ] **ARCH-REUSE-005 [P2]** 缩小 Server、Relay 的构建依赖（ARCH-REUSE-004）。按生产引用迁移可独立共用的协议与日志组件，复查 Relay 的正常依赖树，验收时 Relay 构建无需 Bitcoin、Alloy 等钱包实现依赖，保留同步、配对与原有迁移行为。隔离钱包实现时验证现有凭据类型和已存储数据仍可读取。
+- [ ] **ARCH-REUSE-006 [P3]** 在 CLI crate 内共用命令面和浏览器桥的同步配置及设备身份加载。两端分别处理宿主解锁与错误映射，继续复用 `SyncSession`。验收覆盖缺少令牌、设备未加入、设备身份损坏和正常同步。
+- [ ] **ARCH-REUSE-007 [P3]** 把通用 `ImportPlan` 从 1PUX 模块移到导入公共层，复用现有计划与应用流程。验收覆盖 1PUX 和通用格式的预览、落库与跳过结果。单条凭据一次落库由 ARCH-REUSE-002 跟踪。
+- [ ] **ARCH-REUSE-008 [P3]** 为浏览器桥的 Rust 报文与 TypeScript 客户端共用 JSON 契约样例。验收覆盖可选字段缺省、`null`、错误响应以及请求和响应的现有字段。
+
+### 必拆文件 · 1,000 行及以上
+
+基线盘点 Git 跟踪的一方源码和测试，共 24 个文件达到 1,000 行，其中 6 个达到 2,000 行。优先按业务边界拆分，子文件一般以 400–600 行为参考。将完整的授权顺序、状态机和事务操作放在一起。每批先迁移实现与既有测试，再单独提交行为修复。
+
+#### 第一批 · 凭据、验证码与浏览器桥
+
+- [ ] **LAY-059 [P1]** `core/src/service/credentials.rs`（1,144 行）。按查询与元数据、新建与修改、敏感操作授权、历史恢复和扩展字段组织模块。保持同一操作的授权、写入与副作用顺序。涉及写入语义的调整见 ARCH-REUSE-002。
+- [ ] **LAY-060 [P1]** `cli/src/commands/bridge/mod.rs`（1,383 行）。入口负责帧读写和请求分派。把配对、填充与复制、条目详情和 Passkey 等分支移到对应处理器，保留报文、分派顺序和授权行为。验证码行为调整见 ARCH-REUSE-001。
+- [ ] **LAY-061 [P1]** `mobile/rust/src/business.rs`（1,237 行）。先迁出内联测试，再按身份、凭据、验证码拆分。验收现有 C ABI、JNI 接线与 JSON 信封兼容。
+- [ ] **LAY-062 [P2]** `core/src/service/tests/credentials.rs`（2,058 行）。按 CRUD、敏感操作门禁、历史恢复和元数据拆分，复用现有测试夹具。
+
+#### 第二批 · 浏览器与桌面同步
+
+- [ ] **LAY-063 [P1]** `browser/chromium-extension/src/popup.ts`（3,045 行）。沿用已有详情、筛选和导航模块，拆出连接与配对、密码生成、本地与云端库、条目表单、账户和 Watchtower。入口负责启动、区域切换和组装。
+- [ ] **LAY-064 [P1]** `desktop/src-tauri/src/commands/sync.rs`（2,050 行）。按配置、设备管理、授权与撤销、同步会话与冲突、配对拆分。验证 Tauri 命令注册，以及 HTTP 和云盘两条同步路径。
+- [ ] **LAY-065 [P2]** `browser/chromium-extension/src/nativeBridge.ts`（1,296 行）。拆分传输、配对与请求签名、按业务分组的请求和响应类型。原入口集中导出，验证 Chromium 与 Safari 使用的报文边界。
+- [ ] **LAY-066 [P2]** `browser/chromium-extension/src/background.ts`（1,063 行）。拆出菜单、状态与存储、自动填充、Passkey、条目写入等处理器。入口集中注册事件和消息分派。
+
+#### 后续批次 · Core、服务端、CLI 和桌面命令
+
+- [ ] **LAY-067 [P2]** `server/src/api/number_matching.rs`（1,491 行）。先迁出内联测试，再按挑战、响应、限流与告警的职责整理。验证 HTTP 路由和审批流程。
+- [ ] **LAY-068 [P2]** `core/src/authz.rs`（1,287 行）。先迁出内联测试，再区分类型、分级策略和各主体的裁决规则。集中保留统一授权入口，验证主体权限与审计结果。
+- [ ] **LAY-069 [P2]** `cli/src/commands/connect.rs`（1,284 行）。按参数、令牌管理、服务及传输拆分并迁出内联测试。验证 TCP、Unix socket 和按平台注册的可用选项。
+- [ ] **LAY-070 [P2]** `cli/src/commands/wallet/commands.rs`（1,197 行）。按钱包生命周期、导入导出、地址与交易、口令轮换拆分处理器，集中保留参数分派并复用现有 PSBT 模块。
+- [ ] **LAY-071 [P2]** `cli/src/commands/add.rs`（1,031 行）。迁出内联测试，按交互收集、验证、保存和激活组织流程。验证交互和非交互入口。
+- [ ] **LAY-072 [P2]** `desktop/src-tauri/src/commands/wallet.rs`（1,001 行）。按助记词与钱包管理、地址、导入导出、交易签名拆分。验证命令注册、请求与响应格式及确认流程。
+
+#### 后续批次 · 测试和夹具
+
+- [ ] **LAY-073 [P2]** `desktop/src/components/SettingsModal.test.tsx`（2,864 行）。按通用设置、身份、同步、旅行模式等面板划分，复用 IPC mock 与渲染辅助。
+- [ ] **LAY-074 [P2]** `cli/tests/qa_multiclient.rs`（2,360 行）。按身份与会话、Connect、并发与长时运行、备份恢复分组。保留 `qa_multiclient` 测试目标，共用进程及临时库夹具。
+- [ ] **LAY-075 [P2]** `cli/src/commands/wallet/integration.rs`（2,266 行）。按钱包管理、导入导出、交易签名、口令轮换、PSBT 拆分，共用进程环境锁和夹具。
+- [ ] **LAY-076 [P2]** `core/src/service/tests/session.rs`（1,427 行）。按共享会话、自动锁、敏感操作复验、活动身份和监控生命周期分组。
+- [ ] **LAY-077 [P2]** `core/src/service/tests/connect.rs`（1,092 行）。按令牌生命周期、范围与能力、锁定、审计分组，落地时复核已有在途变更。
+- [ ] **LAY-078 [P2]** `core/src/service/tests/auth.rs`（1,042 行）。按用户与认证、旧库 KDF 升级、主密码轮换、根密钥保护分组。
+- [ ] **LAY-079 [P2]** `desktop/src/utils/api.test.ts`（1,026 行）。按现有 API 子模块组织契约测试，共用 invoke mock。
+- [ ] **LAY-080 [P2]** `desktop/src-tauri/src/command_layer_tests/identity.rs`（1,015 行）。按身份 CRUD、活动身份和切换行为分组，对照现有 `identity_auth` 和 `identity_init` 套件归位。
+- [ ] **LAY-081 [P2]** `desktop/src-tauri/src/command_layer_tests/mod.rs`（1,007 行）。按 MockRuntime、凭据与身份夹具、网络模拟服务、平台环境锁组织测试辅助，保留既有测试进程隔离。
+- [ ] **LAY-082 [P2]** `desktop/src-tauri/src/command_layer_tests/credential_crud.rs`（1,006 行）。按创建与类型矩阵、元数据更新、列表与删除行为拆分，对照现有明文和附件套件归位。
+
+### 验收与下一批
+
+- [ ] **LAY-083 [P2]** 复查 800–999 行候选（基线 28 个）。优先处理混合业务职责、含大段内联测试或拆分后重新变大的入口。根据复查结果登记独立任务。
+- [ ] **LAY-084 [P2]** 汇总必拆文件的拆前和拆后行数、职责归属及测试结果。确认接口、IPC、FFI、存储格式和迁移兼容，保存相应的 Rust 模块测试、扩展 typecheck 与测试、桌面命令层和移动 Rust 桥的验证记录。平台构建与实机结果按实际证据登记。
+
+审核阶段已核对 Cargo 依赖和关键调用链，定向 OTP 测试 16 项通过。全量测试、跨平台实机和包体测量留待对应工单验收。
