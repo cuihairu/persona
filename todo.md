@@ -451,6 +451,15 @@
 - [x] **MOBILE-ANDROID-004** 接入 Android Autofill Service。验收时，系统启用 Persona 后可在测试登录页填入所选条目，锁定时走约定门禁。（2026-12-05 落地 `f886614`：JNI `personaCredentialData` 前向接既有 `persona_credential_data` 解密读（MOBILE-ANDROID-002 勾行注记「桥无 credential_data 读接口」**有误，就此更正**——C ABI 一直在，缺的只是 JNI/Kotlin 接线；Rust 业务层零改动，27/27 沿用）。新增 `PersonaAutofillService`：hint 匹配（userName/emailAddress/password + idEntry/hint 文本回退），每条 Password 条目一个 dataset——用户名取记录 username 缺省回落 email，密码按次经 `persona_credential_data` 解密；锁定/未初始化先查 `personaServiceIsUnlocked`，不出任何数据集只弹 toast（约定门禁=先拒后填，密文不过桥）；非 Password 载荷或解密失败（如 Critical 档根门封印）静默跳过；onSaveRequest 安静拒绝（创建走 Data tab）。替身登录页 `TestLoginActivity`（显式 autofillHints + 「请求自动填充」按钮调 `AutofillManager.requestAutofill(username)` 作确定性触发点）。坑注记：RemoteViews 白名单拒 `TwoLineListItem`（android.R.layout.simple_list_item_2 实测炸 FillUi "Class not allowed to be inflated"），数据集呈现用自家双行 LinearLayout；`requestAutofill` 打在按钮上系统不发 fill request，必须打可填充字段。验收：persona-m1 AVD——`settings put secure autofill_service` 启用（dumpsys 确认 defaultService）→ 解锁 → 替身页触发 → 数据集浮层「GitHub-Prod / octocat@example.com」（screencap 不捕系统浮层，uiautomator dump 文本节点为证）→ 点选 → 用户名填入 octocat@example.com、密码 8 位圆点（hunter2x 等长，字段高亮）→ 工具 tab 锁定后再触发：零数据集、字段保持 hint 占位；证据 `docs/evidence/persona-android-emulator-20261205-{11-autofill-trigger,12-autofill-filled,13-autofill-locked-refused}.png`）
 - [ ] **MOBILE-ANDROID-005** 接入 Android 生物识别解锁。验收时，物理设备上能注册和解锁，取消或不可用时保持锁定或进入已定义的回退流程。
 - [ ] **MOBILE-ANDROID-006** 验收物理 Android 设备的基础流程。验收时，arm64 候选 APK 完成安装、解锁、浏览分身与凭据、可用的复制及 TOTP 路径，记录每步结果。
+- [ ] **MOBILE-ANDROID-007 [P1]** 将系统填充绑定到当前应用与已验证的 HTTPS 域名，选择后再次校验会话和目标。验收包含正确目标、无关目标、过期请求及锁定后的选择。
+- [ ] **MOBILE-ANDROID-008 [P1]** 修正冷启动解锁、闲置锁定和前后台恢复，清理旧会话的凭据视图与待处理结果。
+- [ ] **MOBILE-ANDROID-009 [P1]** 将远程设备令牌绑定签发地址，掩码显示引导令牌。验收时更换地址后须重新登录。
+- [ ] **MOBILE-ANDROID-010 [P2]** 将阻塞桥调用移出主线程，并在点击时读取表单快照。
+- [ ] **MOBILE-ANDROID-011 [P2]** 统一登录用户名的写入、列表编辑和填充语义。验收时从新建到清空用户名保持一致。
+- [ ] **MOBILE-ANDROID-012 [P2]** 把导出的验收登录页限定在 debug 包，正式包使用外部配置的发布签名。验收时核对两个 APK 变体的清单和签名。
+
+Android 审查修复已进入代码。隔离测试包在 x86_64 模拟器上完成建库、结束进程后的解锁、新建条目和重新认证后填充测试登录页，手动锁定后未出现候选。Rust 测试验证了用户名和网址写入读回。Debug、Nightly、Release 均完成打包，验收页只出现在 Debug 清单，Nightly 使用调试签名，默认 Release 无签名。正式 APK 签名和跨应用填充仍需验收。
+
 - [ ] **MOBILE-IOS-001 [P0]** 在 macOS/Xcode 构建并运行现有 iOS 客户端。已将 Swift 桥的错误封装为遵循 `Error` 的类型，修正 Rust 静态库路径并按真机和模拟器目标选择产物，配置 XCTest 依赖 App target。验收时，从干净检出生成工程，模拟器成功链接并运行 XCTest，完成建库、解锁、列表、详情和 TOTP 冒烟，同时验证真机构建。
 - [ ] **MOBILE-IOS-002** 接通 iOS 条目新建（MOBILE-IOS-001）。验收时，从列表创建测试登录条目并在重载后读回。
 - [ ] **MOBILE-IOS-003** 接通 iOS 条目编辑（MOBILE-IOS-001、MOBILE-CORE-001）。验收时，编辑既有测试登录条目的字段，重载后读回；取消不变更。
@@ -468,8 +477,8 @@ iOS 审查修复已更新到 Swift 和 XcodeGen 配置。macOS 构建、XCTest�
 
 #### 鸿蒙
 
-- [ ] **MOBILE-HARMONY-001** 构建和加载共享 C ABI 的 N-API 包装。验收时，DevEco 模拟器上的 HAP 加载真实库并返回版本值。
-- [ ] **MOBILE-HARMONY-002** 将初始化、解锁和锁定接入真实桥（MOBILE-HARMONY-001）。验收时，临时库可初始化、锁定和再解锁，错误口令返回真实失败。
+- [x] **MOBILE-HARMONY-001 [P0]** 构建和加载共享 C ABI 的 N-API 包装。验收时，DevEco 模拟器上的 HAP 加载真实库并返回版本值。
+- [x] **MOBILE-HARMONY-002** 将初始化、解锁和锁定接入真实桥（MOBILE-HARMONY-001）。桥调用离开 UI 线程，已有库在冷启动后直接解锁。验收时，临时库可初始化、锁定和再解锁，杀进程后能打开原库，错误口令返回真实失败。
 - [ ] **MOBILE-HARMONY-003** 增加解锁后的凭据浏览路径（MOBILE-HARMONY-002）。验收时，能浏览分身和条目，打开测试凭据详情并显示 TOTP。
 - [ ] **MOBILE-HARMONY-004** 接通鸿蒙条目新建（MOBILE-HARMONY-003）。验收时，创建测试登录条目并能重载读回。
 - [ ] **MOBILE-HARMONY-005** 接通鸿蒙条目编辑（MOBILE-HARMONY-003、MOBILE-CORE-001）。验收时，编辑既有条目并重载读回；取消不变更。
@@ -477,6 +486,9 @@ iOS 审查修复已更新到 Swift 和 XcodeGen 配置。macOS 构建、XCTest�
 - [ ] **MOBILE-HARMONY-007** 验证目标鸿蒙版本的系统填充能力。验收时，记录对应系统 API、权限和实机约束，给出 MOBILE-HARMONY-009 的执行条件；若平台不支持，在平台矩阵写明限制。
 - [ ] **MOBILE-HARMONY-008** 接入鸿蒙生物识别解锁（MOBILE-HARMONY-002）。验收时，在支持能力的物理设备验证解锁、取消和不可用回退。
 - [ ] **MOBILE-HARMONY-009** 接入鸿蒙系统填充（MOBILE-HARMONY-003、MOBILE-HARMONY-007，平台可接入时执行）。验收时，目标设备的系统入口能选择测试条目并填入登录页，锁定时走约定门禁。
+- [ ] **MOBILE-HARMONY-010 [P2]** 配置本地真机签名并验证签名 HAP。验收包含目标设备安装、启动和原生库加载，签名私钥及口令由本地工具链管理。
+
+鸿蒙已接入 N-API 异步生命周期桥并统一模型版本。DevEco 打包的 HAP 已核对 arm64 与 x86_64 两套 Rust 和 N-API 库。x86_64 模拟器通过原生版本读取、建库、手动锁定、同进程解锁、错误密码拒绝和结束进程后解锁。正式签名和真机验收继续由 MOBILE-HARMONY-010 跟踪。
 
 ### 后续方向与旧工单复验
 

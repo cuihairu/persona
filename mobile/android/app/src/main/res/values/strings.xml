@@ -3,7 +3,7 @@
     <string name="app_name">Persona</string>
     <string name="bridge_starting">正在加载 persona 桥…</string>
     <string name="master_password_hint">主密码</string>
-    <string name="init_action">初始化 / 首次建户</string>
+    <string name="init_action">创建保险库</string>
     <string name="unlock_action">解锁</string>
     <string name="lock_action">锁定</string>
     <string name="tab_data">数据</string>
@@ -46,4 +46,5 @@
     <string name="remote_register_action">注册设备</string>
     <string name="remote_login_action">SRP 登录</string>
     <string name="remote_devices_action">刷新设备清单</string>
+    <string name="entry_url_hint">登录网站（HTTPS，用于自动填充）</string>
 </resources>

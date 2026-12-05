@@ -66,7 +66,17 @@ cd mobile/android && ./gradlew :app:assembleDebug
 # [warning] New device login。
 ```
 
-CI：`desktop-build.yml` android job（cargo ndk → jniLibs → gradle assembleRelease，abiFilters arm64-v8a + x86_64，CI 仅产出 arm64）。
+CI 的 Android job 只打包 arm64，并用 `assembleNightly` 生成调试签名的内部验收包。
+`assembleRelease` 默认生成未签名包。正式签名通过环境变量
+`PERSONA_ANDROID_KEYSTORE`、`PERSONA_ANDROID_STORE_PASSWORD`、
+`PERSONA_ANDROID_KEY_ALIAS` 和 `PERSONA_ANDROID_KEY_PASSWORD` 配置。
+验收登录页只随 Debug 包构建。
+
+正式自动填充使用 Android 12 及以上系统的 App Links 验证状态，仅匹配条目中明确保存的 HTTPS 域名。
+表单需声明自动填充提示。没有系统验证的目标（包括尚未能验证的浏览器页面）不会获得候选。
+调试包内可给测试条目设置
+`https://persona-autofill.test`，然后使用内置测试登录页验证选择、重新认证和填充。
+旧版条目的用户名若只保存在加密的 email 字段，可在编辑表单中重新保存用户名。
 
 ### iOS
 
@@ -90,11 +100,18 @@ Intel Mac 模拟器使用 Rust 目标 `x86_64-apple-ios`。真机构建使用
 
 ### 鸿蒙
 
-需 DevEco Studio / 命令行工具链（hvigor）。ArkTS 工程在 `harmony/`（`hvigorw assembleHap` 构建）。
-**接线状态**：UI 骨架与桥接口边界已就位；napi 包装层设计已定稿
-（docs/MOBILE_HARMONY_BRIDGE：裸 N-API C shim 转发既有 C ABI，不用 napi-rs），
-`PersonaBridge.ets` stub 按同签名返回桥未接入错误——实现与真机验收需鸿蒙实机/模拟器
-+ DevEco 环境。
+先用 HarmonyOS SDK 的 Native 工具链构建 Rust 库和 N-API 适配器：
+
+```bash
+rustup target add aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos
+OHOS_NATIVE_SDK=/path/to/sdk/native ./mobile/harmony/build-native.sh arm64-v8a x86_64
+```
+
+脚本把两套 ABI 的 `libpersona_mobile.so` 和 `libpersona_bridge.so` 放入
+`mobile/harmony/entry/libs`。在不同机器打包时，将该目录随源码复制到 DevEco 工程。
+使用 DevEco Studio 打开 `mobile/harmony`，同步 OHPM 依赖后构建 HAP。
+真机包在 DevEco 的签名配置中选用该设备对应的证书和 profile，签名材料保存在本地。
+当前 N-API 接口覆盖版本、打开保险库、解锁、锁定和会话状态。凭据等业务页面见移动端待办。
 
 ## 历史
 

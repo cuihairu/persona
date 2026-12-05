@@ -383,6 +383,22 @@ pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialDa
     })
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaCredentialFill(
+    mut env: EnvUnowned,
+    _class: JClass,
+    payload: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let payload = match jstring_to_cstring(env, &payload) {
+            Ok(payload) => payload,
+            Err(error) => return remote_arg_error(env, &error),
+        };
+        let json = unsafe { super::business::persona_credential_fill(payload.as_ptr()) };
+        business_json_to_jstring(env, json)
+    })
+}
+
 /// Business-envelope error JSON for an unparseable argument (same shape as
 /// the personaCredentialSearch forward so Kotlin parses one business format).
 fn remote_arg_error(env: &mut Env, e: &str) -> jstring {

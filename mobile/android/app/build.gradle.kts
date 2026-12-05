@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystore = providers.environmentVariable("PERSONA_ANDROID_KEYSTORE")
+val releaseStorePassword = providers.environmentVariable("PERSONA_ANDROID_STORE_PASSWORD")
+val releaseKeyAlias = providers.environmentVariable("PERSONA_ANDROID_KEY_ALIAS")
+val releaseKeyPassword = providers.environmentVariable("PERSONA_ANDROID_KEY_PASSWORD")
+
 android {
     namespace = "com.persona.mobile"
     compileSdk = 36
@@ -22,6 +27,19 @@ android {
         }
     }
 
+    buildFeatures { buildConfig = true }
+
+    signingConfigs {
+        if (releaseKeystore.isPresent) {
+            create("production") {
+                storeFile = file(releaseKeystore.get())
+                storePassword = releaseStorePassword.get()
+                keyAlias = releaseKeyAlias.get()
+                keyPassword = releaseKeyPassword.get()
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -29,9 +47,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // nightly/分发产物用 debug keystore 签名：免 CI 秘钥管理，产物名
-            // 固定 app-release.apk（unsigned 会变 app-release-unsigned.apk，
-            // 下游 release job 的改名步骤按名取件会扑空）；正式商店包另立签名
+            signingConfig = signingConfigs.findByName("production")
+        }
+        create("nightly") {
+            initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
         }
     }

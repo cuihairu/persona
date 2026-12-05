@@ -26,7 +26,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/master_password_hint"
-            android:inputType="textPassword" />
+            android:inputType="textPassword"
+            android:saveEnabled="false"
+            android:importantForAutofill="no" />
 
         <Button
             android:id="@+id/init_button"
@@ -35,12 +37,6 @@
             android:layout_marginTop="16dp"
             android:text="@string/init_action" />
 
-        <Button
-            android:id="@+id/unlock_button"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/unlock_action" />
     </LinearLayout>
 
     <!-- 解锁后的业务区：数据 / 工具 / 设置 三 tab -->
@@ -122,12 +118,21 @@
                     android:inputType="text" />
 
                 <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/entry_url"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/entry_url_hint"
+                    android:inputType="textUri" />
+
+                <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/entry_password"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:hint="@string/entry_password_hint"
-                    android:inputType="textPassword" />
+                    android:inputType="textPassword"
+                    android:saveEnabled="false"
+                    android:importantForAutofill="no" />
 
                 <Button
                     android:id="@+id/create_entry_button"
@@ -163,6 +168,13 @@
                     android:layout_marginTop="8dp"
                     android:hint="@string/edit_username_hint"
                     android:inputType="text" />
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/edit_url"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/entry_url_hint"
+                    android:inputType="textUri" />
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/edit_notes"
@@ -405,7 +417,9 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:hint="@string/remote_bootstrap_hint"
-                    android:inputType="text" />
+                    android:inputType="textPassword"
+                    android:saveEnabled="false"
+                    android:importantForAutofill="no" />
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/remote_device"
@@ -421,7 +435,9 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:hint="@string/remote_password_hint"
-                    android:inputType="textPassword" />
+                    android:inputType="textPassword"
+                    android:saveEnabled="false"
+                    android:importantForAutofill="no" />
 
                 <LinearLayout
                     android:layout_width="match_parent"

@@ -4,6 +4,14 @@
     <!-- persona_configure_sync 上报需要网络 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -20,10 +28,10 @@
             </intent-filter>
         </activity>
 
-        <!-- 自动填充验收的替身登录页：导出，供 adb 直接拉起 -->
         <activity
-            android:name=".TestLoginActivity"
-            android:exported="true" />
+            android:name=".AutofillSelectionActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Persona" />
 
         <!-- 系统 Autofill 服务面（MOBILE-ANDROID-004）：BIND_AUTOFILL_SERVICE
              是强制的签名级门禁；锁定时 onFillRequest 不出数据集 -->

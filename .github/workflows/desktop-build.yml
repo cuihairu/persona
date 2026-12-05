@@ -223,7 +223,7 @@ jobs:
   # persona-mobile Android cross-compilation (aarch64 cdylib) + native Kotlin APK.
   # Chain: cargo ndk produces libpersona_mobile.so (mobile-ffi profile, which
   # needs unwind for the panic defense) → copied into the Kotlin project's jniLibs
-  # → gradle assembleRelease (arm64-v8a, single ABI). Artifacts only — hard rule:
+  # → gradle assembleNightly (arm64-v8a, single ABI). Artifacts only — hard rule:
   # the daily build never publishes a release (the release job's download pattern
   # matches desktop-* only, which isolates it naturally); libpersona_mobile.so is
   # also saved as the android-jni-arm64 artifact for link verification /
@@ -284,13 +284,13 @@ jobs:
         # The pure Kotlin project emits a single-ABI package directly: abiFilters
         # is already limited to arm64-v8a, so non-arm64 devices never install the
         # so-less package — a runtime UnsatisfiedLinkError is impossible
-        run: ./gradlew --no-daemon :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleNightly
 
       - name: Upload android APK artifact
         uses: actions/upload-artifact@v7.0.2
         with:
           name: android-apk-arm64
-          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          path: mobile/android/app/build/outputs/apk/nightly/app-nightly.apk
           if-no-files-found: error
 
   # Browser extension nightly packaging (Chromium MV3): tsc produces dist/ →

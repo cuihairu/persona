@@ -2,10 +2,11 @@
 
 > [English](MOBILE_HARMONY_BRIDGE.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/MOBILE_HARMONY_BRIDGE.zh.md)
 
-PERSONA-MOBILE-002 P2: the ArkTS UI skeleton and `PersonaBridge.ets` stub already exist
-(`mobile/harmony/`); the napi wrapper layer is the missing piece. This document fixes the
-design before any code lands. Status: **design only — no DevEco/OpenHarmony SDK on any
-current fleet machine, so implementation waits for that environment.**
+The lifecycle bridge now lives in `mobile/harmony/entry/src/main/cpp` and
+uses N-API async work for blocking vault calls. The shared Rust library and
+`libpersona_bridge.so` are packaged per ABI by the build described in
+[mobile/README.md](../mobile/README.md). The business and remote-auth parts
+below describe the remaining integration, tracked in `todo.md`.
 
 ## Decision: raw N-API shim over the existing C ABI (not napi-rs)
 

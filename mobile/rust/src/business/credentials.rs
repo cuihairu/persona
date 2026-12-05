@@ -62,6 +62,8 @@ pub unsafe extern "C" fn persona_credential_create_auto(payload: *const c_char) 
     struct AutoPayload {
         identity_id: Option<Uuid>,
         name: String,
+        username: Option<String>,
+        url: Option<String>,
         credential_type: CredentialType,
         security_level: SecurityLevel,
         /// Externally tagged enum: {"Password": {...}} / {"TwoFactor": {...}} / …
@@ -101,12 +103,17 @@ pub unsafe extern "C" fn persona_credential_create_auto(payload: *const c_char) 
             },
         };
         match service
-            .create_credential(
+            .create_credential_with_metadata(
                 identity_id,
                 payload.name,
                 payload.credential_type,
                 payload.security_level,
                 &payload.credential_data,
+                persona_core::service::NewCredentialMetadata {
+                    username: payload.username,
+                    url: payload.url,
+                    ..Default::default()
+                },
             )
             .await
         {
@@ -349,6 +356,74 @@ pub unsafe extern "C" fn persona_credential_search(query: *const c_char) -> *mut
         {
             Ok(list) => ok_envelope(&list),
             Err(e) => err_envelope(&format!("Failed to search credentials: {}", e)),
+        }
+    })
+}
+
+/// Android's selected dataset, bound to the URL that the host already verified.
+#[cfg(target_os = "android")]
+pub(crate) unsafe fn persona_credential_fill(payload: *const c_char) -> *mut c_char {
+    use persona_core::authz::{AuthzAction, AuthzContext, AuthzPrincipal};
+
+    #[derive(serde::Deserialize)]
+    struct FillPayload {
+        id: Uuid,
+        url: String,
+        master_password: Option<String>,
+    }
+
+    let payload = match unsafe { parse_payload::<FillPayload>(payload) } {
+        Ok(value) => value,
+        Err(error) => return err_envelope(&error),
+    };
+    runtime::block_on(async move {
+        let mut guard = match service_guard().await {
+            Ok(guard) => guard,
+            Err(error) => return err_envelope(&error),
+        };
+        let service = guard.as_mut().expect("service_guard ensures Some");
+        if !service.is_unlocked() {
+            return err_envelope("Service is locked");
+        }
+        let row = match service.get_credential(&payload.id).await {
+            Ok(Some(row)) if row.url.as_deref() == Some(payload.url.as_str()) => row,
+            _ => return err_envelope("The credential target has changed"),
+        };
+        if let Some(password) = payload.master_password {
+            match service.authenticate_user(&password).await {
+                Ok(result) => {
+                    if let Err(error) = crate::auth_failure_message(result) {
+                        return err_envelope(&error);
+                    }
+                    service
+                        .record_operation_verification(AuthzAction::Use)
+                        .await;
+                }
+                Err(error) => return err_envelope(&error.to_string()),
+            }
+        }
+        if let Err(error) = service
+            .ensure_credential_fill_allowed_as(
+                &AuthzPrincipal::LocalSession,
+                AuthzContext::LOCAL,
+                &payload.id,
+            )
+            .await
+        {
+            if matches!(
+                error.downcast_ref::<persona_core::PersonaError>(),
+                Some(persona_core::PersonaError::ReauthRequired(_))
+            ) {
+                return to_c_char(&json!({ "ok": false, "reauth_required": true }));
+            }
+            return err_envelope(&error.to_string());
+        }
+        match service.get_credential_data(&payload.id).await {
+            Ok(Some(CredentialData::Password(password))) => {
+                ok_envelope(&json!({ "username": row.username, "password": password.password }))
+            }
+            Ok(_) => err_envelope("Not a password credential"),
+            Err(error) => err_envelope(&error.to_string()),
         }
     })
 }

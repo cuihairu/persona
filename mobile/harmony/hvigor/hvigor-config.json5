@@ -2,19 +2,11 @@
   "modelVersion": "5.0.2",
   "dependencies": {},
   "execution": {
-    "analyze": "normal",
-    "parallel": {
-      "build": false,
-      "compress": false
-    },
+    "parallel": false,
     "incremental": false,
-    "daemon": false,
-    "dryRun": false,
-    "fullClean": false
+    "daemon": false
   },
   "logging": {
     "level": "info"
-  },
-  "debugging": false,
-  "nodeOptions": {}
+  }
 }

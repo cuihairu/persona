@@ -5,6 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PersistableBundle
+import android.view.WindowManager
+import java.util.concurrent.Executors
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -44,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var entryName: EditText
     private lateinit var entryUsername: EditText
     private lateinit var entryPassword: EditText
+    private lateinit var entryUrl: EditText
     private lateinit var genLength: EditText
     private lateinit var genUpper: CheckBox
     private lateinit var genLower: CheckBox
@@ -54,6 +60,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var editName: EditText
     private lateinit var editUsername: EditText
     private lateinit var editNotes: EditText
+    private lateinit var editUrl: EditText
+    private lateinit var initButton: Button
     private lateinit var editSaveButton: Button
     private lateinit var editCancelButton: Button
 
@@ -77,13 +85,90 @@ class MainActivity : AppCompatActivity() {
     private lateinit var remoteStatus: TextView
     private lateinit var remoteDeviceList: LinearLayout
 
-    /** Short-lived Bearer from the last SRP login (server TTL 15 min; held in
-     * memory only — a process restart just logs in again). */
-    @Volatile
-    private var remoteToken: String? = null
+    private data class RemoteSession(val base: String, val token: String)
+    private var remoteSession: RemoteSession? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var epoch = 0
+    private var foreground = false
+    private var unlocked = false
+    private var sessionBusy = false
+    private val network = Executors.newSingleThreadExecutor()
+
+    companion object {
+        private val vault = Executors.newSingleThreadExecutor()
+        private var serviceOpened = false // Accessed only on the vault worker.
+    }
+
+    private val pollSession = object : Runnable {
+        override fun run() {
+            if (!foreground) return
+            if (!sessionBusy) {
+                runVault({
+                    runCatching { PersonaBridge.personaServiceIsUnlocked() }
+                }) { result ->
+                    val open = result.getOrDefault(false)
+                    val message = when {
+                        result.isFailure -> "无法读取保险库状态"
+                        !open && unlocked -> "会话已锁定，请重新解锁"
+                        else -> null
+                    }
+                    showSession(open, message)
+                    handler.postDelayed(this, 1_000)
+                }
+            } else {
+                handler.postDelayed(this, 1_000)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        initButton.setText(if (getDatabasePath("persona.db").exists()) R.string.unlock_action else R.string.init_action)
+        handler.post(pollSession)
+    }
+
+    override fun onPause() {
+        foreground = false
+        epoch++
+        handler.removeCallbacks(pollSession)
+        sessionBusy = false
+        if (!unlocked) clearSessionViews()
+        showSession(false)
+        status.text = ""
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        network.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun <T> runVault(work: () -> T, complete: (T) -> Unit) =
+        runWorker(vault, work, complete)
+
+    private fun <T> runWorker(
+        executor: java.util.concurrent.ExecutorService,
+        work: () -> T,
+        complete: (T) -> Unit,
+    ) {
+        val requestEpoch = epoch
+        executor.execute {
+            val result = runCatching(work)
+            runOnUiThread {
+                if (!foreground || epoch != requestEpoch || isDestroyed) return@runOnUiThread
+                result.onSuccess(complete).onFailure {
+                    sessionBusy = false
+                    status.text = "操作失败：${it.message}"
+                    setActionsEnabled(true)
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_main)
 
         status = findViewById(R.id.status)
@@ -100,6 +185,7 @@ class MainActivity : AppCompatActivity() {
         entryName = findViewById(R.id.entry_name)
         entryUsername = findViewById(R.id.entry_username)
         entryPassword = findViewById(R.id.entry_password)
+        entryUrl = findViewById(R.id.entry_url)
         genLength = findViewById(R.id.gen_length)
         genUpper = findViewById(R.id.gen_upper)
         genLower = findViewById(R.id.gen_lower)
@@ -110,6 +196,7 @@ class MainActivity : AppCompatActivity() {
         editName = findViewById(R.id.edit_name)
         editUsername = findViewById(R.id.edit_username)
         editNotes = findViewById(R.id.edit_notes)
+        editUrl = findViewById(R.id.edit_url)
         editSaveButton = findViewById(R.id.edit_save_button)
         editCancelButton = findViewById(R.id.edit_cancel_button)
         settingsBridge = findViewById(R.id.settings_bridge_value)
@@ -137,119 +224,71 @@ class MainActivity : AppCompatActivity() {
             "桥已连通 · persona ${PersonaBridge.personaVersion() ?: "未知"}"
         }.getOrElse { "桥加载失败：${it.message}" }
 
-        val initButton = findViewById<Button>(R.id.init_button)
-        val unlockButton = findViewById<Button>(R.id.unlock_button)
-        val lockButton = findViewById<Button>(R.id.lock_button)
-        val reloadButton = findViewById<Button>(R.id.reload_button)
-
-        initButton.setOnClickListener { submit(initial = true) }
-        unlockButton.setOnClickListener { submit(initial = false) }
-        lockButton.setOnClickListener {
-            val (ok, error) = PersonaBridge.parseResult(PersonaBridge.personaServiceLock())
-            status.text = if (ok) "已锁定" else "锁定失败：$error"
-            refreshUnlockState()
-        }
-        // 密码生成器（MOBILE-ANDROID-003）：选项文本 UI 线程读，桥调用自有
-        // 线程（桥出参走 JSON 信封，纯计算但也别占 UI 线程）；复制是纯本地
-        // ClipboardManager 写入，无需线程。
-        findViewById<Button>(R.id.gen_button).setOnClickListener { view ->
-            view.isEnabled = false
-            Thread {
-                generatePassword(view)
-            }.start()
-        }
-        genCopyButton.setOnClickListener {
-            val pw = lastPassword
-            if (pw == null) {
-                status.text = "先生成密码再复制"
-            } else {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("persona password", pw))
-                status.text = "已复制 ${pw.length} 位密码"
+        initButton = findViewById(R.id.init_button)
+        initButton.setOnClickListener { submit() }
+        findViewById<Button>(R.id.lock_button).setOnClickListener {
+            if (sessionBusy) return@setOnClickListener
+            epoch++
+            showSession(false, "正在锁定…")
+            sessionBusy = true
+            initButton.isEnabled = false
+            runVault({ PersonaBridge.parseResult(PersonaBridge.personaServiceLock()) }) { (ok, error) ->
+                sessionBusy = false
+                initButton.isEnabled = true
+                status.text = if (ok) "已锁定" else "锁定失败：$error"
+                handler.removeCallbacks(pollSession)
+                handler.post(pollSession)
             }
         }
+        findViewById<Button>(R.id.gen_button).setOnClickListener { view -> generatePassword(view) }
+        genCopyButton.setOnClickListener { copyGeneratedPassword() }
+        findViewById<Button>(R.id.reload_button).setOnClickListener { refreshDataTab() }
 
-        reloadButton.setOnClickListener {
-            refreshDataTab()
-            status.text = "凭据列表已刷新"
-        }
-
-        // 新建条目（MOBILE-ANDROID-001）：widget 文本在 UI 线程读取，桥调用在
-        // 自有线程跑——UI 线程绝不等原生层（原生侧阻塞在 tokio runtime 上），
-        // 与 remote 面同一线程纪律。
         findViewById<Button>(R.id.create_entry_button).setOnClickListener { view ->
-            view.isEnabled = false
-            Thread {
-                createEntry(
-                    entryName.text.toString().trim(),
-                    entryUsername.text.toString().trim(),
-                    entryPassword.text.toString(),
-                    view,
-                )
-            }.start()
+            createEntry(
+                entryName.text.toString().trim(),
+                entryUsername.text.toString().trim(),
+                entryUrl.text.toString().trim(),
+                entryPassword.text.toString(),
+                view,
+            )
         }
-
-        // 编辑条目（MOBILE-ANDROID-002）：行点击只读列表快照并填表（UI 线程），
-        // 保存走自有线程的桥调用；取消不发任何调用。
         editSaveButton.setOnClickListener { view ->
-            val id = editingId
-            if (id == null) {
-                status.text = "先点列表行选择要编辑的条目"
-                return@setOnClickListener
-            }
+            val id = editingId ?: return@setOnClickListener
             val name = editName.text.toString().trim()
             if (name.isEmpty()) {
                 status.text = "条目名称不能为空"
                 return@setOnClickListener
             }
-            view.isEnabled = false
-            Thread {
-                saveEntry(
-                    id,
-                    name,
-                    editUsername.text.toString(),
-                    editNotes.text.toString(),
-                    view,
-                )
-            }.start()
+            saveEntry(id, name, editUsername.text.toString(), editUrl.text.toString(), editNotes.text.toString(), view)
         }
         editCancelButton.setOnClickListener {
             exitEditMode()
-            status.text = "已取消编辑（未发送任何更改）"
+            status.text = "已取消编辑"
         }
 
-        // Remote-auth wiring (Settings tab): widget text is read here on the
-        // UI thread, then the bridge call runs on its own thread — the UI
-        // thread must never wait on the network (the native side blocks on
-        // its tokio runtime).
         findViewById<Button>(R.id.remote_register_button).setOnClickListener { view ->
-            view.isEnabled = false
-            Thread {
-                remoteRegister(
-                    remoteServer.text.toString().trim().trimEnd('/'),
-                    remoteBootstrap.text.toString().trim(),
-                    remoteDevice.text.toString().trim(),
-                    remotePassword.text.toString(),
-                    view,
-                )
-            }.start()
+            remoteRegister(
+                serverAddress(),
+                remoteBootstrap.text.toString().trim(),
+                remoteDevice.text.toString().trim(),
+                remotePassword.text.toString(),
+                view,
+            )
         }
         findViewById<Button>(R.id.remote_login_button).setOnClickListener { view ->
-            view.isEnabled = false
-            Thread {
-                remoteLogin(
-                    remoteServer.text.toString().trim().trimEnd('/'),
-                    remoteDevice.text.toString().trim(),
-                    remotePassword.text.toString(),
-                    view,
-                )
-            }.start()
+            remoteLogin(serverAddress(), remoteDevice.text.toString().trim(), remotePassword.text.toString(), view)
         }
-        findViewById<Button>(R.id.remote_devices_button).setOnClickListener { _ ->
-            Thread {
-                refreshRemoteDevices(remoteServer.text.toString().trim().trimEnd('/'))
-            }.start()
-        }
+        findViewById<Button>(R.id.remote_devices_button).setOnClickListener { refreshRemoteDevices() }
+        remoteServer.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                remoteSession = null
+                remoteDeviceList.removeAllViews()
+                remoteStatus.text = ""
+            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
 
         for (label in listOf(R.string.tab_data, R.string.tab_tools, R.string.tab_settings)) {
             tabLayout.addTab(tabLayout.newTab().setText(label))
@@ -260,49 +299,93 @@ class MainActivity : AppCompatActivity() {
             override fun onTabReselected(tab: TabLayout.Tab) {}
         })
 
-        refreshUnlockState()
+        clearSessionViews()
+        showSession(false)
     }
 
-    private fun submit(initial: Boolean) {
+    private fun submit() {
+        if (sessionBusy) return
         val master = password.text.toString()
         if (master.isEmpty()) {
             status.text = "请输入主密码"
             return
         }
-        val dbPath = getDatabasePath("persona.db").absolutePath
-        // On first install the databases/ parent directory does not exist, and SQLite
-        // mode=rwc creates the file but not the directory — create the directory first,
-        // then hand it to the native layer (confirmed during the 2026-10-11 build walkthrough)
-        getDatabasePath("persona.db").parentFile?.mkdirs()
-        val json = if (initial) {
-            PersonaBridge.personaServiceInit(dbPath, master)
-        } else {
-            PersonaBridge.personaServiceUnlock(master)
-        }
-        val (ok, error) = PersonaBridge.parseResult(json)
-        status.text = if (ok) {
-            if (initial) "初始化成功（已解锁）" else "解锁成功"
-        } else {
-            "${if (initial) "初始化" else "解锁"}失败：$error"
-        }
+        val db = getDatabasePath("persona.db")
         password.text.clear()
-        refreshUnlockState()
+        sessionBusy = true
+        initButton.isEnabled = false
+        status.text = "正在打开保险库…"
+        runVault({
+            db.parentFile?.mkdirs()
+            val response = if (serviceOpened) PersonaBridge.personaServiceUnlock(master)
+                else PersonaBridge.personaServiceInit(db.absolutePath, master)
+            PersonaBridge.parseResult(response).also { if (it.first) serviceOpened = true }
+        }) { (ok, error) ->
+            sessionBusy = false
+            initButton.isEnabled = true
+            if (ok) initButton.setText(R.string.unlock_action)
+            showSession(ok, if (ok) "已解锁" else "打开保险库失败：$error")
+        }
     }
 
-    private fun refreshUnlockState() {
-        val unlocked = runCatching { PersonaBridge.personaServiceIsUnlocked() }.getOrDefault(false)
-        findViewById<Button>(R.id.lock_button).visibility =
-            if (unlocked) View.VISIBLE else View.GONE
-        lockScreen.visibility = if (unlocked) View.GONE else View.VISIBLE
-        tabLayout.visibility = if (unlocked) View.VISIBLE else View.GONE
-        tabContainer.visibility = if (unlocked) View.VISIBLE else View.GONE
-        if (unlocked) {
+    private fun showSession(open: Boolean, message: String? = null) {
+        val changed = unlocked != open
+        unlocked = open
+        if (!open && changed) epoch++
+        if (message != null) status.text = message
+        findViewById<Button>(R.id.lock_button).visibility = if (open) View.VISIBLE else View.GONE
+        lockScreen.visibility = if (open || !foreground) View.GONE else View.VISIBLE
+        tabLayout.visibility = if (open) View.VISIBLE else View.GONE
+        tabContainer.visibility = if (open) View.VISIBLE else View.GONE
+        if (open && changed) {
             settingsBridge.text = "已连通"
-            settingsVersion.text = PersonaBridge.personaVersion() ?: "未知"
             settingsVault.text = getDatabasePath("persona.db").absolutePath
+            runVault({ PersonaBridge.personaVersion() }) { settingsVersion.text = it ?: "未知" }
             showTab(tabLayout.selectedTabPosition.coerceAtLeast(0))
             refreshDataTab()
+        } else if (!open && changed) {
+            clearSessionViews()
         }
+    }
+
+    private fun clearSessionViews() {
+        password.text.clear()
+        credentialList.removeAllViews()
+        listedCredentials = emptyList()
+        entryName.text.clear()
+        entryUsername.text.clear()
+        entryUrl.text.clear()
+        entryPassword.text.clear()
+        exitEditMode()
+        lastPassword = null
+        genResult.text = ""
+        genCopyButton.isEnabled = false
+        remoteSession = null
+        remoteDeviceList.removeAllViews()
+        remoteStatus.text = ""
+        remoteBootstrap.text.clear()
+        remotePassword.text.clear()
+        setActionsEnabled(true)
+    }
+
+    private fun setActionsEnabled(enabled: Boolean) {
+        for (id in listOf(R.id.init_button, R.id.gen_button, R.id.create_entry_button,
+            R.id.remote_login_button, R.id.remote_register_button)) {
+            findViewById<View>(id).isEnabled = enabled
+        }
+        editSaveButton.isEnabled = enabled && editingId != null
+        editCancelButton.isEnabled = enabled && editingId != null
+    }
+
+    private fun copyGeneratedPassword() {
+        val secret = lastPassword ?: return
+        val clip = ClipData.newPlainText("persona password", secret)
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(clip)
+        status.text = "已复制 ${secret.length} 位密码"
     }
 
     private fun showTab(position: Int) {
@@ -312,94 +395,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshDataTab() {
-        credentialList.removeAllViews()
-        credentialEmpty.text = getString(R.string.credential_empty)
-        val (ok, error, payload) =
-            PersonaBridge.parseBusiness(PersonaBridge.personaCredentialSearch(""))
-        if (!ok) {
-            credentialCount.text = "加载失败"
-            credentialEmpty.text = error ?: "未知错误"
-            credentialEmpty.visibility = View.VISIBLE
-            return
-        }
-        val items = payload?.optJSONArray("data") ?: org.json.JSONArray()
-        credentialCount.text = "共 ${items.length()} 条凭据"
-        settingsCount.text = "${items.length()} 条"
-        credentialEmpty.visibility = if (items.length() == 0) View.VISIBLE else View.GONE
-        listedCredentials = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
-        for ((i, item) in listedCredentials.withIndex()) {
-            val row = layoutInflater.inflate(R.layout.credential_row, credentialList, false)
-            row.findViewById<TextView>(R.id.row_name).text = item.optString("name")
-            // org.json's optString returns the literal "null" for JSON null, so treat it as empty
-            val meta = listOf(
-                item.optString("username", "").takeIf { it.isNotBlank() && it != "null" },
-                item.optString("credential_type", "").takeIf { it.isNotBlank() && it != "null" },
-            ).filterNotNull().joinToString(" · ")
-            row.findViewById<TextView>(R.id.row_meta).text = meta
-            // 行点击进入编辑（MOBILE-ANDROID-002）：position 对齐 listedCredentials
-            row.setOnClickListener { loadEntryForEdit(i) }
-            credentialList.addView(row)
+        if (!unlocked) return
+        runVault({ PersonaBridge.parseBusiness(PersonaBridge.personaCredentialSearch("")) }) { (ok, error, payload) ->
+            credentialList.removeAllViews()
+            credentialEmpty.text = getString(R.string.credential_empty)
+            if (!ok) {
+                listedCredentials = emptyList()
+                credentialCount.text = "加载失败"
+                credentialEmpty.text = error ?: "未知错误"
+                credentialEmpty.visibility = View.VISIBLE
+                return@runVault
+            }
+            val items = payload?.optJSONArray("data") ?: org.json.JSONArray()
+            listedCredentials = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            credentialCount.text = "共 ${listedCredentials.size} 条凭据"
+            settingsCount.text = "${listedCredentials.size} 条"
+            credentialEmpty.visibility = if (listedCredentials.isEmpty()) View.VISIBLE else View.GONE
+            for ((i, item) in listedCredentials.withIndex()) {
+                val row = layoutInflater.inflate(R.layout.credential_row, credentialList, false)
+                row.findViewById<TextView>(R.id.row_name).text = item.optString("name")
+                row.findViewById<TextView>(R.id.row_meta).text =
+                    listOf(item.optString("username", ""), item.optString("credential_type", ""))
+                        .filter { it.isNotBlank() && it != "null" }.joinToString(" · ")
+                row.setOnClickListener { if (editSaveButton.isEnabled || editingId == null) loadEntryForEdit(i) }
+                credentialList.addView(row)
+            }
         }
     }
 
-    // ---- 新建登录条目（数据 tab，MOBILE-ANDROID-001）：归属分身由原生层自解析
-    // （取首个分身，空库自动配「默认分身」），Kotlin 侧不铸造 UUID、不拼分身 JSON。 ----
-
-    private fun createEntry(name: String, username: String, password: String, button: View) {
-        if (name.isEmpty() || password.isEmpty()) {
-            runOnUiThread {
-                status.text = "请填写条目名称与密码"
-                button.isEnabled = true
-            }
+    private fun createEntry(name: String, username: String, url: String, secret: String, button: View) {
+        if (name.isEmpty() || secret.isEmpty()) {
+            status.text = "请填写条目名称与密码"
             return
         }
-        // externally tagged 密文载荷 {"Password": {...}}；用户名/邮箱映射到
-        // email 记录字段（与桌面/QA 同口径），留空即 null；等级取 High（密码类语义）
-        val email = username.ifEmpty { null }
-        val payload = org.json.JSONObject().apply {
+        button.isEnabled = false
+        val payload = JSONObject().apply {
             put("name", name)
+            put("username", username.ifEmpty { null })
+            put("url", url.ifEmpty { null })
             put("credential_type", "Password")
             put("security_level", "High")
-            put(
-                "credential_data",
-                org.json.JSONObject().apply {
-                    put(
-                        "Password",
-                        org.json.JSONObject().apply {
-                            put("password", password)
-                            put("email", email ?: org.json.JSONObject.NULL)
-                            put("security_questions", org.json.JSONArray())
-                        },
-                    )
-                },
-            )
+            put("credential_data", JSONObject().put("Password", JSONObject()
+                .put("password", secret)
+                .put("email", username.ifEmpty { JSONObject.NULL })
+                .put("security_questions", org.json.JSONArray())))
         }
-        val (ok, error) =
-            PersonaBridge.parseBusiness(PersonaBridge.personaCredentialCreate(payload.toString()))
-        runOnUiThread {
+        runVault({ PersonaBridge.parseBusiness(PersonaBridge.personaCredentialCreate(payload.toString())) }) { (ok, error) ->
+            button.isEnabled = true
             if (ok) {
                 entryName.text.clear()
                 entryUsername.text.clear()
+                entryUrl.text.clear()
                 entryPassword.text.clear()
-                status.text = "已创建：$name（列表已刷新）"
+                status.text = "已创建：$name"
                 refreshDataTab()
-            } else {
-                status.text = "创建失败：$error"
-            }
-            button.isEnabled = true
+            } else status.text = "创建失败：$error"
         }
     }
-
-    // ---- 编辑条目（数据 tab，MOBILE-ANDROID-002）：persona_credential_update
-    // 元数据补丁（仅传字段变更，空串=清空 url/username/notes，桌面同契约）；
-    // 密文编辑需先有 credential_data 读接口（update_data 会拿不到既有 email
-    // 而误清它），不在本面。 ----
 
     private fun loadEntryForEdit(position: Int) {
         val item = listedCredentials.getOrNull(position) ?: return
         editingId = item.optString("id")
         editName.setText(item.optString("name"))
         editUsername.setText(item.optString("username").takeIf { it != "null" } ?: "")
+        editUrl.setText(item.optString("url", "").takeIf { it != "null" } ?: "")
         editNotes.setText(item.optString("notes").takeIf { it != "null" } ?: "")
         editSaveButton.isEnabled = true
         editCancelButton.isEnabled = true
@@ -410,159 +469,113 @@ class MainActivity : AppCompatActivity() {
         editingId = null
         editName.text.clear()
         editUsername.text.clear()
+        editUrl.text.clear()
         editNotes.text.clear()
         editSaveButton.isEnabled = false
         editCancelButton.isEnabled = false
     }
 
-    private fun saveEntry(
-        id: String,
-        name: String,
-        username: String,
-        notes: String,
-        button: View,
-    ) {
-        // 名称必填（trim 后判空）；username/notes 原样发送——空串即清空，
-        // 与桌面 UpdateCredentialRequest 同契约
-        val payload = org.json.JSONObject().apply {
-            put("credential_id", id)
-            put("name", name)
-            put("username", username)
-            put("notes", notes)
-        }
-        val (ok, error) =
-            PersonaBridge.parseBusiness(PersonaBridge.personaCredentialUpdate(payload.toString()))
-        runOnUiThread {
+    private fun saveEntry(id: String, name: String, username: String, url: String, notes: String, button: View) {
+        val payload = JSONObject().put("credential_id", id).put("name", name)
+            .put("username", username).put("url", url).put("notes", notes)
+        button.isEnabled = false
+        editCancelButton.isEnabled = false
+        runVault({ PersonaBridge.parseBusiness(PersonaBridge.personaCredentialUpdate(payload.toString())) }) { (ok, error) ->
             if (ok) {
                 exitEditMode()
                 status.text = "已更新：$name"
                 refreshDataTab()
             } else {
                 status.text = "更新失败：$error"
+                button.isEnabled = true
+                editCancelButton.isEnabled = true
             }
-            button.isEnabled = true
         }
     }
 
-    // ---- 密码生成器（工具 tab，MOBILE-ANDROID-003）：转发 MOBILE-CORE-002
-    // 的纯计算桥 persona_generate_password，无需解锁/初始化。长度越界不在
-    // Kotlin 侧特判：>256 由原生层钳制（桌面滑条兜底口径），<4 由 core 校验
-    // 响亮拒绝——两侧一套口径，避免双重钳制语义。 ----
-
     private fun generatePassword(button: View) {
-        val length = genLength.text.toString().toIntOrNull() ?: 16
-        val payload = org.json.JSONObject().apply {
-            put("length", length)
+        val payload = JSONObject().apply {
+            put("length", genLength.text.toString().toIntOrNull() ?: 16)
             put("include_uppercase", genUpper.isChecked)
             put("include_lowercase", genLower.isChecked)
             put("include_numbers", genDigits.isChecked)
             put("include_symbols", genSymbols.isChecked)
         }
-        val (ok, error, envelope) =
-            PersonaBridge.parseBusiness(PersonaBridge.personaGeneratePassword(payload.toString()))
-        runOnUiThread {
-            if (ok) {
-                val passwords = envelope?.optJSONObject("data")?.optJSONArray("passwords")
-                val first =
-                    if (passwords != null && passwords.length() > 0) passwords.optString(0) else null
-                if (first.isNullOrEmpty()) {
-                    status.text = "生成失败：空结果"
-                } else {
-                    lastPassword = first
-                    genResult.text = first
-                    genCopyButton.isEnabled = true
-                    status.text = "已生成 ${first.length} 位密码"
-                }
-            } else {
-                status.text = "生成失败：$error"
-            }
+        button.isEnabled = false
+        runVault({ PersonaBridge.parseBusiness(PersonaBridge.personaGeneratePassword(payload.toString())) }) { (ok, error, envelope) ->
+            val first = envelope?.optJSONObject("data")?.optJSONArray("passwords")?.optString(0)
+            if (ok && !first.isNullOrEmpty()) {
+                lastPassword = first
+                genResult.text = first
+                genCopyButton.isEnabled = true
+                status.text = "已生成 ${first.length} 位密码"
+            } else status.text = "生成失败：${error ?: "空结果"}"
             button.isEnabled = true
         }
     }
 
-    // ---- Remote auth (Settings tab): the mobile side of the server's
-    // login-awareness surface — an SRP login IS the fingerprint report
-    // (device name + peer IP + time land in the server ledger). ----
-
-    private fun requireRemoteButton(button: View, enabled: Boolean) {
-        runOnUiThread { button.isEnabled = enabled }
-    }
-
-    private fun remoteStatusText(text: String) {
-        runOnUiThread { remoteStatus.text = text }
-    }
+    private fun serverAddress() = remoteServer.text.toString().trim().trimEnd('/')
 
     private fun remoteRegister(base: String, bearer: String, name: String, pass: String, button: View) {
         if (base.isEmpty() || bearer.isEmpty() || name.isEmpty() || pass.isEmpty()) {
-            remoteStatusText("请填写服务器地址、引导令牌、设备名与设备密码")
-            requireRemoteButton(button, true)
+            remoteStatus.text = "请填写服务器地址、引导令牌、设备名与设备密码"
             return
         }
-        val (ok, error, payload) =
+        remoteBootstrap.text.clear()
+        button.isEnabled = false
+        runWorker(network, {
             PersonaBridge.parseBusiness(PersonaBridge.personaRemoteRegisterDevice(base, bearer, name, pass))
-        runOnUiThread {
-            // payload is the whole envelope; the business value lives under data
-            val device = payload?.optJSONObject("data")?.optString("device")
-                ?.takeIf { it.isNotEmpty() } ?: name
-            remoteStatus.text = if (ok) {
-                "设备已注册：$device（密码即 SRP 登录密码）"
-            } else {
-                "注册失败：$error"
-            }
+        }) { (ok, error) ->
             button.isEnabled = true
+            if (base == serverAddress()) remoteStatus.text = if (ok) "设备已注册：$name" else "注册失败：$error"
         }
     }
 
     private fun remoteLogin(base: String, name: String, pass: String, button: View) {
         if (base.isEmpty() || name.isEmpty() || pass.isEmpty()) {
-            remoteStatusText("请填写服务器地址、设备名与设备密码")
-            requireRemoteButton(button, true)
+            remoteStatus.text = "请填写服务器地址、设备名与设备密码"
             return
         }
-        val (ok, error, payload) =
-            PersonaBridge.parseBusiness(PersonaBridge.personaRemoteLogin(base, name, pass))
-        if (!ok) {
-            remoteStatusText("登录失败：$error")
-            requireRemoteButton(button, true)
-            return
+        remoteSession = null
+        remoteDeviceList.removeAllViews()
+        remotePassword.text.clear()
+        button.isEnabled = false
+        runWorker(network, { PersonaBridge.parseBusiness(PersonaBridge.personaRemoteLogin(base, name, pass)) }) { (ok, error, payload) ->
+            button.isEnabled = true
+            if (base != serverAddress()) return@runWorker
+            val token = payload?.optJSONObject("data")?.optString("token").orEmpty()
+            if (!ok || token.isEmpty()) {
+                remoteStatus.text = "登录失败：${error ?: "令牌缺失"}"
+                return@runWorker
+            }
+            remoteSession = RemoteSession(base, token)
+            remoteStatus.text = "SRP 登录成功：$name"
+            refreshRemoteDevices()
         }
-        // payload is the whole envelope; the business value lives under data
-        val data = payload?.optJSONObject("data")
-        remoteToken = data?.optString("token")?.takeIf { it.isNotEmpty() }
-        val expires = data?.optLong("expires_in_secs") ?: 0L
-        val fingerprint = data?.optString("session_key_fingerprint").orEmpty().take(12)
-        remoteStatusText("SRP 登录成功：$name（指纹已上报 · 令牌 ${expires}s · 会话 ${fingerprint}…）")
-        requireRemoteButton(button, true)
-        refreshRemoteDevices(base)
     }
 
-    private fun refreshRemoteDevices(base: String) {
-        val token = remoteToken
-        if (base.isEmpty() || token == null) {
-            remoteStatusText("先 SRP 登录拿到令牌，再刷新设备清单")
+    private fun refreshRemoteDevices() {
+        val session = remoteSession
+        if (session == null || session.base != serverAddress()) {
+            remoteStatus.text = "请先登录当前服务器"
             return
         }
-        val (ok, error, payload) =
-            PersonaBridge.parseBusiness(PersonaBridge.personaRemoteDevices(base, token))
-        if (!ok) {
-            remoteStatusText("设备清单获取失败：$error")
-            return
-        }
-        val devices = payload?.optJSONObject("data")?.optJSONArray("devices")
-            ?: org.json.JSONArray()
-        runOnUiThread {
+        runWorker(network, {
+            PersonaBridge.parseBusiness(PersonaBridge.personaRemoteDevices(session.base, session.token))
+        }) { (ok, error, payload) ->
+            if (remoteSession != session || session.base != serverAddress()) return@runWorker
             remoteDeviceList.removeAllViews()
+            val devices = payload?.optJSONObject("data")?.optJSONArray("devices")
+            if (!ok || devices == null) {
+                remoteStatus.text = "设备清单获取失败：${error ?: "响应格式异常"}"
+                return@runWorker
+            }
             for (i in 0 until devices.length()) {
                 val d = devices.optJSONObject(i) ?: continue
                 val row = layoutInflater.inflate(R.layout.credential_row, remoteDeviceList, false)
                 row.findViewById<TextView>(R.id.row_name).text = d.optString("device")
-                val meta = listOf(
-                    d.optString("last_ip", "").takeIf { it.isNotBlank() && it != "null" },
-                    d.optString("last_geo", "").takeIf { it.isNotBlank() && it != "null" },
-                    "ok=${d.optLong("ok_count", 0)}",
-                    "fail=${d.optLong("fail_count", 0)}",
-                ).filterNotNull().joinToString(" · ")
-                row.findViewById<TextView>(R.id.row_meta).text = meta
+                row.findViewById<TextView>(R.id.row_meta).text =
+                    "${d.optString("last_ip")} · ${d.optString("last_geo")} · ok=${d.optLong("ok_count")} · fail=${d.optLong("fail_count")}"
                 remoteDeviceList.addView(row)
             }
             remoteStatus.text = "设备清单（${devices.length()} 台）"

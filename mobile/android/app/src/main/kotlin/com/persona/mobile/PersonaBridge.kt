@@ -62,6 +62,7 @@ object PersonaBridge {
      * (`{"Password":{...}}`). Locked sessions and sealed Critical-tier rows
      * return the error envelope — the autofill face refuses on either. */
     external fun personaCredentialData(credentialId: String): String?
+    external fun personaCredentialFill(payload: String): String?
 
     /** Password generator (`MOBILE-ANDROID-003`): payload = the shared
      * generator options JSON (all fields optional, core defaults 16 chars all

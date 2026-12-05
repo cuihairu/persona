@@ -241,6 +241,7 @@ fn credential_create_auto_provisions_a_default_identity_on_a_fresh_vault() {
     // the auto variant provisions the default persona, then creates the entry
     let payload = cstr(
         r#"{"name":"Auto Entry","credential_type":"Password","security_level":"High",
+            "username":"test-user","url":"https://example.test",
             "credential_data":{"Password":{"password":"hunter2","email":null,"security_questions":[]}}}"#,
     );
     let created = expect_ok(unsafe { persona_credential_create_auto(payload.as_ptr()) });
@@ -254,6 +255,8 @@ fn credential_create_auto_provisions_a_default_identity_on_a_fresh_vault() {
     let identity_id = list[0]["id"].as_str().unwrap().to_string();
     let owned = expect_ok(unsafe { persona_credential_list(cstr(&identity_id).as_ptr()) });
     assert_eq!(owned["data"].as_array().unwrap().len(), 1);
+    assert_eq!(owned["data"][0]["username"], json!("test-user"));
+    assert_eq!(owned["data"][0]["url"], json!("https://example.test"));
 
     // a second auto entry reuses the provisioned identity (no duplicate persona)
     let second = cstr(

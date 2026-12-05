@@ -22,7 +22,7 @@
         android:layout_marginTop="16dp"
         android:hint="@string/test_login_username_hint"
         android:importantForAutofill="yes"
-        android:autofillHints="userName"
+        android:autofillHints="username"
         android:inputType="text" />
 
     <EditText

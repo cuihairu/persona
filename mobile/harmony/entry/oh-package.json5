@@ -5,5 +5,7 @@
   "main": "",
   "author": "",
   "license": "",
-  "dependencies": {}
+  "dependencies": {
+    "libpersona_bridge.so": "file:./src/main/cpp/types/libpersona_bridge"
+  }
 }

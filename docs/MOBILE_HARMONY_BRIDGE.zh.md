@@ -2,9 +2,10 @@
 
 > [English](https://github.com/cuihairu/persona/blob/main/docs/MOBILE_HARMONY_BRIDGE.md) | [中文](https://github.com/cuihairu/persona/blob/main/docs/MOBILE_HARMONY_BRIDGE.zh.md)
 
-PERSONA-MOBILE-002 P2：ArkTS UI 骨架与 `PersonaBridge.ets` stub 已存在（`mobile/harmony/`），
-缺的是 napi 包装层。本文档在动手前固定设计。状态：**仅设计——当前舰队任何机器都没有
-DevEco/OpenHarmony SDK，实现等该环境到位。**
+保险库生命周期桥位于 `mobile/harmony/entry/src/main/cpp`，阻塞操作通过
+N-API 异步任务执行。共享 Rust 库和 `libpersona_bridge.so` 按 ABI 打包，
+构建步骤见 [mobile/README.md](../mobile/README.md)。下文的业务与远程登录部分
+是后续接线设计，执行状态见 `todo.md`。
 
 ## 决策：基于既有 C ABI 的裸 N-API shim（不用 napi-rs）
 

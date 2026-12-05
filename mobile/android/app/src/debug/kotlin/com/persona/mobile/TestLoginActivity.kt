@@ -20,6 +20,7 @@ class TestLoginActivity : AppCompatActivity() {
         findViewById<android.view.View>(R.id.request_autofill_button).setOnClickListener {
             // 触发点必须是可填充字段（打在按钮上系统不发 fill request）
             val username = findViewById<EditText>(R.id.test_login_username)
+            username.requestFocus()
             getSystemService(android.view.autofill.AutofillManager::class.java)
                 ?.requestAutofill(username)
         }
