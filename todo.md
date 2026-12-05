@@ -460,7 +460,7 @@
 
 Android 审查修复已进入代码。隔离测试包在 x86_64 模拟器上完成建库、结束进程后的解锁、新建条目和重新认证后填充测试登录页，手动锁定后未出现候选。Rust 测试验证了用户名和网址写入读回。Debug、Nightly、Release 均完成打包，验收页只出现在 Debug 清单，Nightly 使用调试签名，默认 Release 无签名。正式 APK 签名和跨应用填充仍需验收。
 
-- [ ] **MOBILE-IOS-001 [P0]** 在 macOS/Xcode 构建并运行现有 iOS 客户端。已将 Swift 桥的错误封装为遵循 `Error` 的类型，修正 Rust 静态库路径并按真机和模拟器目标选择产物，配置 XCTest 依赖 App target。验收时，从干净检出生成工程，模拟器成功链接并运行 XCTest，完成建库、解锁、列表、详情和 TOTP 冒烟，同时验证真机构建。
+- [ ] **MOBILE-IOS-001 [P0]** 在 macOS/Xcode 构建并运行现有 iOS 客户端。已将 Swift 桥的错误封装为遵循 `Error` 的类型，修正 Rust 静态库路径并按真机和模拟器目标选择产物，配置 XCTest 依赖 App target。验收时，从干净检出生成工程，模拟器成功链接并运行 XCTest，完成建库、解锁、列表、详情和 TOTP 冒烟，同时验证真机构建。（**2026-12-06 自动续派核验：标 blocked**——验收面（干净检出 xcodegen 生成工程、模拟器 xcodebuild test 跑 XCTest、真机构建）需 macOS+Xcode；舰队实查 imac=Windows 主机（`C:\Users\cui\scoop` 工具面），fleet 无 macOS 宿主，PVE 挂 macOS VM 违反 Apple 许可与未值守席位边界不做；实现面（错误封装/静态库路径/XCTest 依赖）已在 HEAD，解锁条件=macOS 硬件批次到位）
 - [ ] **MOBILE-IOS-002** 接通 iOS 条目新建（MOBILE-IOS-001）。验收时，从列表创建测试登录条目并在重载后读回。
 - [ ] **MOBILE-IOS-003** 接通 iOS 条目编辑（MOBILE-IOS-001、MOBILE-CORE-001）。验收时，编辑既有测试登录条目的字段，重载后读回；取消不变更。
 - [ ] **MOBILE-IOS-004** 接通 iOS 密码生成器（MOBILE-IOS-001、MOBILE-CORE-002）。验收时，工具页能生成并复制符合所选规则的密码。
