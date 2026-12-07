@@ -34,6 +34,8 @@
 
 ## 未完成
 
+2026-12-07 CI 红修复：Security Audit job（run `47764086866`@`9310686`，`cargo deny` advisories）红在 `serde_json 1.0.154` 命中 RUSTSEC-2026-0649（RawValue 反序列化跳过校验，patch `>=1.0.157`）与 RUSTSEC-2026-0650（RawValue 栈溢出 DoS，patch `>=1.0.157`）。`cargo update -p serde_json --precise 1.0.157` 纯锁文件 bump（2 行 diff），落地 `0f4a96e`。门禁全绿：`cargo deny check`（advisories ok）+ `cargo audit --no-fetch`（0 vuln，8 allowed warnings）+ `cargo check/clippy --workspace --all-targets`（exit 0）+ lib 测试 persona-core 1282 / persona-server 199 / persona-ssh-agent 93 全过。注：同 run 的 `Rust (Windows build/test)` 红为 partner-runner bash 启动失败+`persona --version hung` 探针的基础设施故障（actions/partner-runner-images#169），非代码回归。注：`fuzz/Cargo.lock` 的 serde_json 1.0.151 同样命中这两条 advisory，但 fuzz 不在 workspace 成员、不被 CI 审计覆盖，本轮未动（无 CI 验证面不盲改）。证据=本修复 push 触发的 CI Security Audit job 绿。
+
 2026-12-02 产品审计的实施与验收任务见本文件的[产品收口章节](#persona-产品收口2026-12-02)。
 
 2026-12-05 模块审核的复用任务和 24 个必拆文件见[模块边界、复用与大文件拆分](#模块边界复用与大文件拆分2026-12-05)。
