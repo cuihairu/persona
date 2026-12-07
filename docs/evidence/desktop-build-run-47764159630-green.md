@@ -36,6 +36,21 @@
 - `publish [skipped]` is **by design**: desktop-build.yml:586 only publishes on tag /
   schedule triggers, never on branch runs.
 
+## Additional dispatched run in the same chain: 47722241176 @ a603273
+
+- Job: j1796616692persona
+- Failing run: 47722241176 @ a6032738eb35 (branch main, `Desktop Build`,
+  created 2026-12-07T00:24:59Z, conclusion=failure)
+- Failed jobs: `build (windows)`, `browser extension (chromium zip)`,
+  `build (linux)`, `build (macos)`
+- Position in the root-cause chain: a603273 is **fix #1 itself** (duplicate
+  mapping keys removed). The remaining reds are the second-layer stale state
+  (vite snapshot / overrides / tauri alignment), all fixed later in the same
+  chain by a67e3f3, 99850ac, 9310686, 0f4a96e.
+- `a603273` is an ancestor of origin/main (`git merge-base --is-ancestor` OK).
+- Same workflow's latest run on main: 47764159630 @ 9310686 = **success**
+  (all jobs green, see above). No further fix is needed for this dispatch.
+
 ## Fix commits (all ancestors of origin/main = 7de637c)
 
 - a603273 fix: remove duplicated mapping keys from pnpm-lock
