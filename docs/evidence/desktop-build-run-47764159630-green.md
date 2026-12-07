@@ -1,6 +1,7 @@
 # Evidence: Desktop Build CI red on persona@2b92534 fixed
 
 ## Dispatched failure
+
 - Job: j1796566235persona
 - Failing run: 47587021612 @ 2b9253452948 (branch main, `Desktop Build`)
 - Head failing job per dispatch: **browser extension (chromium zip)**
@@ -8,6 +9,7 @@
   `build (windows)`, `build (linux)`
 
 ## Root cause chain (three nested gates, each masked by the previous one)
+
 1. `pnpm-lock.yaml` duplicated mapping key (`2b925345` region) -> killed every job
    running `pnpm install --frozen-lockfile` at step 1. Fixed `a603273`.
 2. Stale vite peer snapshot: importer resolved `vite@8.4.0` but the snapshot key
@@ -21,10 +23,11 @@
    RUSTSEC-2026-0650) in the Security Audit job. Fixed `0f4a96e`.
 
 ## Verification: green run on the fix
+
 - Run: 47764159630 @ 9310686 -> **conclusion=success**
 - URL: https://github.com/cuihairu/persona/actions/runs/47764159630
 - All 4 originally-failing jobs now pass:
-  - `browser extension (chromium zip)` = success   <- the dispatched head failing job
+  - `browser extension (chromium zip)` = success <- the dispatched head failing job
   - `build (macos)` = success
   - `build (windows)` = success
   - `build (linux)` = success
@@ -34,6 +37,7 @@
   schedule triggers, never on branch runs.
 
 ## Fix commits (all ancestors of origin/main = 7de637c)
+
 - a603273 fix: remove duplicated mapping keys from pnpm-lock
 - a67e3f3 fix: align plugin-react snapshot with resolved vite
 - 99850ac fix: bump minimatch glob cross-spawn overrides for advisories
