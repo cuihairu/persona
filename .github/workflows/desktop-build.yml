@@ -605,10 +605,15 @@ jobs:
       - name: Rename Android APK (match desktop asset naming)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         shell: bash
+        # The APK comes from the gradle `nightly` build type (assembleNightly,
+        # uploaded as mobile/.../apk/nightly/app-nightly.apk), so the file
+        # download-artifact puts in dist/ is app-nightly.apk — not
+        # app-release.apk. The name tracks that gradle build type; if the
+        # variant is ever renamed, both lines move together.
         run: |
-          if [ -f dist/app-release.apk ]; then
+          if [ -f dist/app-nightly.apk ]; then
             version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-            mv dist/app-release.apk "dist/Persona_${version}_arm64.apk"
+            mv dist/app-nightly.apk "dist/Persona_${version}_arm64.apk"
             echo "renamed to Persona_${version}_arm64.apk"
           else
             echo "::error::android APK missing from downloaded artifacts"
