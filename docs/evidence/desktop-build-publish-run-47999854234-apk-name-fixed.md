@@ -81,16 +81,16 @@ now returns nothing in workflow files.
   `refs/tags/v*`, `schedule`, or `workflow_dispatch` with `upload=true`; a
   push to main does **not** trigger this workflow):
 
-  | job | conclusion |
-  |---|---|
-  | staleness gate | success |
-  | android (aarch64 APK) | success |
-  | build (linux) / (windows) / (macos) | success |
-  | cli binary (windows-x64) | success |
-  | openwrt ipk (x86_64 musl) / (aarch64 musl) | success |
-  | browser extension (chromium zip) | success |
-  | relay binary x4 (aarch64-linux, x86_64-linux, aarch64-macos, x86_64-windows) | success |
-  | **publish** | **success** |
+  | job                                                                          | conclusion  |
+  | ---------------------------------------------------------------------------- | ----------- |
+  | staleness gate                                                               | success     |
+  | android (aarch64 APK)                                                        | success     |
+  | build (linux) / (windows) / (macos)                                          | success     |
+  | cli binary (windows-x64)                                                     | success     |
+  | openwrt ipk (x86_64 musl) / (aarch64 musl)                                   | success     |
+  | browser extension (chromium zip)                                             | success     |
+  | relay binary x4 (aarch64-linux, x86_64-linux, aarch64-macos, x86_64-windows) | success     |
+  | **publish**                                                                  | **success** |
 
   `publish` job `147292563545` step conclusions: every step `success`, including
   `Rename Android APK (match desktop asset naming)` (the previously failing step)
@@ -108,7 +108,7 @@ official version release; no version tag was created or pushed.
 
 - `gh run view --log-failed` / `gh api .../jobs/<id>/logs` intermittently
   returned `EOF` from this network; `gh api .../actions/jobs/<id> --jq
-  '.steps[]'` (job/step metadata) is stable and enough to localize the failing
+'.steps[]'` (job/step metadata) is stable and enough to localize the failing
   step, and `curl -sSL` with the auth token + `--retry` reliably pulls the full
   log when needed.
 - Read the job-conclusion list **before** the log: 13 green / 1 red means the
