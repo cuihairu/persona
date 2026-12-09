@@ -471,7 +471,7 @@ Android 审查修复已进入代码。隔离测试包在 x86_64 模拟器上完�
 - [ ] **MOBILE-IOS-004** 接通 iOS 密码生成器（MOBILE-IOS-001、MOBILE-CORE-002）。验收时，工具页能生成并复制符合所选规则的密码。
 - [ ] **MOBILE-IOS-005** 接入 iOS AutoFill 凭据扩展（MOBILE-IOS-001）。验收时，系统启用 Persona 后能选择测试条目并填入登录页，锁定时走约定门禁。
 - [ ] **MOBILE-IOS-006** 接入 iOS 生物识别解锁（MOBILE-IOS-001）。验收时，物理设备上验证注册、解锁、取消和不可用回退。
-- [ ] **MOBILE-IOS-007 [P1]** 验收冷启动解锁。已区分新库和已有库的入口，进程首次认证时打开持久化保险库。验收时，首次建库、手动锁定后解锁、杀进程后按「解锁」打开同一库均成功，错误密码保持锁定。
+- [ ] **MOBILE-IOS-007 [P1]** 验收冷启动解锁。已区分新库和已有库的入口，进程首次认证时打开持久化保险库。验收时，首次建库、手动锁定后解锁、杀进程后按「解锁」打开同一库均成功，错误密码保持锁定。（**2026-12-09 自动续派核验：标 blocked**——验收面（模拟器/真机走首次建库、手动锁定后解锁、杀进程后按「解锁」开同一库、错误密码保持锁定）需 macOS+Xcode；fleet 实查 `ops_caps-query macos`/`ios-sign` 仍 no resource，imac 为 Windows 主机。实现面审计（静态，已在 HEAD）：`mobile/ios/Persona/ContentView.swift` 已有新库/已有库分流（`vaultExists`=DB 文件存在性决定「创建保险库」/「解锁」按钮标签，`:67`；提交时按 `model.serviceOpened` 选 `persona_service_init` 或 `persona_service_unlock`，`:111-114`，首次认证经 init 打开持久化库）；Rust 侧 `persona_service_init` 在已有用户时 `authenticate_user`、错误走 `auth_failure_message`（`Invalid master password` / 失败不覆盖已打开的会话，`mobile/rust/src/lib.rs:192`）。**潜在缺口（待硬件期随验收确认）**：进程被杀后 `serviceOpened=false` 恒走 init，而 Swift 侧 init 成功路径把 `vaultExists` 写回 true——若首次建库尝试失败但 init 已把空库落盘（migration 先于 `initialize_user`，`lib.rs:233-241`），下次冷启动会走「解锁」→ `Service not initialized`（锁态仍安全、无绕过，仅属恢复体验）。解锁条件仍是 macOS 硬件批次（真机或 macOS runner）到位）
 - [ ] **MOBILE-IOS-008 [P1]** 验收凭据详情遮罩。默认只显示明确列出的非秘密字段，OTP 种子、银行卡号、CVV、安全问题答案和未知字段需主动揭示。项密码保护的种子和哈希不展示。验收时，逐类检查默认显示、主动揭示、离开后重新进入的状态。
 - [ ] **MOBILE-IOS-009 [P1]** 验收 iOS 会话过期和前后台切换。界面在失活时撤下凭据视图，重新激活后先检查 Rust 会话；前台定期检查超时。验收时，打开并揭示测试凭据，分别触发闲置超时、手动锁定和前后台切换，确认敏感详情不会继续显示。
 - [ ] **MOBILE-IOS-010 [P2]** 验收 TOTP 到期和重试。剩余时间持续更新，过期码隐藏，可手动刷新，失败后仍可重试。验收时，跨验证码周期检查旧码隐藏、新码可生成，以及生成失败后无需退出详情。
