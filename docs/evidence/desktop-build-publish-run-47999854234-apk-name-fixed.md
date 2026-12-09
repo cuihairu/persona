@@ -114,3 +114,16 @@ official version release; no version tag was created or pushed.
 - Read the job-conclusion list **before** the log: 13 green / 1 red means the
   builds were fine and only the release step was broken — no need to audit the
   build jobs.
+
+## Scheduled nightly re-confirmation (2026-12-09)
+
+- `schedule`-triggered run [48223755760](https://github.com/cuihairu/persona/actions/runs/48223755760)
+  on HEAD `0f71484` (created 2026-12-09T03:49:14Z) finished **all 14 jobs
+  success**, including `publish` — the fix holds on the current head with no
+  manual dispatch.
+- The rolling `nightly` release still carries `Persona_0.1.0_arm64.apk`
+  (15,295,988 bytes, state `uploaded`), refreshed together with
+  `Persona_0.1.0_amd64.AppImage` / `Persona_0.1.0_amd64.deb` /
+  `Persona_0.1.0_aarch64.dmg` / `Persona_0.1.0_x64-setup.exe`.
+- This remains the rolling prerelease `nightly` tag; no version tag or official
+  release was created.
