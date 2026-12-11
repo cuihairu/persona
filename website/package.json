@@ -18,8 +18,8 @@
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@umijs/plugins": "^4.7.43",
+    "@umijs/plugins": "^4.7.44",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "umi": "^4.7.43"
+    "umi": "^4.7.44"
   }
 }
