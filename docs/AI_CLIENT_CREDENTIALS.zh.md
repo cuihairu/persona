@@ -41,6 +41,8 @@ renewal_date = "2027-01-20"
 
 此命令支持用户管理的 API Key 和兼容环境变量的客户端。套餐和续订日期是用户维护的备注，Persona 不会声称已从服务商核验。OpenAI 已为符合条件的开源客户端提供官方 Sign in with ChatGPT 流程；Persona CLI 支持把这项独立授权保存到用户选定的 Persona 身份，并为 Codex app-server 注入短期访问令牌。其他厂商的网页登录套餐尚不能据此转换成 API 权益。不要把 API Key 写进仓库文件或将该命令用于不受信任的 Codex 可执行文件。
 
+订阅凭据只在服务商允许的授权边界内接入：Anthropic 将 Claude 套餐 OAuth 限定于 Claude Code 和其他 Anthropic 原生应用，并禁止第三方收集、保存或中转 Claude 登录凭据；Google Gemini CLI 明确禁止第三方复用其 OAuth，建议第三方编码工具使用 Vertex AI 或 Google AI Studio API Key。因此 Persona 不导入 Claude/Gemini 原生客户端的 OAuth 文件或 keychain 令牌；用户可继续用官方客户端登录，或把自己拥有且允许第三方使用的 API Key 存入 Persona。参考：[Claude Code 身份验证与合规](https://code.claude.com/docs/en/legal-and-compliance)、[Gemini CLI FAQ](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/faq.md)。
+
 首次授权会打开系统浏览器，使用 `dynamic_agent_client` 注册后把发行的 client ID、访问令牌、轮换刷新令牌、scope 和过期时间加密保存在 Persona 凭据中。Persona 不输出令牌，不把它写入 Profile；刷新令牌轮换在本机文件锁下串行执行。重新授权需指定已有凭据，且新验证的 OIDC subject 必须匹配原记录。未授予 `chatgpt.tokens.use.direct` 或 `offline_access` 时不会保存凭据。CLI 不提供套餐额度查询，也不会在订阅授权失效时回退到 API Key 计费。
 
 ```powershell
