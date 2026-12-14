@@ -33,6 +33,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Run an AI client using credentials from the active Persona vault
+    Ai(commands::ai::AiArgs),
     /// Initialize a new persona workspace
     Init(commands::init::InitArgs),
 
@@ -213,6 +215,7 @@ async fn main() -> Result<()> {
         Commands::Travel(args) => commands::travel::execute(args, &config).await,
         Commands::Connect(args) => commands::connect::execute(args, &config).await,
         Commands::Secrets(args) => commands::secrets::execute(args, &config).await,
+        Commands::Ai(args) => commands::ai::execute(args, &config).await,
     };
     // Best-effort flush of remaining queued audit events (a no-op when not enabled)
     commands::service::shutdown_event_emitter().await;

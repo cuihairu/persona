@@ -83,6 +83,14 @@ enum SecretsCommand {
     External,
 }
 
+pub(crate) async fn run_ai_command(
+    config: &CliConfig,
+    ui: &dyn PromptUi,
+    env: &[String],
+    command: &[std::ffi::OsString],
+) -> Result<()> {
+    run_command(config, ui, env, command).await
+}
 pub async fn execute(args: SecretsArgs, config: &CliConfig) -> Result<()> {
     execute_with(args, config, &TerminalUi).await
 }

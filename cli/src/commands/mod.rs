@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod add;
 pub mod auto_lock;
 pub mod backup;
