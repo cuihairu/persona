@@ -342,7 +342,7 @@ unlock); 429 backs off per minute window.
 
 - **`persona secrets` (direct CLI reads)**: use this when same-machine shell/CI
   would rather not stand up HTTP. The reference syntax is
-  `IDENTITY/ITEM/FIELD`; for the four subcommands (run / resolve / k8s /
+  `IDENTITY/ITEM/FIELD` with name or UUID segments; for the four subcommands (run / resolve / k8s /
   external) see
   [`STORAGE_AND_SYNC.md`](./STORAGE_AND_SYNC.md#secrets-automation-direct-cli-read).
 - **Remote persona-server**: cross-machine reads belong to the **E2EE sync

@@ -11,11 +11,12 @@
 //! - `external`: the Terraform `external` provider protocol helper (stdin JSON query →
 //!   stdout JSON plaintext; a native gRPC provider would need the Go SDK, deliberately not done)
 //!
-//! The reference syntax is uniformly `IDENTITY/ITEM/FIELD`: identity matched by name
-//! and item matched exactly by credential name; `name`/`username`/`url`/`notes` come
-//! from metadata (no decryption), other fields are decrypted and looked up via the type
-//! vocabulary; `secret` aliases each type's primary secret. An unset optional field
-//! errors out (no silent empty string).
+//! The reference syntax is uniformly `IDENTITY/ITEM/FIELD`: identity and item segments
+//! accept names or UUIDs (UUIDs are stable across renames); name-based item matches must
+//! be unique within the identity. `name`/`username`/`url`/`notes` come from metadata
+//! (no decryption), other fields are decrypted and looked up via the type vocabulary;
+//! `secret` aliases each type's primary secret. An unset optional field errors out
+//! (no silent empty string).
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Subcommand};
@@ -47,7 +48,7 @@ pub struct SecretsArgs {
 enum SecretsCommand {
     /// Resolve references and print plaintext (one value per line; order matches the arguments)
     Resolve {
-        /// The list of references (IDENTITY/ITEM/FIELD)
+        /// The list of references (IDENTITY/ITEM/FIELD; each segment may be a name or UUID)
         #[arg(required = true)]
         refs: Vec<String>,
     },

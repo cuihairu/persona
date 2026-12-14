@@ -285,7 +285,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $B/items/<id>/totp
 
 ## 边界之外的形态
 
-- **`persona secrets`（CLI 直读）**：同机 shell/CI 不想起 HTTP 时用。引用语法 `IDENTITY/ITEM/FIELD`，四个子命令（run / resolve / k8s / external）见 [`STORAGE_AND_SYNC.md`](https://github.com/cuihairu/persona/blob/main/docs/STORAGE_AND_SYNC.md#secrets-automation-direct-cli-read)。
+- **`persona secrets`（CLI 直读）**：同机 shell/CI 不想起 HTTP 时用。引用语法 `IDENTITY/ITEM/FIELD`，身份和条目段支持名称或 UUID；长期配置建议使用 UUID。四个子命令（run / resolve / k8s / external）见 [`STORAGE_AND_SYNC.md`](https://github.com/cuihairu/persona/blob/main/docs/STORAGE_AND_SYNC.md#secrets-automation-direct-cli-read)。
 - **远程 persona-server**：跨机器读取是 **E2EE 同步客户端**领域（[`E2EE_SYNC_DESIGN.md`](https://github.com/cuihairu/persona/blob/main/docs/E2EE_SYNC_DESIGN.md) / [`REMOTE_AUTH.md`](https://github.com/cuihairu/persona/blob/main/docs/REMOTE_AUTH.md)），不是普通 REST——Connect API 的 token/端点模型**不适用**于远程，勿混用。
 - **浏览器扩展**：走 Native Messaging Host 桥（[`BRIDGE_PROTOCOL.md`](https://github.com/cuihairu/persona/blob/main/docs/BRIDGE_PROTOCOL.md)），**不经** Connect API。
 

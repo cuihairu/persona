@@ -492,9 +492,10 @@ plaintext to scripts / CI / declarative tools across three bundles: shell
 plugins (env injection + subprocess execution), Kubernetes Secret manifest
 rendering, and the Terraform `external` provider protocol.
 
-The **reference syntax** is uniformly `IDENTITY/ITEM/FIELD` (identities
-matched by name, items by credential name, exact match; a duplicate name is
-an error, never a guess):
+The **reference syntax** is uniformly `IDENTITY/ITEM/FIELD` (identity and item
+segments each accept an exact name or UUID; duplicate name matches are errors,
+never guesses). Use UUID references in long-lived automation profiles so a
+rename does not break the reference:
 
 - `name` / `username` / `url` / `notes` read metadata and **do not
   decrypt**;
