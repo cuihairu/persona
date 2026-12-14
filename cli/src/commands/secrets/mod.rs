@@ -100,6 +100,11 @@ pub(crate) async fn run_ai_with_resolved_env(
 ) -> Result<()> {
     const AI_KEY_ENV_VARS: &[&str] = &[
         "OPENAI_API_KEY",
+        "CODEX_API_KEY",
+        "CODEX_ACCESS_TOKEN",
+        "OPENAI_IDENTITY_TOKEN_FILE",
+        "OPENAI_FEDERATION_RULE_ID",
+        "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
         "ANTHROPIC_API_KEY",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
