@@ -32,7 +32,7 @@ import { isDomainAllowedForAutoFill } from './suggestions.js';
 import { selectSuggestionWithDefault } from './fill.js';
 
 
-export async function requestFill(itemId: string, targetInput?: HTMLInputElement, userGesture = true) {
+export async function requestFill(itemId: string, targetInput?: HTMLInputElement, userGesture = false) {
     try {
         const response = await chrome.runtime.sendMessage({
             type: 'persona_request_fill',
@@ -65,7 +65,7 @@ export function sendTotpRequest(itemId: string, userGesture: boolean) {
     });
 }
 
-export async function requestTotp(itemId: string, targetInput?: HTMLInputElement, userGesture = true) {
+export async function requestTotp(itemId: string, targetInput?: HTMLInputElement, userGesture = false) {
     try {
         let response = await sendTotpRequest(itemId, userGesture);
 
@@ -77,7 +77,7 @@ export async function requestTotp(itemId: string, targetInput?: HTMLInputElement
             shouldWaitForFreshTotp(response.data.remaining_seconds)
         ) {
             await sleep(freshTotpWaitMs(response.data.remaining_seconds));
-            response = await sendTotpRequest(itemId, true);
+            response = await sendTotpRequest(itemId, userGesture);
         }
 
         if (response?.success && response.data?.code) {
@@ -88,13 +88,17 @@ export async function requestTotp(itemId: string, targetInput?: HTMLInputElement
                 fillTotpCode(input, code);
                 showNotification(totpFilledNotice(remaining), 'success');
             } else {
+                if (!userGesture) {
+                    showNotification('TOTP was not copied because this request was automatic', 'error');
+                    return;
+                }
                 const copied = await chrome.runtime
                     .sendMessage({
                         type: 'persona_copy',
                         origin: location.origin,
                         itemId,
                         field: 'totp',
-                        userGesture: true
+                        userGesture
                     })
                     .then((r) => Boolean(r?.success && r?.data?.copied))
                     .catch(() => false);

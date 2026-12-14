@@ -49,10 +49,10 @@ export function openInlineMenu(
         onPick: (suggestion) => {
             if ((suggestion.credential_type ?? 'password') === 'totp') {
                 void maybeRememberDefault('totp', suggestion.item_id);
-                void requestTotp(suggestion.item_id, input);
+                void requestTotp(suggestion.item_id, input, true);
             } else {
                 void maybeRememberDefault('password', suggestion.item_id);
-                void requestFill(suggestion.item_id, input);
+                void requestFill(suggestion.item_id, input, true);
             }
         }
     });

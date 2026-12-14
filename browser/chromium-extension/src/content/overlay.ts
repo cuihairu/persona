@@ -86,10 +86,10 @@ export function showSuggestionsOverlay(suggestions: SuggestionItem[]) {
             item.addEventListener('click', () => {
                 if ((suggestion.credential_type ?? 'password') === 'totp') {
                     void maybeRememberDefault('totp', suggestion.item_id);
-                    requestTotp(suggestion.item_id);
+                    requestTotp(suggestion.item_id, undefined, true);
                 } else {
                     void maybeRememberDefault('password', suggestion.item_id);
-                    requestFill(suggestion.item_id);
+                    requestFill(suggestion.item_id, undefined, true);
                 }
                 hideOverlay();
             });
@@ -192,12 +192,12 @@ export function showSearchOverlay() {
             item.addEventListener('click', () => {
                 if (kind === 'totp') {
                     void maybeRememberDefault('totp', suggestion.item_id);
-                    requestTotp(suggestion.item_id);
+                    requestTotp(suggestion.item_id, undefined, true);
                 } else if (kind === 'bank_card') {
-                    void requestFill(suggestion.item_id);
+                    void requestFill(suggestion.item_id, undefined, true);
                 } else {
                     void maybeRememberDefault('password', suggestion.item_id);
-                    requestFill(suggestion.item_id);
+                    requestFill(suggestion.item_id, undefined, true);
                 }
                 hideOverlay();
             });
