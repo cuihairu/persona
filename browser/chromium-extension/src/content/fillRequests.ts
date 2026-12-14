@@ -42,7 +42,7 @@ export async function requestFill(itemId: string, targetInput?: HTMLInputElement
         });
 
         if (response?.success && response.data) {
-            fillCredential(response.data, targetInput);
+            fillCredential(response.data, targetInput, userGesture);
         } else {
             console.error('[Persona] Fill failed:', response?.error);
             if (String(response?.error || '').startsWith('user_confirmation_required')) {
@@ -230,7 +230,7 @@ export function selectFormForTarget(targetInput?: HTMLInputElement): DetectedFor
 }
 
 // Fill credential into form
-export function fillCredential(credential: FillCredential, targetInput?: HTMLInputElement) {
+export function fillCredential(credential: FillCredential, targetInput?: HTMLInputElement, userGesture = false) {
     if (credential.card) {
         fillCard(credential.card);
         return;
@@ -267,7 +267,7 @@ export function fillCredential(credential: FillCredential, targetInput?: HTMLInp
     }
 
     showNotification('Credentials filled successfully!', 'success');
-    void maybeChainFillTotp();
+    void maybeChainFillTotp(userGesture);
 }
 
 /** Count payment-card fields in a detected form (used to pick the checkout form). */
@@ -327,7 +327,7 @@ export function fillCard(card: CardFillData) {
 }
 
 /** After a successful login fill, chain-fill 2FA if an OTP box is present on the same page (combined login+OTP form scenario). */
-export async function maybeChainFillTotp() {
+export async function maybeChainFillTotp(userGesture: boolean) {
     if (!state.currentSettings.autoFillTotpAfterLogin) return;
     const input = findTotpInput();
     if (!input || hasValue(input)) return;
@@ -336,7 +336,7 @@ export async function maybeChainFillTotp() {
     const { picked } = selectSuggestionWithDefault('totp', state.currentSettings.minMatchStrengthTotp);
     if (!picked) return;
 
-    await requestTotp(picked.item_id, input, true);
+    await requestTotp(picked.item_id, input, userGesture);
 }
 
 // Fill input with proper events

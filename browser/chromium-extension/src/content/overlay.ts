@@ -83,13 +83,14 @@ export function showSuggestionsOverlay(suggestions: SuggestionItem[]) {
             item.appendChild(t);
             item.appendChild(s);
 
-            item.addEventListener('click', () => {
+            item.addEventListener('click', (event) => {
+                const userGesture = event.isTrusted;
                 if ((suggestion.credential_type ?? 'password') === 'totp') {
-                    void maybeRememberDefault('totp', suggestion.item_id);
-                    requestTotp(suggestion.item_id, undefined, true);
+                    if (userGesture) void maybeRememberDefault('totp', suggestion.item_id);
+                    requestTotp(suggestion.item_id, undefined, userGesture);
                 } else {
-                    void maybeRememberDefault('password', suggestion.item_id);
-                    requestFill(suggestion.item_id, undefined, true);
+                    if (userGesture) void maybeRememberDefault('password', suggestion.item_id);
+                    requestFill(suggestion.item_id, undefined, userGesture);
                 }
                 hideOverlay();
             });
@@ -153,6 +154,19 @@ export function showSearchOverlay() {
     content.style.maxHeight = '360px';
     overlay.appendChild(content);
 
+    let renderedSuggestions: SuggestionItem[] = [];
+    const pickSuggestion = (suggestion: SuggestionItem, userGesture: boolean) => {
+        const kind = suggestion.credential_type ?? 'password';
+        if (userGesture && kind === 'totp') void maybeRememberDefault('totp', suggestion.item_id);
+        if (userGesture && kind === 'password') void maybeRememberDefault('password', suggestion.item_id);
+        if (kind === 'totp') {
+            void requestTotp(suggestion.item_id, undefined, userGesture);
+        } else {
+            void requestFill(suggestion.item_id, undefined, userGesture);
+        }
+        hideOverlay();
+    };
+
     const renderResults = (query: string) => {
         const q = query.trim().toLowerCase();
         const filtered = state.currentSuggestions.filter((s) => {
@@ -160,6 +174,7 @@ export function showSearchOverlay() {
             const username = (s.username_hint || '').toLowerCase();
             return !q || title.includes(q) || username.includes(q);
         });
+        renderedSuggestions = filtered;
 
         content.replaceChildren();
         if (filtered.length === 0) {
@@ -189,18 +204,7 @@ export function showSearchOverlay() {
             item.appendChild(t);
             item.appendChild(s);
 
-            item.addEventListener('click', () => {
-                if (kind === 'totp') {
-                    void maybeRememberDefault('totp', suggestion.item_id);
-                    requestTotp(suggestion.item_id, undefined, true);
-                } else if (kind === 'bank_card') {
-                    void requestFill(suggestion.item_id, undefined, true);
-                } else {
-                    void maybeRememberDefault('password', suggestion.item_id);
-                    requestFill(suggestion.item_id, undefined, true);
-                }
-                hideOverlay();
-            });
+            item.addEventListener('click', (event) => pickSuggestion(suggestion, event.isTrusted));
 
             content.appendChild(item);
         });
@@ -223,10 +227,8 @@ export function showSearchOverlay() {
             hideOverlay();
         }
         if (e.key === 'Enter') {
-            const first = content.querySelector('.p-item');
-            if (first) {
-                (first as HTMLElement).click();
-            }
+            const first = renderedSuggestions[0];
+            if (first) pickSuggestion(first, e.isTrusted);
         }
     });
 
