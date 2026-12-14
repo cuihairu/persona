@@ -9,6 +9,7 @@ members = [
     "cli",
     "agents/ssh-agent",
     "ssh-config",
+    "automation",
     "connect-server"
 ]
 

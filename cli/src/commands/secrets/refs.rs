@@ -52,6 +52,11 @@ pub(crate) async fn resolve_ref(
     service: &PersonaService,
     secret_ref: &SecretRef,
 ) -> Result<String> {
+    let credential = lookup(service, secret_ref).await?;
+    resolve_field(service, secret_ref, credential).await
+}
+
+pub(super) async fn lookup(service: &PersonaService, secret_ref: &SecretRef) -> Result<Credential> {
     let identity = if let Ok(identity_id) = secret_ref.identity.parse::<uuid::Uuid>() {
         service
             .get_identity(&identity_id)
@@ -103,6 +108,14 @@ pub(crate) async fn resolve_ref(
         }
     };
 
+    Ok(credential)
+}
+
+async fn resolve_field(
+    service: &PersonaService,
+    secret_ref: &SecretRef,
+    credential: Credential,
+) -> Result<String> {
     // Metadata fields are not decrypted
     let metadata_value: Option<String> = match secret_ref.field.as_str() {
         "name" => Some(credential.name.clone()),

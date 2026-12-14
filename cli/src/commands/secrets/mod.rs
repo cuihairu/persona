@@ -84,37 +84,8 @@ enum SecretsCommand {
     External,
 }
 
-pub(crate) async fn run_ai_command(
-    config: &CliConfig,
-    ui: &dyn PromptUi,
-    env: &[String],
-    plain_env: &[(String, String)],
-    command: &[std::ffi::OsString],
-) -> Result<()> {
-    run::run_ai_command(config, ui, env, plain_env, command).await
-}
-
-pub(crate) async fn run_ai_with_resolved_env(
-    env: &[(String, String)],
-    command: &[std::ffi::OsString],
-) -> Result<()> {
-    const AI_KEY_ENV_VARS: &[&str] = &[
-        "OPENAI_API_KEY",
-        "CODEX_API_KEY",
-        "CODEX_ACCESS_TOKEN",
-        "OPENAI_IDENTITY_TOKEN_FILE",
-        "OPENAI_FEDERATION_RULE_ID",
-        "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
-        "ANTHROPIC_API_KEY",
-        "GEMINI_API_KEY",
-        "GOOGLE_API_KEY",
-        "AZURE_OPENAI_API_KEY",
-        "MISTRAL_API_KEY",
-        "COHERE_API_KEY",
-        "ACCESS_TOKEN",
-    ];
-    run::run_with_resolved_env(env, AI_KEY_ENV_VARS, command).await
-}
+#[cfg(feature = "automation")]
+pub(crate) mod access;
 pub async fn execute(args: SecretsArgs, config: &CliConfig) -> Result<()> {
     execute_with(args, config, &TerminalUi).await
 }
@@ -168,7 +139,7 @@ pub(crate) async fn execute_with(
 // Unlock (the same chain as connect.rs: by convention the PERSONA_MASTER_PASSWORD env takes priority)
 // -----------------------------------------------------------------------
 
-pub(crate) async fn open_unlocked(config: &CliConfig, ui: &dyn PromptUi) -> Result<PersonaService> {
+async fn open_unlocked(config: &CliConfig, ui: &dyn PromptUi) -> Result<PersonaService> {
     let db = Database::from_file(config.get_database_path())
         .await
         .map_err(|e| anyhow!("Failed to open database: {}", e))?;

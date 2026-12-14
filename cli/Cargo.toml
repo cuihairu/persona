@@ -19,13 +19,10 @@ path = "src/main.rs"
 [dependencies]
 # Core library
 persona-core = { path = "../core", features = ["remote-auth", "accounts"] }
-persona-ssh-config = { path = "../ssh-config" }
+persona-automation = { path = "../automation", optional = true }
 # Connect local-machine automation HTTP endpoints (serve and desktop share the same router / three defense lines)
 persona-connect-server = { path = "../connect-server" }
-axum.workspace = true
-openidconnect = "4.1"
-subtle.workspace = true
-fs2 = "0.4"
+fs2 = { version = "0.4", optional = true }
 
 async-trait.workspace = true
 
@@ -121,7 +118,8 @@ ed25519-dalek.workspace = true
 persona-ssh-agent = { path = "../agents/ssh-agent" }
 
 [features]
-default = ["interactive"]
+default = ["interactive", "automation"]
+automation = ["dep:persona-automation", "dep:fs2"]
 interactive = ["dialoguer"]
 json-output = []
 csv-export = ["csv"]

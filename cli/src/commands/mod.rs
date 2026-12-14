@@ -1,3 +1,4 @@
+#[cfg(feature = "automation")]
 pub mod ai;
 pub mod add;
 pub mod auto_lock;
@@ -24,7 +25,8 @@ pub mod service;
 pub mod shell_hook;
 pub mod show;
 pub mod ssh;
-pub mod ssh_config;
+#[cfg(feature = "automation")]
+pub use persona_automation::ssh_config;
 pub mod suggest;
 pub mod switch;
 pub mod sync;

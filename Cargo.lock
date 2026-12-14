@@ -4965,6 +4965,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "persona-automation"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "clap",
+ "colored",
+ "dirs",
+ "openidconnect",
+ "persona-ssh-config",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "tokio",
+ "toml",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "persona-cli"
 version = "0.1.0"
 dependencies = [
@@ -4973,7 +4996,6 @@ dependencies = [
  "argon2",
  "assert_cmd",
  "async-trait",
- "axum",
  "base64 0.23.1",
  "byteorder",
  "chrono",
@@ -4996,11 +5018,10 @@ dependencies = [
  "indicatif",
  "keyring",
  "libc",
- "openidconnect",
+ "persona-automation",
  "persona-connect-server",
  "persona-core",
  "persona-ssh-agent",
- "persona-ssh-config",
  "predicates",
  "proptest",
  "rand 0.10.4",
@@ -5017,7 +5038,6 @@ dependencies = [
  "sha2 0.11.3",
  "sqlx",
  "ssh-key",
- "subtle",
  "tabled",
  "tempfile",
  "thiserror 2.0.21",

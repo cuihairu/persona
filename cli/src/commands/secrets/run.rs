@@ -29,7 +29,7 @@ async fn spawn_with_env_and_remove(
         .split_first()
         .with_context(|| "run requires a command after `--`")?;
     let mut cmd = tokio::process::Command::new(program);
-    cmd.args(rest);
+    cmd.args(rest).env_remove("PERSONA_MASTER_PASSWORD");
     for name in removed_env {
         cmd.env_remove(name);
     }
@@ -41,88 +41,16 @@ async fn spawn_with_env_and_remove(
         .with_context(|| format!("failed to spawn {}", program.to_string_lossy()))
 }
 
-pub(super) async fn run_with_resolved_env(
-    assignments: &[(String, String)],
-    removed_env: &[&str],
-    command: &[std::ffi::OsString],
-) -> Result<()> {
-    if command.is_empty() {
-        bail!("run requires a command after `--`");
-    }
-    let mut names = std::collections::HashSet::new();
-    for (name, _) in assignments {
-        if name.is_empty()
-            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            || name.starts_with(|c: char| c.is_ascii_digit())
-        {
-            bail!("invalid environment variable name {name:?}");
-        }
-        if !names.insert(name.as_str()) {
-            bail!("environment variable {name} is configured more than once");
-        }
-    }
-    let status = spawn_with_env_and_remove(assignments, removed_env, command).await?;
-    if status.success() {
-        return Ok(());
-    }
-    std::process::exit(status.code().unwrap_or(1));
-}
-
 pub(super) async fn run_command(
     config: &CliConfig,
     ui: &dyn PromptUi,
     env_specs: &[String],
     command: &[std::ffi::OsString],
 ) -> Result<()> {
-    run_with_env_policy(config, ui, env_specs, &[], &[], command).await
-}
-
-pub(super) async fn run_ai_command(
-    config: &CliConfig,
-    ui: &dyn PromptUi,
-    env_specs: &[String],
-    plain_env: &[(String, String)],
-    command: &[std::ffi::OsString],
-) -> Result<()> {
-    const AI_KEY_ENV_VARS: &[&str] = &[
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GEMINI_API_KEY",
-        "GOOGLE_API_KEY",
-        "AZURE_OPENAI_API_KEY",
-        "MISTRAL_API_KEY",
-        "COHERE_API_KEY",
-    ];
-    run_with_env_policy(config, ui, env_specs, plain_env, AI_KEY_ENV_VARS, command).await
-}
-
-async fn run_with_env_policy(
-    config: &CliConfig,
-    ui: &dyn PromptUi,
-    env_specs: &[String],
-    plain_env: &[(String, String)],
-    removed_env: &[&str],
-    command: &[std::ffi::OsString],
-) -> Result<()> {
     if command.is_empty() {
         bail!("run requires a command after `--`");
     }
     let parsed = parse_env_assignments(env_specs)?;
-    let mut names = std::collections::HashSet::new();
-    for (name, _) in &parsed {
-        names.insert(name.as_str());
-    }
-    for (name, _) in plain_env {
-        if name.is_empty()
-            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            || name.starts_with(|c: char| c.is_ascii_digit())
-        {
-            bail!("invalid environment variable name {name:?}");
-        }
-        if !names.insert(name.as_str()) {
-            bail!("environment variable {name} is configured more than once");
-        }
-    }
     let mut service = open_unlocked(config, ui).await?;
     // Resolve everything before spawning: a bad reference must not launch a child with a half-injected environment
     let mut assignments = Vec::with_capacity(parsed.len());
@@ -132,8 +60,8 @@ async fn run_with_env_policy(
             .with_context(|| format!("failed to resolve {secret_ref}"))?;
         assignments.push((name.clone(), value));
     }
-    assignments.extend(plain_env.iter().cloned());
-    let status = spawn_with_env_and_remove(&assignments, removed_env, command).await?;
+    drop(service);
+    let status = spawn_with_env_and_remove(&assignments, &[], command).await?;
     if status.success() {
         return Ok(());
     }
