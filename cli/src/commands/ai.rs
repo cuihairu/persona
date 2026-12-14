@@ -1,5 +1,8 @@
-use anyhow::Result;
+use std::{collections::BTreeMap, path::PathBuf};
+
+use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
+use serde::Deserialize;
 
 use crate::{config::CliConfig, utils::prompt::TerminalUi};
 
@@ -11,28 +14,162 @@ pub struct AiArgs {
 
 #[derive(Subcommand)]
 enum AiCommand {
-    /// Start an AI client with API credentials resolved from the selected identity.
-    /// Values exist only in the child process environment.
+    /// Run a client with an API key resolved from the Persona vault.
     Run {
-        /// NAME=IDENTITY/ITEM/FIELD environment bindings (repeatable).
-        #[arg(long = "env", required = true)]
+        /// Named local profile from ~/.persona/ai-profiles.toml.
+        #[arg(long, conflicts_with = "env")]
+        profile: Option<String>,
+        /// TOML profile file override.
+        #[arg(long, value_name = "PATH")]
+        config: Option<PathBuf>,
+        /// NAME=IDENTITY/ITEM/FIELD bindings for direct runs.
+        #[arg(long = "env")]
         env: Vec<String>,
         /// The client and arguments after `--`.
         #[arg(last = true, required = true)]
         command: Vec<std::ffi::OsString>,
     },
+    /// List configured client profiles and subscription notes.
+    Profiles {
+        /// TOML profile file override.
+        #[arg(long, value_name = "PATH")]
+        config: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+struct ProfileFile {
+    profiles: BTreeMap<String, AiProfile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AiProfile {
+    provider: String,
+    credential: String,
+    api_key_env: String,
+    #[serde(default)]
+    base_url: Option<String>,
+    #[serde(default)]
+    base_url_env: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    model_env: Option<String>,
+    #[serde(default)]
+    plan: Option<String>,
+    #[serde(default)]
+    renewal_date: Option<String>,
+}
+
+impl AiProfile {
+    fn validate(&self, name: &str) -> Result<()> {
+        validate_env_name(&self.api_key_env)?;
+        if !self.api_key_env.ends_with("_API_KEY") && !self.api_key_env.ends_with("_API_TOKEN") {
+            bail!("profile {name:?} api_key_env must end with _API_KEY or _API_TOKEN");
+        }
+        if let Some(env) = &self.base_url_env {
+            validate_env_name(env)?;
+            if !env.ends_with("_BASE_URL") {
+                bail!("profile {name:?} base_url_env must end with _BASE_URL");
+            }
+        }
+        if let Some(env) = &self.model_env {
+            validate_env_name(env)?;
+            if !env.ends_with("_MODEL") {
+                bail!("profile {name:?} model_env must end with _MODEL");
+            }
+        }
+        if let Some(url) = &self.base_url {
+            let parsed = url::Url::parse(url).with_context(|| format!("profile {name:?} has an invalid base_url"))?;
+            let local_http = parsed.scheme() == "http"
+                && matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1" | "[::1]"));
+            if parsed.scheme() != "https" && !local_http {
+                bail!("profile {name:?} base_url must use HTTPS (HTTP is allowed for localhost)");
+            }
+            if !parsed.username().is_empty()
+                || parsed.password().is_some()
+                || parsed.fragment().is_some()
+                || parsed.query().is_some()
+            {
+                bail!("profile {name:?} base_url must not contain credentials, a query, or a fragment");
+            }
+        }
+        Ok(())
+    }
+
+    fn run_env(&self) -> Result<(Vec<String>, Vec<(String, String)>)> {
+        let secret_env = format!("{}={}", self.api_key_env, self.credential);
+        let mut plain = Vec::new();
+        if let (Some(env), Some(value)) = (&self.base_url_env, &self.base_url) {
+            plain.push((env.clone(), value.clone()));
+        }
+        if let (Some(env), Some(value)) = (&self.model_env, &self.model) {
+            plain.push((env.clone(), value.clone()));
+        }
+        Ok((vec![secret_env], plain))
+    }
+}
+
+fn validate_env_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        || name.starts_with(|c: char| c.is_ascii_digit())
+    {
+        bail!("invalid environment variable name {name:?}");
+    }
+    Ok(())
+}
+
+fn load_profiles(path: Option<PathBuf>) -> Result<(PathBuf, ProfileFile)> {
+    let path = match path {
+        Some(path) => path,
+        None => dirs::home_dir()
+            .ok_or_else(|| anyhow::anyhow!("could not determine home directory"))?
+            .join(".persona")
+            .join("ai-profiles.toml"),
+    };
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("failed to read AI profiles from {}", path.display()))?;
+    let file = toml::from_str(&text)
+        .with_context(|| format!("invalid AI profile file {}", path.display()))?;
+    Ok((path, file))
 }
 
 pub async fn execute(args: AiArgs, config: &CliConfig) -> Result<()> {
     match args.command {
-        AiCommand::Run { env, command } => {
-            crate::commands::secrets::run_ai_command(
-                config,
-                &TerminalUi,
-                &env,
-                &command,
-            )
-            .await
+        AiCommand::Run { profile, config: profile_path, env, command } => {
+            if let Some(name) = profile {
+                if !env.is_empty() {
+                    bail!("--profile cannot be combined with --env");
+                }
+                let (_, profiles) = load_profiles(profile_path)?;
+                let profile = profiles.profiles.get(&name)
+                    .with_context(|| format!("AI profile {name:?} was not found"))?;
+                profile.validate(&name)?;
+                let (secret_env, plain_env) = profile.run_env()?;
+                crate::commands::secrets::run_ai_command(
+                    config, &TerminalUi, &secret_env, &plain_env, &command,
+                ).await
+            } else {
+                if env.is_empty() {
+                    bail!("provide --profile NAME or at least one --env NAME=IDENTITY/ITEM/FIELD");
+                }
+                crate::commands::secrets::run_ai_command(
+                    config, &TerminalUi, &env, &[], &command,
+                ).await
+            }
+        }
+        AiCommand::Profiles { config: profile_path } => {
+            let (path, file) = load_profiles(profile_path)?;
+            println!("Profiles from {}", path.display());
+            for (name, profile) in file.profiles {
+                profile.validate(&name)?;
+                println!("{} [{}] {}", name, profile.provider, profile.model.as_deref().unwrap_or("default model"));
+                if let Some(plan) = profile.plan.as_deref() { println!("  plan: {plan}"); }
+                if let Some(date) = profile.renewal_date.as_deref() { println!("  renewal: {date}"); }
+                println!("  credential: {}", profile.credential);
+            }
+            Ok(())
         }
     }
 }

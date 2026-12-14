@@ -9,7 +9,33 @@ persona ai run --env ANTHROPIC_API_KEY=personal/Claude/api_key -- claude
 
 可以重复 `--env NAME=IDENTITY/ITEM/FIELD` 传入多个变量。凭据名称必须在身份内唯一。名称冲突、缺少字段、身份不可用或 Vault 锁定时，命令失败并且不启动客户端。
 
-此命令支持用户管理的 API Key 和兼容环境变量的客户端。网页会员、Claude Code/Codex 的官方 OAuth 订阅不能据此转换成 API 权益。套餐额度、订阅状态查询、官方 OAuth 登录和自动切换账号目前不在实现范围内。不要把 API Key 写进仓库文件或将该命令用于不受信任的可执行文件。
+常用配置可保存在 `~/.persona/ai-profiles.toml`，其中只保存凭据引用和非秘密设置：
+
+```toml
+[profiles.work]
+provider = "openai-compatible"
+credential = "work/Company AI/api_key"
+api_key_env = "OPENAI_API_KEY"
+base_url = "https://ai.example.com/v1"
+base_url_env = "OPENAI_BASE_URL"
+model = "coding"
+model_env = "OPENAI_MODEL"
+plan = "Team"
+renewal_date = "2027-01-15"
+
+[profiles.personal]
+provider = "anthropic"
+credential = "personal/Claude/api_key"
+api_key_env = "ANTHROPIC_API_KEY"
+model = "claude-sonnet"
+model_env = "ANTHROPIC_MODEL"
+plan = "Pro"
+renewal_date = "2027-01-20"
+```
+
+用 `persona ai profiles` 查看配置，用 `persona ai run --profile work -- codex` 运行客户端。API Key 变量必须以 `_API_KEY` 或 `_API_TOKEN` 结尾。Profile 会清除子进程继承来的常见模型服务密钥变量，再注入指定身份的密钥，减少 shell 中其他账号凭据串用。
+
+此命令支持用户管理的 API Key 和兼容环境变量的客户端。套餐和续订日期是用户维护的备注，Persona 不会声称已从服务商核验。网页会员、Claude Code/Codex 的官方 OAuth 订阅不能据此转换成 API 权益。官方额度查询和 OAuth 登录尚未实现。不要把 API Key 写进仓库文件或将该命令用于不受信任的可执行文件。
 
 ## 浏览器填写顺序
 
