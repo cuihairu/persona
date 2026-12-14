@@ -219,19 +219,22 @@ fn build_rsa(der_key: pkcs1::RsaPrivateKeyRef<'_>) -> PersonaResult<PrivateKey> 
             "Multi-prime RSA private keys are not supported".to_string(),
         ));
     }
-    // ssh-key 0.7 switched all Mpint/public-private-key constructors to canonical-checking new()s:
-    // from_positive_bytes returns an Mpint directly, and range checks are concentrated in one error path in new().
-    let mp = ssh_key::Mpint::from_positive_bytes;
+    // ssh-encoding 0.4 requires fallible construction because it limits mpints
+    // to SSH's supported positive-integer size.
+    let mp = |bytes: &[u8]| {
+        ssh_key::Mpint::from_bytes(bytes)
+            .map_err(|e| PersonaError::InvalidInput(format!("Invalid RSA integer: {e}")))
+    };
     let public = ssh_key::public::RsaPublicKey::new(
-        mp(der_key.public_exponent.as_bytes()),
-        mp(der_key.modulus.as_bytes()),
+        mp(der_key.public_exponent.as_bytes())?,
+        mp(der_key.modulus.as_bytes())?,
     )
     .map_err(|e| PersonaError::InvalidInput(format!("Invalid RSA public key: {e}")))?;
     let private = ssh_key::private::RsaPrivateKey::new(
-        mp(der_key.private_exponent.as_bytes()),
-        mp(der_key.coefficient.as_bytes()),
-        mp(der_key.prime1.as_bytes()),
-        mp(der_key.prime2.as_bytes()),
+        mp(der_key.private_exponent.as_bytes())?,
+        mp(der_key.coefficient.as_bytes())?,
+        mp(der_key.prime1.as_bytes())?,
+        mp(der_key.prime2.as_bytes())?,
     )
     .map_err(|e| PersonaError::InvalidInput(format!("Invalid RSA private key: {e}")))?;
     let keypair = ssh_key::private::RsaKeypair::new(public, private)
