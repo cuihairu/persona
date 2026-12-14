@@ -87,10 +87,6 @@ pub(super) async fn handle_request_fill(
         return Err(e);
     }
 
-    let data = service
-        .get_credential_data(&item_id)
-        .await?
-        .ok_or_else(|| anyhow!("not_found"))?;
 
     // Only allow filling password credentials.
     let cred = service
@@ -128,6 +124,10 @@ pub(super) async fn handle_request_fill(
         ));
     }
 
+    let data = service
+        .get_credential_data(&item_id)
+        .await?
+        .ok_or_else(|| anyhow!("not_found"))?;
     let fill = match data {
         CredentialData::Password(p) => FillResponse {
             username: cred.username.clone().or(p.email.clone()),

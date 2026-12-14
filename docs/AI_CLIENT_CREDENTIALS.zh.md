@@ -10,3 +10,7 @@ persona ai run --env ANTHROPIC_API_KEY=personal/Claude/api_key -- claude
 可以重复 `--env NAME=IDENTITY/ITEM/FIELD` 传入多个变量。凭据名称必须在身份内唯一。名称冲突、缺少字段、身份不可用或 Vault 锁定时，命令失败并且不启动客户端。
 
 此命令支持用户管理的 API Key 和兼容环境变量的客户端。网页会员、Claude Code/Codex 的官方 OAuth 订阅不能据此转换成 API 权益。套餐额度、订阅状态查询、官方 OAuth 登录和自动切换账号目前不在实现范围内。不要把 API Key 写进仓库文件或将该命令用于不受信任的可执行文件。
+
+## 浏览器填写顺序
+
+Bridge 先检查用户手势、条目授权、活动身份、条目类型和站点来源，全部通过后才解密字段并返回填写数据。这样错误来源或身份请求不会触发凭据解密。
