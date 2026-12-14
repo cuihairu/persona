@@ -68,7 +68,7 @@ jobs:
       # [skip ci] prevents recursion (pushes with GITHUB_TOKEN never trigger CI anyway, belt and braces).
       - name: Commit formatted docs
         if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
-        uses: stefanzweifel/git-auto-commit-action@v7.2.1
+        uses: stefanzweifel/git-auto-commit-action@v7.3.0
         with:
           commit_message: 'docs: 自动修复 markdown 格式 [skip ci]'
           file_pattern: 'docs/**'
