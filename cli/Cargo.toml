@@ -62,7 +62,7 @@ keyring = "4"
 
 # File system
 dirs = "7.0"
-walkdir = "2.4"
+walkdir = "3.0"
 
 # Utilities
 chrono = { version = "0.4", features = ["serde"] }
