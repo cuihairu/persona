@@ -251,6 +251,9 @@ fn maybe_inject_argv0_subcommand(mut args: Vec<OsString>) -> Vec<OsString> {
 }
 
 fn command_requires_workspace(cmd: &Commands) -> bool {
+    if let Commands::Ssh(args) = cmd {
+        return args.requires_workspace();
+    }
     !matches!(
         cmd,
         Commands::Init(_)

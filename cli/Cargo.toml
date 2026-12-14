@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 # Core library
 persona-core = { path = "../core", features = ["remote-auth", "accounts"] }
+persona-ssh-config = { path = "../ssh-config" }
 # Connect local-machine automation HTTP endpoints (serve and desktop share the same router / three defense lines)
 persona-connect-server = { path = "../connect-server" }
 

@@ -1,0 +1,18 @@
+[package]
+name = "persona-ssh-config"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Persona SSH config provider - render ~/.ssh/config from templates + per-machine facts"
+repository = "https://github.com/cuihairu/persona"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+dirs.workspace = true
+# Keep in step with the workspace's TOML parser.
+toml = "1.1"
+
+[dev-dependencies]
+tempfile.workspace = true

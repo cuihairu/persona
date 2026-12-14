@@ -23,6 +23,7 @@ pub mod service;
 pub mod shell_hook;
 pub mod show;
 pub mod ssh;
+pub mod ssh_config;
 pub mod suggest;
 pub mod switch;
 pub mod sync;

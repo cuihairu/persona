@@ -8,6 +8,7 @@ members = [
     "mobile/rust",
     "cli",
     "agents/ssh-agent",
+    "ssh-config",
     "connect-server"
 ]
 

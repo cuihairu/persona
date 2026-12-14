@@ -79,6 +79,7 @@ pub(crate) async fn execute_with(
         } => import_file(&identity, &file, name, passphrase, config, ui).await,
         SshSubcommand::ExportPub { id } => export_pubkey(id, config, ui).await,
         SshSubcommand::StopAgent => stop_agent(),
+        SshSubcommand::Config(args) => crate::commands::ssh_config::execute(args).await,
         SshSubcommand::Run { host, command } => run_with_host(&host, command, config).await,
         SshSubcommand::GpgSign {
             mode,
