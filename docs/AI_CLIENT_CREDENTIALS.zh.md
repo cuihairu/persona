@@ -39,7 +39,9 @@ renewal_date = "2027-01-20"
 
 用 `persona ai profiles` 查看配置，用 `persona ai run --profile work -- codex` 运行客户端。API Key 变量必须以 `_API_KEY` 或 `_API_TOKEN` 结尾。Profile 会清除子进程继承来的常见模型服务密钥变量，再注入指定身份的密钥，减少 shell 中其他账号凭据串用。
 
-此命令支持用户管理的 API Key 和兼容环境变量的客户端。套餐和续订日期是用户维护的备注，Persona 不会声称已从服务商核验。网页会员、Claude Code/Codex 的官方 OAuth 订阅不能据此转换成 API 权益。官方额度查询和 OAuth 登录尚未实现。不要把 API Key 写进仓库文件或将该命令用于不受信任的可执行文件。
+此命令支持用户管理的 API Key 和兼容环境变量的客户端。套餐和续订日期是用户维护的备注，Persona 不会声称已从服务商核验。OpenAI 已为符合条件的开源客户端提供官方 Sign in with ChatGPT 流程，可在用户明确授权后使用其 ChatGPT 套餐处理符合条件的请求；这和 API Key 计费是两种不同授权。本 CLI 尚未实现该 OAuth 流程或额度状态读取，目前配置只管理 API Key。其他厂商的网页登录套餐也不能据此转换成 API 权益。不要把 API Key 写进仓库文件或将该命令用于不受信任的可执行文件。
+
+OpenAI 开源客户端接入规范：[Sign in with ChatGPT：开源应用](https://developers.openai.com/siwc/token-sharing-open-source/)。该流程需要独立授权与 scope 检查，不能把套餐名称或普通登录状态当作使用授权。
 
 ## 浏览器填写顺序
 
