@@ -39,7 +39,33 @@ renewal_date = "2027-01-20"
 
 用 `persona ai profiles` 查看配置，用 `persona ai run --profile work -- codex` 运行客户端。API Key 变量必须以 `_API_KEY` 或 `_API_TOKEN` 结尾。Profile 会清除子进程继承来的常见模型服务密钥变量，再注入指定身份的密钥，减少 shell 中其他账号凭据串用。
 
-此命令支持用户管理的 API Key 和兼容环境变量的客户端。套餐和续订日期是用户维护的备注，Persona 不会声称已从服务商核验。OpenAI 已为符合条件的开源客户端提供官方 Sign in with ChatGPT 流程，可在用户明确授权后使用其 ChatGPT 套餐处理符合条件的请求；这和 API Key 计费是两种不同授权。本 CLI 尚未实现该 OAuth 流程或额度状态读取，目前配置只管理 API Key。其他厂商的网页登录套餐也不能据此转换成 API 权益。不要把 API Key 写进仓库文件或将该命令用于不受信任的可执行文件。
+此命令支持用户管理的 API Key 和兼容环境变量的客户端。套餐和续订日期是用户维护的备注，Persona 不会声称已从服务商核验。OpenAI 已为符合条件的开源客户端提供官方 Sign in with ChatGPT 流程；Persona CLI 支持把这项独立授权保存到用户选定的 Persona 身份，并为 Codex app-server 注入短期访问令牌。其他厂商的网页登录套餐尚不能据此转换成 API 权益。不要把 API Key 写进仓库文件或将该命令用于不受信任的 Codex 可执行文件。
+
+首次授权会打开系统浏览器，使用 `dynamic_agent_client` 注册后把发行的 client ID、访问令牌、轮换刷新令牌、scope 和过期时间加密保存在 Persona 凭据中。Persona 不输出令牌，不把它写入 Profile；刷新令牌轮换在本机文件锁下串行执行。重新授权需指定已有凭据，且新验证的 OIDC subject 必须匹配原记录。未授予 `chatgpt.tokens.use.direct` 或 `offline_access` 时不会保存凭据。CLI 不提供套餐额度查询，也不会在订阅授权失效时回退到 API Key 计费。
+
+```powershell
+persona ai auth chatgpt login --identity work
+```
+
+将创建时打印的凭据 UUID 与身份 UUID 写入 Profile：
+
+```toml
+[profiles.codex_plan]
+provider = "openai-chatgpt-plan"
+credential = "<identity-uuid>/<credential-uuid>/api_key"
+api_key_env = "ACCESS_TOKEN"
+model = "gpt-5-codex" # 可选，由 Codex app-server 解释
+plan = "Plus"         # 仅供用户备注
+```
+
+运行时只接受 Codex app-server 的 stdio 方式，并固定使用官方 Responses provider：
+
+```powershell
+persona ai run --profile codex_plan -- codex app-server --listen stdio://
+persona ai auth chatgpt login --identity work --credential <credential-uuid>
+```
+
+这接入的是供 IDE/客户端通过 JSON-RPC stdio 消费的 app-server，不是 Codex TUI。`model/list` 只用于展示客户端目录，不代表套餐权益；是否可用由实际请求结果决定。客户端仍应由用户安装并信任。官方规范：[Sign in with ChatGPT：开源应用](https://developers.openai.com/siwc/token-sharing-open-source/)、[Codex app-server 配置](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)。
 
 OpenAI 开源客户端接入规范：[Sign in with ChatGPT：开源应用](https://developers.openai.com/siwc/token-sharing-open-source/)。该流程需要独立授权与 scope 检查，不能把套餐名称或普通登录状态当作使用授权。
 
