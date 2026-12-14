@@ -31,8 +31,8 @@ impl SecretRef {
         let parts: Vec<&str> = raw.split('/').collect();
         if parts.len() != 3 || parts.iter().any(|p| p.trim().is_empty()) {
             bail!(
-                "invalid secret reference {raw:?} (expected IDENTITY_OR_ID/ITEM_OR_ID/FIELD, \
-                 e.g. work/deploy/api_key or <identity-uuid>/<credential-uuid>/api_key)"
+                "invalid secret reference {raw:?} (expected IDENTITY/ITEM/FIELD; identity and item \
+                 may be names or UUIDs, e.g. work/deploy/api_key or <identity-uuid>/<credential-uuid>/api_key)"
             );
         }
         Ok(Self {

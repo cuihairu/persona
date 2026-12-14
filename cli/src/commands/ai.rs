@@ -22,7 +22,7 @@ enum AiCommand {
         /// TOML profile file override.
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
-        /// NAME=IDENTITY/ITEM/FIELD bindings for direct runs.
+        /// NAME=IDENTITY/ITEM/FIELD bindings; identity and item may be names or UUIDs.
         #[arg(long = "env")]
         env: Vec<String>,
         /// The client and arguments after `--`.
@@ -152,7 +152,7 @@ pub async fn execute(args: AiArgs, config: &CliConfig) -> Result<()> {
                 ).await
             } else {
                 if env.is_empty() {
-                    bail!("provide --profile NAME or at least one --env NAME=IDENTITY/ITEM/FIELD");
+                    bail!("provide --profile NAME or at least one --env NAME=IDENTITY/ITEM/FIELD (names or UUIDs)");
                 }
                 crate::commands::secrets::run_ai_command(
                     config, &TerminalUi, &env, &[], &command,
