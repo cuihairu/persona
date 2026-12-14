@@ -12,6 +12,7 @@ use super::refs::{parse_env_assignments, resolve_ref_interactive};
 /// Spawn a child process: inherits the parent environment plus the injected resolved
 /// variables; stdio passes straight through. Kept as a separate function so the exit-code
 /// branches can be tested (bypassing execute's exit short-circuit).
+#[cfg(test)]
 pub(crate) async fn spawn_with_env(
     assignments: &[(String, String)],
     command: &[std::ffi::OsString],
