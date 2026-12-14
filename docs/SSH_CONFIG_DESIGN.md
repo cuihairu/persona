@@ -1,5 +1,7 @@
 # Persona SSH Config Provider (L2) — 设计
 
+> 产品边界：Persona 的核心仍是密码、密钥和数字身份管理。此 Provider 仅生成 OpenSSH 客户端配置；SSH 私钥与 passphrase 仍由 Persona 的密钥库/SSH Agent 负责，host、跳板机和模板配置不承载身份秘密。配置生成不得复制私钥，也不取代身份授权和审计。
+
 > 状态:已实现(数据模型 + 解析引擎 + 渲染器 + CLI)。实现细节见 crate `ssh-config/`。
 > 设计说明用于评审本分支中的 SSH 配置管理功能。
 
@@ -7,7 +9,7 @@
 
 消除多机器间 `~/.ssh/config` 的分叉与手合并:**仓库存模板 + 本机 facts,每台机自己 render**。
 
-L2 只做"生成式"接管:模板 + facts → 渲染成 ssh config 的 `Include` 片段。不接管连接路径(L3)、不发证书(L4)、不碰 vault(key 仍走 L1 agent)。
+L2 只做"生成式"接管:模板 + facts → 渲染成 ssh config 的 `Include` 片段。不接管连接路径(L3)、不发证书(L4)、不碰 vault(key 仍走 L1 agent)。这项自动化负责把已管理身份密钥的引用接到 OpenSSH；密钥本体继续留在 Persona 的安全边界内。
 
 ## 架构
 
