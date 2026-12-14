@@ -6,6 +6,9 @@ use serde::Deserialize;
 
 use crate::{config::CliConfig, utils::prompt::TerminalUi};
 
+#[path = "ai_chatgpt.rs"]
+mod ai_chatgpt;
+
 #[derive(Args)]
 pub struct AiArgs {
     #[command(subcommand)]
@@ -14,6 +17,11 @@ pub struct AiArgs {
 
 #[derive(Subcommand)]
 enum AiCommand {
+    /// Manage AI provider authentication stored in Persona identities.
+    Auth {
+        #[command(subcommand)]
+        command: AiAuthCommand,
+    },
     /// Run a client with an API key resolved from the Persona vault.
     Run {
         /// Named local profile from ~/.persona/ai-profiles.toml.
@@ -34,6 +42,28 @@ enum AiCommand {
         /// TOML profile file override.
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AiAuthCommand {
+    /// ChatGPT plan authorization for eligible open-source client usage.
+    Chatgpt {
+        #[command(subcommand)]
+        command: ChatGptAuthCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum ChatGptAuthCommand {
+    /// Sign in with ChatGPT and store the authorized plan credential in a Persona identity.
+    Login {
+        /// Persona identity name or UUID that will own the credential.
+        #[arg(long, required = true)]
+        identity: String,
+        /// Reauthorize an existing ChatGPT credential instead of registering a new client.
+        #[arg(long)]
+        credential: Option<uuid::Uuid>,
     },
 }
 
@@ -64,7 +94,14 @@ struct AiProfile {
 impl AiProfile {
     fn validate(&self, name: &str) -> Result<()> {
         validate_env_name(&self.api_key_env)?;
-        if !self.api_key_env.ends_with("_API_KEY") && !self.api_key_env.ends_with("_API_TOKEN") {
+        if self.provider == "openai-chatgpt-plan" {
+            if self.api_key_env != "ACCESS_TOKEN" {
+                bail!("profile {name:?} with provider openai-chatgpt-plan must use api_key_env = \"ACCESS_TOKEN\"");
+            }
+            if self.base_url.is_some() || self.base_url_env.is_some() || self.model_env.is_some() {
+                bail!("profile {name:?} with provider openai-chatgpt-plan uses Codex app-server settings and cannot override base_url or model_env");
+            }
+        } else if !self.api_key_env.ends_with("_API_KEY") && !self.api_key_env.ends_with("_API_TOKEN") {
             bail!("profile {name:?} api_key_env must end with _API_KEY or _API_TOKEN");
         }
         if let Some(env) = &self.base_url_env {
@@ -137,6 +174,9 @@ fn load_profiles(path: Option<PathBuf>) -> Result<(PathBuf, ProfileFile)> {
 
 pub async fn execute(args: AiArgs, config: &CliConfig) -> Result<()> {
     match args.command {
+        AiCommand::Auth { command: AiAuthCommand::Chatgpt { command: ChatGptAuthCommand::Login { identity, credential } } } => {
+            ai_chatgpt::login(config, &TerminalUi, &identity, credential).await
+        }
         AiCommand::Run { profile, config: profile_path, env, command } => {
             if let Some(name) = profile {
                 if !env.is_empty() {
@@ -146,6 +186,16 @@ pub async fn execute(args: AiArgs, config: &CliConfig) -> Result<()> {
                 let profile = profiles.profiles.get(&name)
                     .with_context(|| format!("AI profile {name:?} was not found"))?;
                 profile.validate(&name)?;
+                if profile.provider == "openai-chatgpt-plan" {
+                    return ai_chatgpt::run_profile(
+                        config,
+                        &TerminalUi,
+                        &profile.credential,
+                        profile.model.as_deref(),
+                        &command,
+                    )
+                    .await;
+                }
                 let (secret_env, plain_env) = profile.run_env()?;
                 crate::commands::secrets::run_ai_command(
                     config, &TerminalUi, &secret_env, &plain_env, &command,

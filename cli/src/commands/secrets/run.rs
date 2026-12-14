@@ -41,6 +41,33 @@ async fn spawn_with_env_and_remove(
         .with_context(|| format!("failed to spawn {}", program.to_string_lossy()))
 }
 
+pub(super) async fn run_with_resolved_env(
+    assignments: &[(String, String)],
+    removed_env: &[&str],
+    command: &[std::ffi::OsString],
+) -> Result<()> {
+    if command.is_empty() {
+        bail!("run requires a command after `--`");
+    }
+    let mut names = std::collections::HashSet::new();
+    for (name, _) in assignments {
+        if name.is_empty()
+            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            || name.starts_with(|c: char| c.is_ascii_digit())
+        {
+            bail!("invalid environment variable name {name:?}");
+        }
+        if !names.insert(name.as_str()) {
+            bail!("environment variable {name} is configured more than once");
+        }
+    }
+    let status = spawn_with_env_and_remove(assignments, removed_env, command).await?;
+    if status.success() {
+        return Ok(());
+    }
+    std::process::exit(status.code().unwrap_or(1));
+}
+
 pub(super) async fn run_command(
     config: &CliConfig,
     ui: &dyn PromptUi,

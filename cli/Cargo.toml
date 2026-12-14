@@ -22,6 +22,10 @@ persona-core = { path = "../core", features = ["remote-auth", "accounts"] }
 persona-ssh-config = { path = "../ssh-config" }
 # Connect local-machine automation HTTP endpoints (serve and desktop share the same router / three defense lines)
 persona-connect-server = { path = "../connect-server" }
+axum.workspace = true
+openidconnect = "4.1"
+subtle.workspace = true
+fs2 = "0.4"
 
 async-trait.workspace = true
 
