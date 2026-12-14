@@ -11,15 +11,15 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
-    "antd": "^6.7.1",
+    "antd": "^6.7.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@umijs/plugins": "^4.7.43",
+    "@umijs/plugins": "^4.7.45",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "umi": "^4.7.43"
+    "umi": "^4.7.45"
   }
 }
