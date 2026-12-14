@@ -40,6 +40,7 @@ enum Commands {
     Init(commands::init::InitArgs),
 
     /// Browser extension bridge (Chrome Native Messaging host)
+    #[cfg(any(feature = "browser-bridge", test))]
     Bridge(commands::bridge::BridgeArgs),
 
     /// Add a new identity
@@ -130,10 +131,12 @@ enum Commands {
     Travel(commands::travel::TravelArgs),
 
     /// Connect local automation: token management and the local HTTP listener
+    #[cfg(feature = "secrets-automation")]
     Connect(commands::connect::ConnectArgs),
 
     /// Secrets automation: resolve refs, run commands with injected env,
     /// render K8s Secret manifests, speak the Terraform external protocol
+    #[cfg(feature = "secrets-automation")]
     Secrets(commands::secrets::SecretsArgs),
 }
 
@@ -149,7 +152,10 @@ async fn main() -> Result<()> {
     // Initialize logging. Bridge host mode must keep stdout protocol-only
     // (length-prefixed NMH frames): a stray log line corrupts the frame
     // stream and the browser reports "Native host has exited".
+    #[cfg(any(feature = "browser-bridge", test))]
     let bridge_mode = matches!(cli.command, Commands::Bridge(_));
+    #[cfg(not(any(feature = "browser-bridge", test)))]
+    let bridge_mode = false;
     init_logging(cli.verbose, bridge_mode)?;
 
     // Load configuration.
@@ -183,6 +189,7 @@ async fn main() -> Result<()> {
     commands::service::init_auto_lock_from_config(config.security.auto_lock_timeout);
     let result = match cli.command {
         Commands::Init(args) => commands::init::execute(args, &config).await,
+        #[cfg(any(feature = "browser-bridge", test))]
         Commands::Bridge(args) => commands::bridge::execute(args).await,
         Commands::Add(args) => commands::add::execute(args, &config).await,
         Commands::List(args) => commands::list::execute(args, &config).await,
@@ -214,7 +221,9 @@ async fn main() -> Result<()> {
         Commands::Watchtower(args) => commands::watchtower::execute(args, &config).await,
         Commands::Passwd(args) => commands::passwd::execute(args, &config).await,
         Commands::Travel(args) => commands::travel::execute(args, &config).await,
+        #[cfg(feature = "secrets-automation")]
         Commands::Connect(args) => commands::connect::execute(args, &config).await,
+        #[cfg(feature = "secrets-automation")]
         Commands::Secrets(args) => commands::secrets::execute(args, &config).await,
         #[cfg(feature = "automation")]
         Commands::Ai(args) => commands::ai::execute(args, &config).await,
@@ -239,6 +248,7 @@ fn maybe_inject_argv0_subcommand(mut args: Vec<OsString>) -> Vec<OsString> {
     // Windows passes the extension origin as argv[1], so injection must not
     // be gated on the bare-argv shape; trailing args land in BridgeArgs'
     // trailing_var_arg browser_origin field.
+    #[cfg(any(feature = "browser-bridge", test))]
     if exe.eq_ignore_ascii_case("persona-bridge") {
         args.insert(1, OsString::from("bridge"));
         return args;
@@ -256,13 +266,16 @@ fn maybe_inject_argv0_subcommand(mut args: Vec<OsString>) -> Vec<OsString> {
 }
 
 fn command_requires_workspace(cmd: &Commands) -> bool {
+    #[cfg(any(feature = "browser-bridge", test))]
+    if matches!(cmd, Commands::Bridge(_)) {
+        return false;
+    }
     if let Commands::Ssh(args) = cmd {
         return args.requires_workspace();
     }
     !matches!(
         cmd,
         Commands::Init(_)
-            | Commands::Bridge(_)
             | Commands::Password(_)
             // suggest/context/use/shell-hook are usable in any project directory (a
             // prerequisite of shell integration): they go through

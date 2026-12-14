@@ -3,7 +3,9 @@ pub mod ai;
 pub mod add;
 pub mod auto_lock;
 pub mod backup;
+#[cfg(any(feature = "browser-bridge", test))]
 pub mod bridge;
+#[cfg(feature = "secrets-automation")]
 pub mod connect;
 pub mod context;
 pub mod credential;
@@ -20,6 +22,7 @@ pub mod passkey;
 pub mod passwd;
 pub mod password;
 pub mod remove;
+#[cfg(feature = "secrets-automation")]
 pub mod secrets;
 pub mod service;
 pub mod shell_hook;

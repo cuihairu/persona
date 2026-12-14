@@ -21,7 +21,7 @@ path = "src/main.rs"
 persona-core = { path = "../core", features = ["remote-auth", "accounts"] }
 persona-automation = { path = "../automation", optional = true }
 # Connect local-machine automation HTTP endpoints (serve and desktop share the same router / three defense lines)
-persona-connect-server = { path = "../connect-server" }
+persona-connect-server = { path = "../connect-server", optional = true }
 fs2 = { version = "0.4", optional = true }
 
 async-trait.workspace = true
@@ -119,7 +119,9 @@ persona-ssh-agent = { path = "../agents/ssh-agent" }
 
 [features]
 default = ["interactive", "automation"]
-automation = ["dep:persona-automation", "dep:fs2"]
+automation = ["dep:persona-automation", "dep:fs2", "browser-bridge", "secrets-automation"]
+browser-bridge = []
+secrets-automation = ["dep:persona-connect-server"]
 interactive = ["dialoguer"]
 json-output = []
 csv-export = ["csv"]
