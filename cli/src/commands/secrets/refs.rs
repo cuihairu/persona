@@ -10,8 +10,9 @@ use super::fields::{data_fields_of, extract_data_field, primary_secret_field};
 // Reference resolution and field extraction
 // -----------------------------------------------------------------------
 
-/// The three-segment `IDENTITY/ITEM/FIELD` reference. ITEM matches the credential `name`
-/// (unique within the same identity; duplicate names produce an ambiguity error).
+/// The three-segment `IDENTITY/ITEM/FIELD` reference. IDENTITY and ITEM may be
+/// UUIDs for stable object references or names for convenient interactive use.
+/// Name-based ITEM references must be unique within the identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SecretRef {
     pub identity: String,
@@ -30,8 +31,8 @@ impl SecretRef {
         let parts: Vec<&str> = raw.split('/').collect();
         if parts.len() != 3 || parts.iter().any(|p| p.trim().is_empty()) {
             bail!(
-                "invalid secret reference {raw:?} (expected IDENTITY/ITEM/FIELD, \
-                 e.g. work/deploy/api_key)"
+                "invalid secret reference {raw:?} (expected IDENTITY_OR_ID/ITEM_OR_ID/FIELD, \
+                 e.g. work/deploy/api_key or <identity-uuid>/<credential-uuid>/api_key)"
             );
         }
         Ok(Self {
@@ -51,34 +52,55 @@ pub(crate) async fn resolve_ref(
     service: &PersonaService,
     secret_ref: &SecretRef,
 ) -> Result<String> {
-    let identity = service
-        .get_identity_by_name(&secret_ref.identity)
-        .await
-        .map_err(|e| anyhow!("Failed to load identity: {}", e))?
-        .with_context(|| format!("Identity '{}' not found", secret_ref.identity))?;
+    let identity = if let Ok(identity_id) = secret_ref.identity.parse::<uuid::Uuid>() {
+        service
+            .get_identity(&identity_id)
+            .await
+            .map_err(|e| anyhow!("Failed to load identity: {}", e))?
+    } else {
+        service
+            .get_identity_by_name(&secret_ref.identity)
+            .await
+            .map_err(|e| anyhow!("Failed to load identity: {}", e))?
+    }
+    .with_context(|| format!("Identity '{}' not found", secret_ref.identity))?;
 
-    let credentials = service
-        .get_credentials_for_identity(&identity.id)
-        .await
-        .map_err(|e| anyhow!("Failed to load credentials: {}", e))?;
-    let matches: Vec<&Credential> = credentials
-        .iter()
-        .filter(|c| c.name == secret_ref.item)
-        .collect();
-    let credential = match matches.len() {
-        0 => anyhow::bail!(
-            "Credential '{}' not found in identity '{}'",
-            secret_ref.item,
-            secret_ref.identity
-        ),
-        1 => matches[0],
-        _ => anyhow::bail!(
-            "Credential name '{}' is ambiguous in identity '{}' ({} items share it); \
-             rename or reference by a unique name",
-            secret_ref.item,
-            secret_ref.identity,
-            matches.len()
-        ),
+    let credential = if let Ok(credential_id) = secret_ref.item.parse::<uuid::Uuid>() {
+        service
+            .get_credential(&credential_id)
+            .await
+            .map_err(|e| anyhow!("Failed to load credential: {}", e))?
+            .filter(|credential| credential.identity_id == identity.id)
+            .with_context(|| {
+                format!(
+                    "Credential '{}' not found in identity '{}'",
+                    secret_ref.item, secret_ref.identity
+                )
+            })?
+    } else {
+        let credentials = service
+            .get_credentials_for_identity(&identity.id)
+            .await
+            .map_err(|e| anyhow!("Failed to load credentials: {}", e))?;
+        let matches: Vec<&Credential> = credentials
+            .iter()
+            .filter(|c| c.name == secret_ref.item)
+            .collect();
+        match matches.len() {
+            0 => anyhow::bail!(
+                "Credential '{}' not found in identity '{}'",
+                secret_ref.item,
+                secret_ref.identity
+            ),
+            1 => matches[0].clone(),
+            _ => anyhow::bail!(
+                "Credential name '{}' is ambiguous in identity '{}' ({} items share it); \
+                 rename or reference by a unique name or credential UUID",
+                secret_ref.item,
+                secret_ref.identity,
+                matches.len()
+            ),
+        }
     };
 
     // Metadata fields are not decrypted
