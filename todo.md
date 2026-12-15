@@ -11,7 +11,8 @@
 - [x] AI 协议与 SSH 配置移入独立包，移除适配器对 `PersonaService` 的访问。刷新和客户端启动分别取值（`a4131175`）。
 - [x] 浏览器密码和 TOTP 消息处理器通过专用接口申请填写数据（`3d68df1d`）。
 - [x] OAuth 刷新与重新授权按凭据 `updated_at` 条件写回，防止旧凭据覆盖新版本；`persona-core` 回归测试 `update_credential_data_if_version_rejects_stale_provider_rotation` 验证旧版本写入冲突后新值保留。
-- [ ] 验证禁用自动化后的身份、密码和密钥管理流程，并实测撤销及跨设备并发冲突。
+- [x] 验证禁用自动化后的身份、密码和 SSH 密钥管理：`cargo check -p persona-cli --no-default-features --features interactive` 通过；该构建的 `persona --help` 不含自动化入口；临时库完成身份创建、密码条目新增与揭示、SSH 密钥生成和列出。
+- [ ] 实测凭据撤销后禁止后续使用，以及两台设备并发修改时旧版本写入被拒绝。
 - [x] 桌面填写拆分目标确认和凭据读取，取值前后均核对窗口快照（`a0c0118c`）。
 - [ ] 在 Windows 实际窗口验证目标切换后拒绝填写，包括取值过程中切换和逐字段写入时切换。
 - [ ] SSH 绑定只取公钥引用，浏览器填写只取已授权字段。验证身份或目标变化后旧绑定失效。
