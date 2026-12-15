@@ -154,6 +154,7 @@ mod nm;
 mod oidc;
 mod passkey;
 mod quickaccess;
+mod vault_fill;
 mod reveal;
 mod ssh;
 mod sync;
