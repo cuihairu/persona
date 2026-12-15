@@ -315,6 +315,57 @@ async fn update_credential_data_rejects_unknown_id() {
     assert!(err.contains("not found"), "unexpected error: {err}");
 }
 
+#[tokio::test]
+async fn update_credential_data_if_version_rejects_stale_provider_rotation() {
+    let (_db, service) = unlocked_service().await;
+    let identity = service
+        .create_identity("OAuth rotation owner".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let credential = seed_credential(
+        &service,
+        identity.id,
+        "provider credential",
+        CredentialType::Password,
+    )
+    .await;
+    let observed_version = credential.updated_at;
+    let first = CredentialData::Password(PasswordCredentialData {
+        password: "first rotated value".to_string(),
+        email: None,
+        security_questions: vec![],
+    });
+    let stale = CredentialData::Password(PasswordCredentialData {
+        password: "stale rotated value".to_string(),
+        email: None,
+        security_questions: vec![],
+    });
+
+    service
+        .update_credential_data(&credential.id, &first)
+        .await
+        .unwrap();
+    let conflict = service
+        .update_credential_data_if_version(&credential.id, &observed_version, &stale)
+        .await
+        .unwrap_err();
+    assert!(
+        conflict
+            .to_string()
+            .contains("Concurrent operation conflict"),
+        "unexpected error: {conflict}"
+    );
+    let stored = service
+        .get_credential_data(&credential.id)
+        .await
+        .unwrap()
+        .unwrap();
+    match stored {
+        CredentialData::Password(data) => assert_eq!(data.password, "first rotated value"),
+        other => panic!("unexpected credential data: {other:?}"),
+    }
+}
+
 /// Deleting a credential cascades to attachments: blob metadata disappears with the row, leaving no undecryptable orphans.
 #[tokio::test]
 async fn delete_credential_cascades_attachments() {
