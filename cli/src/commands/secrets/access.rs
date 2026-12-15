@@ -2,7 +2,7 @@
 use super::{open_unlocked, refs};
 use crate::{config::CliConfig, utils::prompt::TerminalUi};
 use anyhow::{ensure, Context, Result};
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use fs2::FileExt;
 use persona_core::{
     models::{ApiKeyData, CredentialData, CredentialType, SecurityLevel},
@@ -32,6 +32,11 @@ struct Metadata {
     refresh_token: String,
 }
 
+struct KeySnapshot {
+    data: ApiKeyData,
+    updated_at: DateTime<Utc>,
+}
+
 pub(crate) async fn api_keys(
     config: &CliConfig,
     specs: &[String],
@@ -49,15 +54,15 @@ pub(crate) async fn api_keys(
         let credential = refs::lookup(&service, &reference).await?;
         let data = read_key(&service, credential.identity_id, credential.id).await?;
         ensure!(
-            data.api_secret.is_none(),
+            data.data.api_secret.is_none(),
             "API key has additional secret material. Use a dedicated provider profile"
         );
-        keys.push((name, data.api_key));
+        keys.push((name, data.data.api_key));
     }
     Ok(keys)
 }
 
-async fn read_key(service: &PersonaService, identity: Uuid, id: Uuid) -> Result<ApiKeyData> {
+async fn read_key(service: &PersonaService, identity: Uuid, id: Uuid) -> Result<KeySnapshot> {
     ensure!(
         service
             .get_identity(&identity)
@@ -79,7 +84,10 @@ async fn read_key(service: &PersonaService, identity: Uuid, id: Uuid) -> Result<
         anyhow::bail!("missing API key payload")
     };
     ensure!(!data.api_key.is_empty(), "empty API key");
-    Ok(data)
+    Ok(KeySnapshot {
+        data,
+        updated_at: item.updated_at,
+    })
 }
 
 fn metadata(data: &ApiKeyData) -> Result<Metadata> {
@@ -101,7 +109,7 @@ fn metadata(data: &ApiKeyData) -> Result<Metadata> {
 
 pub(crate) struct LoginTarget {
     identity: Uuid,
-    existing: Option<(Uuid, Registration)>,
+    existing: Option<(Uuid, Registration, DateTime<Utc>)>,
 }
 
 pub(crate) async fn login_target(
@@ -114,13 +122,15 @@ pub(crate) async fn login_target(
     ensure!(selected.is_active, "identity unavailable");
     let identity = selected.id;
     let existing = if let Some(id) = credential {
-        let meta = metadata(&read_key(&service, identity, id).await?)?;
+        let snapshot = read_key(&service, identity, id).await?;
+        let meta = metadata(&snapshot.data)?;
         Some((
             id,
             Registration {
                 client_id: meta.client_id,
                 subject: meta.subject,
             },
+            snapshot.updated_at,
         ))
     } else {
         None
@@ -130,7 +140,7 @@ pub(crate) async fn login_target(
 
 impl LoginTarget {
     pub(crate) fn registration(&self) -> Option<&Registration> {
-        self.existing.as_ref().map(|(_, account)| account)
+        self.existing.as_ref().map(|(_, account, _)| account)
     }
     pub(crate) async fn save(
         self,
@@ -147,15 +157,16 @@ impl LoginTarget {
                 .is_some_and(|i| i.is_active),
             "identity unavailable after login"
         );
-        let id = if let Some((id, _)) = self.existing {
-            let current = metadata(&read_key(&service, self.identity, id).await?)?;
+        let id = if let Some((id, _, expected_version)) = self.existing {
+            let snapshot = read_key(&service, self.identity, id).await?;
+            let current = metadata(&snapshot.data)?;
             ensure!(
                 current.client_id == grant.account.client_id
                     && current.subject == grant.account.subject,
                 "registration changed during sign-in"
             );
             service
-                .update_credential_data(&id, &payload(grant)?)
+                .update_credential_data_if_version(&id, &expected_version, &payload(grant)?)
                 .await?
                 .id
         } else {
@@ -201,8 +212,9 @@ pub(crate) async fn access_token<F: std::future::Future<Output = Result<Grant>>>
 ) -> Result<String> {
     let service = open_unlocked(config, &TerminalUi).await?;
     let _lock = acquire_refresh_lock().await?;
-    let data = read_key(&service, identity, id).await?;
-    let meta = metadata(&data)?;
+    let snapshot = read_key(&service, identity, id).await?;
+    let data = &snapshot.data;
+    let meta = metadata(data)?;
     ensure!(
         scopes
             .iter()
@@ -213,13 +225,18 @@ pub(crate) async fn access_token<F: std::future::Future<Output = Result<Grant>>>
         .expires_at
         .is_some_and(|expiry| expiry > Utc::now() + Duration::minutes(2))
     {
-        return Ok(data.api_key);
+        return Ok(data.api_key.clone());
     }
     let account = Registration {
         client_id: meta.client_id.clone(),
         subject: meta.subject.clone(),
     };
-    let grant = renew(account, meta.refresh_token.clone(), data.permissions).await?;
+    let grant = renew(
+        account,
+        meta.refresh_token.clone(),
+        data.permissions.clone(),
+    )
+    .await?;
     ensure!(
         grant.account.client_id == meta.client_id && grant.account.subject == meta.subject,
         "registration mismatch"
@@ -230,16 +247,25 @@ pub(crate) async fn access_token<F: std::future::Future<Output = Result<Grant>>>
             .all(|scope| grant.permissions.iter().any(|p| p == scope)),
         "required permissions revoked"
     );
-    let latest = metadata(&read_key(&service, identity, id).await?)?;
-    ensure!(
-        latest.refresh_token == meta.refresh_token
-            && latest.client_id == meta.client_id
-            && latest.subject == meta.subject,
-        "credential changed during renewal"
-    );
+    let latest = read_key(&service, identity, id).await?;
+    if latest.updated_at != snapshot.updated_at {
+        ensure!(
+            latest
+                .data
+                .expires_at
+                .is_some_and(|expiry| expiry > Utc::now() + Duration::minutes(2)),
+            "credential changed on another device while the provider token was renewing"
+        );
+        let latest_meta = metadata(&latest.data)?;
+        ensure!(
+            latest_meta.client_id == meta.client_id && latest_meta.subject == meta.subject,
+            "provider account changed on another device during renewal"
+        );
+        return Ok(latest.data.api_key);
+    }
     let token = grant.access_token.clone();
     service
-        .update_credential_data(&id, &payload(grant)?)
+        .update_credential_data_if_version(&id, &snapshot.updated_at, &payload(grant)?)
         .await?;
     Ok(token)
 }

@@ -106,6 +106,42 @@ impl PersonaService {
         credential_id: &Uuid,
         credential_data: &CredentialData,
     ) -> Result<Credential> {
+        self.update_credential_data_versioned_as(
+            principal,
+            ctx,
+            credential_id,
+            credential_data,
+            None,
+        )
+        .await
+    }
+
+    /// Replace a credential payload only if it still has the version observed
+    /// before a long-running external operation, such as OAuth refresh.
+    pub async fn update_credential_data_if_version(
+        &self,
+        credential_id: &Uuid,
+        expected_updated_at: &chrono::DateTime<chrono::Utc>,
+        credential_data: &CredentialData,
+    ) -> Result<Credential> {
+        self.update_credential_data_versioned_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            credential_id,
+            credential_data,
+            Some(expected_updated_at),
+        )
+        .await
+    }
+
+    async fn update_credential_data_versioned_as(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+        credential_data: &CredentialData,
+        expected_updated_at: Option<&chrono::DateTime<chrono::Utc>>,
+    ) -> Result<Credential> {
         // The lock gate stays first: a locked vault refuses the operation
         // outright, even for an id that does not exist (no existence oracle).
         if matches!(principal, AuthzPrincipal::LocalSession) {
@@ -138,6 +174,12 @@ impl PersonaService {
                 PersonaError::InvalidInput(format!("credential {credential_id} not found"))
             })?;
         let existing = credential.clone();
+        if expected_updated_at.is_some_and(|version| version != &existing.updated_at) {
+            return Err(PersonaError::ConcurrentConflict(
+                "credential changed while an external authorization operation was running".into(),
+            )
+            .into());
+        }
 
         let plaintext = credential_data.to_bytes().map_err(|e| {
             PersonaError::CryptographicError(format!("Failed to serialize credential data: {}", e))
@@ -169,7 +211,22 @@ impl PersonaService {
         }
         credential.touch();
 
-        let updated = self.credential_repo.update(&credential).await?;
+        let updated = if let Some(version) = expected_updated_at {
+            if !self
+                .credential_repo
+                .update_payload_if_version(&credential, version)
+                .await?
+            {
+                return Err(PersonaError::ConcurrentConflict(
+                    "credential changed while an external authorization operation was running"
+                        .into(),
+                )
+                .into());
+            }
+            credential.clone()
+        } else {
+            self.credential_repo.update(&credential).await?
+        };
         self.record_credential_history(ChangeType::Updated, Some(&existing), Some(&updated), None)
             .await;
         // Sync payload = a sealed full item snapshot (same as create; the same item key).

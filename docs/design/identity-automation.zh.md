@@ -73,7 +73,7 @@ cargo build -p persona-cli --no-default-features --features interactive
 | [浏览器填写接口](../../cli/src/commands/bridge/vault_fill.rs) | 执行使用权限、身份、类型和来源检查，按协议返回填写字段或一次性验证码 |
 | [桌面填写接口](../../desktop/src-tauri/src/commands/vault_fill.rs) | 校验使用权限和条目类型，只返回用户名和密码。Quick Access 在取值前后校验确认过的窗口快照，注入时逐字段复核 |
 
-这些边界在同一进程内执行。当前刷新使用本机文件锁并在写回前重读凭据，跨设备并发写入的版本检查仍需跟踪，见 [TODO](../../todo.md)。
+这些边界在同一进程内执行。刷新使用本机文件锁协调同机进程，并由密码箱按凭据版本执行原子条件写入。另一设备先更新时，旧刷新结果会冲突退出；若已存在同一账号的新鲜令牌，则使用该令牌。并发冲突的实际验收仍需跟踪，见 [TODO](../../todo.md)。
 
 ### 最小绑定模型
 
