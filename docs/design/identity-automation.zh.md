@@ -55,7 +55,25 @@ flowchart TD
 
 例如，启动模型客户端只需要短期访问令牌。刷新流程另行申请该条目的轮换权限，用原版本号提交新令牌，密码箱检查归属与版本后原子替换。客户端启动器不能读取刷新令牌。新增模型厂商只扩展适配器，密码箱无需识别 Codex 命令或厂商端点。
 
-**迁移现状**。当前功能分支的 `ai_chatgpt.rs` 仍直接解锁并读写完整条目。拆分进度见 [TODO](../../todo.md)。验收时应能单独构建密码箱，在未安装任何适配器的环境中完成身份及凭据管理，并能用模拟接口运行适配器而无需打开真实保险库。
+### 代码边界与构建方式（2026-12-15）
+
+默认 CLI 保留所有入口。仅使用交互式密码箱时，在仓库根目录执行以下命令。
+
+```sh
+cargo build -p persona-cli --no-default-features --features interactive
+```
+
+此构建保留身份、密码、密钥、SSH Agent 等管理能力，排除 `ai`、`ssh config`、`bridge`、`connect` 和 `secrets`。可按需增加 `browser-bridge` 或 `secrets-automation`。默认的 `automation` 同时启用两者及 AI、SSH 配置。开关作用于 CLI，不控制桌面程序。
+
+| 模块 | 职责 |
+|---|---|
+| [persona-automation](../../automation/src/lib.rs) | 解析 Profile、处理 OAuth 协议、启动客户端和生成 SSH 配置。只依赖仓库中的 SSH 配置包及外部库 |
+| [CLI 装配](../../cli/src/commands/ai.rs) | 按动作连接两层，分别交付普通 API Key、短期访问令牌或授权注册信息 |
+| [凭据访问](../../cli/src/commands/secrets/access.rs) | 检查身份、条目归属和类型，处理加密存取。通过回调把轮换所需信息交给服务商协议实现 |
+| [浏览器填写接口](../../cli/src/commands/bridge/vault_fill.rs) | 执行使用权限、身份、类型和来源检查，按协议返回填写字段或一次性验证码 |
+| [桌面填写接口](../../desktop/src-tauri/src/commands/vault_fill.rs) | 校验使用权限和条目类型，只返回用户名和密码。Quick Access 在取值前后校验确认过的窗口快照，注入时逐字段复核 |
+
+这些边界在同一进程内执行。当前刷新使用本机文件锁并在写回前重读凭据，跨设备并发写入的版本检查仍需跟踪，见 [TODO](../../todo.md)。
 
 ### 最小绑定模型
 

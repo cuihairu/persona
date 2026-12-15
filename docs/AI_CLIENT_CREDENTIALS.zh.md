@@ -9,7 +9,7 @@ persona ai run --env OPENAI_API_KEY=work/OpenAI/api_key -- codex
 persona ai run --env ANTHROPIC_API_KEY=personal/Claude/api_key -- claude
 ```
 
-可以重复 `--env NAME=IDENTITY/ITEM/FIELD` 传入多个变量。身份和条目段都接受名称或 UUID；自动化 Profile 建议使用身份 UUID 与凭据 UUID，避免重命名后失效。名称引用要求身份名可匹配、凭据名在身份内唯一。引用无效、缺少字段、身份不可用或 Vault 锁定时，命令失败并且不启动客户端。
+可以重复 `--env NAME=IDENTITY/ITEM/api_key` 传入多个变量。普通 AI 注入只接受 API Key 条目的 `api_key` 字段，变量名须以 `_API_KEY` 或 `_API_TOKEN` 结尾。OAuth 条目需使用专用套餐 Profile。身份和条目段都接受名称或 UUID，建议使用 UUID 避免重命名后失效。凭据名在身份内必须唯一。身份或条目停用、引用无效或解锁失败时不启动客户端。
 
 稳定引用示例：`persona ai run --env OPENAI_API_KEY=<identity-uuid>/<credential-uuid>/api_key -- codex`。可用 `persona credential list --identity <name> --format json` 查看条目 ID 与所属身份 ID；`persona credential show --id <credential-uuid>` 也会显示这两个 ID。
 
