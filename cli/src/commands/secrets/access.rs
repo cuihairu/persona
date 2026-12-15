@@ -8,6 +8,7 @@ use persona_core::{
     models::{ApiKeyData, CredentialData, CredentialType, SecurityLevel},
     Identity, PersonaService,
 };
+use serde::{Deserialize, Serialize};
 pub(crate) struct Registration {
     pub client_id: String,
     pub subject: String,
@@ -19,7 +20,6 @@ pub(crate) struct Grant {
     pub permissions: Vec<String>,
     pub expires_at: chrono::DateTime<Utc>,
 }
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use uuid::Uuid;
@@ -49,11 +49,8 @@ pub(crate) async fn api_keys(
         let credential = refs::lookup(&service, &reference).await?;
         let data = read_key(&service, credential.identity_id, credential.id).await?;
         ensure!(
-            data.api_secret
-                .as_deref()
-                .and_then(|s| serde_json::from_str::<Metadata>(s).ok())
-                .is_none(),
-            "use a plan profile for OAuth credentials"
+            data.api_secret.is_none(),
+            "API key has additional secret material. Use a dedicated provider profile"
         );
         keys.push((name, data.api_key));
     }
