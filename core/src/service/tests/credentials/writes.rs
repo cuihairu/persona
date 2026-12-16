@@ -484,6 +484,35 @@ async fn soft_delete_hides_but_retains_attachments() {
         .retrieve_attachment(&attachment_id, true)
         .await
         .is_err());
+
+    let mut expired = service
+        .credential_repo
+        .find_by_id(&credential.id)
+        .await
+        .unwrap()
+        .unwrap();
+    expired.deleted_at = Some(chrono::Utc::now() - chrono::Duration::days(31));
+    service.credential_repo.update(&expired).await.unwrap();
+    assert_eq!(service.purge_expired_credential_trash().await.unwrap(), 1);
+    assert!(service
+        .credential_repo
+        .find_by_id(&credential.id)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(service
+        .attachment_manager
+        .as_ref()
+        .unwrap()
+        .list_all_for_credential(&credential.id)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(service
+        .get_entity_history(crate::models::EntityType::Credential, &credential.id)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 /// Both branches of delete_credential: an existing credential returns true and writes a
@@ -553,6 +582,49 @@ async fn soft_deleted_credential_is_hidden_but_retains_ciphertext() {
     assert!(stored.deleted_at.is_some());
     assert_eq!(stored.encrypted_data, credential.encrypted_data);
     assert_eq!(stored.wrapped_item_key, credential.wrapped_item_key);
+}
+
+#[tokio::test]
+async fn soft_delete_upgrades_legacy_ciphertext_for_reversible_sync() {
+    let (_db, service) = unlocked_service().await;
+    let identity = service
+        .create_identity("Legacy trash".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let credential = seed_credential(
+        &service,
+        identity.id,
+        "Legacy login",
+        CredentialType::Password,
+    )
+    .await;
+    let expected = CredentialData::Password(PasswordCredentialData {
+        password: "legacy-secret".to_string(),
+        email: None,
+        security_questions: vec![],
+    });
+    let mut legacy = credential;
+    legacy.encrypted_data = service
+        .get_master_encryption_service()
+        .unwrap()
+        .encrypt(&expected.to_bytes().unwrap())
+        .unwrap();
+    legacy.wrapped_item_key = None;
+    service.credential_repo.update(&legacy).await.unwrap();
+
+    assert!(service.delete_credential(&legacy.id).await.unwrap());
+    let stored = service
+        .credential_repo
+        .find_by_id(&legacy.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.wrapped_item_key.is_some());
+    assert!(service.sync_put_payload_for(&stored).await.is_some());
+    assert_eq!(
+        service.decrypt_credential(&stored).unwrap().to_bytes().unwrap(),
+        expected.to_bytes().unwrap()
+    );
 }
 
 /// Sync capture seam: after attach(Some), credential writes hand a Put to the capture impl; after

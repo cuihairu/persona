@@ -1,6 +1,6 @@
+use crate::Result;
 use crate::models::{Attachment, AttachmentChunk};
 use crate::storage::{AttachmentRepository, FileSystem};
-use crate::Result;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -143,6 +143,12 @@ impl AttachmentManager {
     /// List attachments for a credential
     pub async fn list_for_credential(&self, credential_id: &Uuid) -> Result<Vec<Attachment>> {
         self.repository.find_by_credential(credential_id).await
+    }
+
+    /// List every attachment row for permanent purge, including inactive
+    /// metadata whose blob may still be present on disk.
+    pub async fn list_all_for_credential(&self, credential_id: &Uuid) -> Result<Vec<Attachment>> {
+        self.repository.find_all_by_credential(credential_id).await
     }
 
     /// Distinct credential ids carrying at least one active attachment

@@ -96,6 +96,28 @@ impl AttachmentRepository {
             .collect()
     }
 
+    /// Find active and inactive attachment rows so permanent credential
+    /// deletion can remove every backing blob and chunk.
+    pub async fn find_all_by_credential(&self, credential_id: &Uuid) -> Result<Vec<Attachment>> {
+        let query = r#"
+            SELECT id, credential_id, filename, mime_type, size,
+                   storage_path, content_hash, is_encrypted, encryption_key_id,
+                   chunk_count, chunk_size, tags, metadata,
+                   created_at, updated_at, last_accessed, is_active
+            FROM attachments WHERE credential_id = ? ORDER BY created_at DESC
+        "#;
+        let rows = sqlx::query(query)
+            .bind(credential_id.to_string())
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(|e| {
+                PersonaError::Database(format!("Failed to find all credential attachments: {e}"))
+            })?;
+        rows.into_iter()
+            .map(|row| self.row_to_attachment(row))
+            .collect()
+    }
+
     /// Distinct credential ids carrying at least one active attachment —
     /// the popup's Documents sidebar bucket counts these. Deliberately a
     /// device-local fact: attachment blobs do not ride the sync oplog (v1),

@@ -120,8 +120,26 @@ impl PersonaService {
             .into_iter()
             .filter(|credential| credential.identity_id == *id)
         {
-            if let Some(manager) = self.attachment_manager.as_ref() {
-                for attachment in manager.list_for_credential(&credential.id).await? {
+            let attachment_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM attachments WHERE credential_id = ?")
+                    .bind(credential.id.to_string())
+                    .fetch_one(self.db.pool())
+                    .await
+                    .map_err(|e| PersonaError::Database(e.to_string()))?;
+            if attachment_count > 0 {
+                let manager = self.attachment_manager.as_ref().ok_or_else(|| {
+                    PersonaError::Io(format!(
+                        "attachment storage must be initialized before deleting identity {id}"
+                    ))
+                })?;
+                let attachments = manager.list_all_for_credential(&credential.id).await?;
+                if attachments.len() as i64 != attachment_count {
+                    return Err(PersonaError::Database(format!(
+                        "attachment rows changed while deleting identity {id}"
+                    ))
+                    .into());
+                }
+                for attachment in attachments {
                     manager.delete(&attachment.id).await?;
                 }
             }

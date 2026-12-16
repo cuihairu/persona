@@ -7,6 +7,85 @@ impl PersonaService {
             .await
     }
 
+    /// Permanently remove entries whose 30-day recycle-bin retention elapsed.
+    /// Call this before listing the trash or restoring an entry. If attachment
+    /// storage is not initialized while a purged entry owns blobs, fail closed
+    /// and keep the credential row so the purge can be retried later.
+    pub async fn purge_expired_credential_trash(&self) -> Result<usize> {
+        self.ensure_unlocked()?;
+        self.touch_activity();
+        let cutoff = chrono::Utc::now() - chrono::Duration::days(30);
+        let expired = self
+            .credential_repo
+            .list_all()
+            .await?
+            .into_iter()
+            .filter(|credential| {
+                credential
+                    .deleted_at
+                    .is_some_and(|deleted_at| deleted_at <= cutoff)
+            })
+            .collect::<Vec<_>>();
+
+        let mut purged = 0;
+        for credential in expired {
+            let attachment_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM attachments WHERE credential_id = ?")
+                    .bind(credential.id.to_string())
+                    .fetch_one(self.db.pool())
+                    .await
+                    .map_err(|e| PersonaError::Database(e.to_string()))?;
+            if attachment_count > 0 {
+                let manager = self.attachment_manager.as_ref().ok_or_else(|| {
+                    PersonaError::Io(format!(
+                        "attachment storage must be initialized before purging credential {}",
+                        credential.id
+                    ))
+                })?;
+                let attachments = manager.list_all_for_credential(&credential.id).await?;
+                if attachments.len() as i64 != attachment_count {
+                    return Err(PersonaError::Database(format!(
+                        "attachment rows changed while purging credential {}",
+                        credential.id
+                    ))
+                    .into());
+                }
+                for attachment in attachments {
+                    manager.delete(&attachment.id).await?;
+                }
+            }
+
+            let _ = self
+                .audit_repo
+                .clear_credential_reference(&credential.id)
+                .await?;
+            self.change_history_repo
+                .delete_entity_history(crate::models::EntityType::Credential, &credential.id)
+                .await?;
+            if self.credential_repo.delete(&credential.id).await? {
+                self.capture_sync(
+                    credential.id,
+                    ItemKind::Credential,
+                    OpType::Delete,
+                    None,
+                    None,
+                )
+                .await;
+                self.log_audit(
+                    AuditAction::CredentialDeleted,
+                    ResourceType::Credential,
+                    true,
+                    Some(credential.id),
+                    Some(credential.identity_id),
+                    None,
+                )
+                .await;
+                purged += 1;
+            }
+        }
+        Ok(purged)
+    }
+
     /// Principal-aware delete (`V1-AUTHZ-004`): the ruling judges the row's
     /// concrete target before any cascade starts, so a refusal leaves the
     /// credential, its attachments and its audit references untouched.
@@ -42,6 +121,19 @@ impl PersonaService {
         // A normal delete is a reversible lifecycle transition. Keep the
         // ciphertext, wrapped item key, history and attachment bodies intact.
         let mut trashed = existing.clone();
+        if trashed.wrapped_item_key.is_none() {
+            // Pre-item-key credentials cannot be represented in the sync
+            // snapshot envelope yet. Upgrade their existing ciphertext in
+            // place (the secret plaintext stays inside Core) so soft deletion
+            // still propagates as a reversible Put rather than a hard tombstone.
+            let plaintext = self.decrypt_credential(&existing)?.to_bytes()?;
+            let master = self.get_master_encryption_service()?;
+            let envelope = KeyHierarchy::new(master)
+                .encrypt_with_new_item_key_revealed(&plaintext)?
+                .0;
+            trashed.encrypted_data = envelope.ciphertext;
+            trashed.wrapped_item_key = Some(envelope.wrapped_key);
+        }
         trashed.deleted_at = Some(chrono::Utc::now());
         trashed.touch();
         self.credential_repo.update(&trashed).await?;
