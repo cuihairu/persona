@@ -368,7 +368,12 @@ async fn update_credential_data_if_version_rejects_stale_provider_rotation() {
 
 #[tokio::test]
 async fn update_credential_data_if_version_rejects_second_device_stale_write() {
-    let (db, device_a) = unlocked_service().await;
+    let directory = tempfile::tempdir().unwrap();
+    let db_path = directory.path().join("two-device-stale-write.vault");
+    let db_a = Database::from_file(&db_path).await.unwrap();
+    db_a.migrate().await.unwrap();
+    let mut device_a = PersonaService::new(db_a.clone()).await.unwrap();
+    device_a.initialize_user("master-pin").await.unwrap();
     let identity = device_a
         .create_identity("Concurrent device owner".to_string(), IdentityType::Personal)
         .await
@@ -384,7 +389,9 @@ async fn update_credential_data_if_version_rejects_second_device_stale_write() {
     // A second service instance represents another unlocked device. Both
     // sessions observe the same row version before either attempts its write.
     let observed_by_device_b = credential.updated_at;
-    let mut device_b = PersonaService::new(db.clone()).await.unwrap();
+    let db_b = Database::from_file(&db_path).await.unwrap();
+    db_b.migrate().await.unwrap();
+    let mut device_b = PersonaService::new(db_b).await.unwrap();
     device_b.authenticate_user("master-pin").await.unwrap();
 
     let device_a_value = CredentialData::Password(PasswordCredentialData {

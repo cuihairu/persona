@@ -13,7 +13,7 @@
 - [x] OAuth 刷新与重新授权按凭据 `updated_at` 条件写回，防止旧凭据覆盖新版本；`persona-core` 回归测试 `update_credential_data_if_version_rejects_stale_provider_rotation` 验证旧版本写入冲突后新值保留。
 - [x] 验证禁用自动化后的身份、密码和 SSH 密钥管理：`cargo check -p persona-cli --no-default-features --features interactive` 通过；该构建的 `persona --help` 不含自动化入口；临时库完成身份创建、密码条目新增与揭示、SSH 密钥生成和列出。
 - [x] 凭据停用后，核心揭示/复制/填充入口拒绝旧引用；SSH Agent 在列出公钥与签名前重查凭据和身份状态，停用的凭据或身份均不可继续使用。`persona-core` 定向回归通过；`cargo test --locked -p persona-ssh-agent` 86 个单元测试与 7 个协议测试通过，其中覆盖缓存密钥撤销后隐藏及拒绝签名。
-- [ ] 实测两台设备并发修改时旧版本写入被拒绝。已补两个独立 `PersonaService` 会话共享保险库的并发回归 `update_credential_data_if_version_rejects_second_device_stale_write`（定向测试通过）；真实双设备同步验收仍待完成。
+- [ ] 实测两台设备并发修改时旧版本写入被拒绝。已补两个独立 `PersonaService` 实例/SQLite 连接池通过磁盘保险库模拟并发的回归 `update_credential_data_if_version_rejects_second_device_stale_write`；真实设备经同步协议并发修改的验收仍待完成。
 - [x] 桌面填写拆分目标确认和凭据读取，取值前后均核对窗口快照（`a0c0118c`）。
 - [ ] 在 Windows 实际窗口验证目标切换后拒绝填写，包括取值过程中切换和逐字段写入时切换。测试套件现已能编译；逐字段切换用例在当前会话运行 30 秒未触发 `HOOK_PAUSED`，需在可前置测试窗口的交互桌面完成验收。
 - [x] SSH Agent 绑定仅保存身份 UUID、凭据 UUID 和目标主机，不存密钥材料；列出公钥时复核身份绑定及保险库活动状态，签名请求在协议提供目标后再校验精确主机。每次请求刷新绑定，身份/目标变更、绑定删除或配置文件失效都会拒绝旧绑定。OpenSSH `REQUEST_IDENTITIES` 报文不含目标主机，因此目标限制在签名请求核验；Agent 全套测试 86+7 通过，覆盖身份/目标不符及修改/删除绑定后的拒绝。
