@@ -16,7 +16,7 @@
 - [ ] 实测两台设备并发修改时旧版本写入被拒绝。已补两个独立 `PersonaService` 会话共享保险库的并发回归 `update_credential_data_if_version_rejects_second_device_stale_write`（定向测试通过）；真实双设备同步验收仍待完成。
 - [x] 桌面填写拆分目标确认和凭据读取，取值前后均核对窗口快照（`a0c0118c`）。
 - [ ] 在 Windows 实际窗口验证目标切换后拒绝填写，包括取值过程中切换和逐字段写入时切换。测试套件现已能编译；逐字段切换用例在当前会话运行 30 秒未触发 `HOOK_PAUSED`，需在可前置测试窗口的交互桌面完成验收。
-- [x] SSH Agent 绑定仅保存身份 UUID、凭据 UUID 和目标主机，不存密钥材料；列出公钥时复核身份绑定及保险库活动状态，签名请求在协议提供目标后再校验精确主机。每次请求刷新绑定，身份、目标变更或绑定文件失效都会拒绝旧绑定。OpenSSH `REQUEST_IDENTITIES` 报文不含目标主机，因此目标限制在签名请求核验；Agent 全套测试 86+7 通过，覆盖身份/目标不符、修改目标配置后旧目标失效。
+- [x] SSH Agent 绑定仅保存身份 UUID、凭据 UUID 和目标主机，不存密钥材料；列出公钥时复核身份绑定及保险库活动状态，签名请求在协议提供目标后再校验精确主机。每次请求刷新绑定，身份/目标变更、绑定删除或配置文件失效都会拒绝旧绑定。OpenSSH `REQUEST_IDENTITIES` 报文不含目标主机，因此目标限制在签名请求核验；Agent 全套测试 86+7 通过，覆盖身份/目标不符及修改/删除绑定后的拒绝。
 - [x] 浏览器填写只返回已授权字段：来源、条目类型、当前身份及用户手势均受检查；银行卡 CVV 不返回，高安全密码不会因关闭手势策略而绕过重新认证。`cargo test -p persona-cli --bin persona commands::bridge::tests::fill::` 5/5 通过。
 - [x] SSH 配置生效：Windows 上用 `interactive,automation` 构建 CLI，渲染示例配置后由系统 OpenSSH `ssh -G` 解析 `dev` 与 `gitlab-tunneled`；确认 `HostName`、`User`、`Port`、`IdentityFile`、`ProxyCommand` 和默认项正确。示例中的隧道主机名改从 `ssh-machine.toml` 的 `hostvars` 读取；`cargo test --locked -p persona-ssh-config` 17 项通过。
 - [x] Chromium 扩展 TypeScript 检查：`pnpm install --frozen-lockfile --filter persona-chromium-extension...` 后，`pnpm --filter persona-chromium-extension run typecheck` 通过。

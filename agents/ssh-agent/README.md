@@ -105,9 +105,10 @@ target_host = "git.example.com"
 
 The agent re-reads these bindings before advertising a public key and before
 each signature. A signature requires the bound identity and exact target host
-to match; a changed or missing policy file fails closed. The vault is checked
-on each request to ensure the credential still belongs to the identity and
-both records remain active.
+to match. Removing a binding invalidates the cached key instead of widening it
+to unrestricted use; a missing or invalid policy file also fails closed. The
+vault is checked on each request to ensure the credential still belongs to the
+identity and both records remain active.
 
 ## Environment Variables
 

@@ -7,7 +7,7 @@
 
 use crate::is_host_in_known_hosts;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -27,6 +27,9 @@ pub(super) struct PolicyState {
     pub(super) signature_timestamps: Vec<Instant>,
     pub(super) key_usage: HashMap<Uuid, KeyUsageState>,
     pub(super) host_usage: HashMap<String, HostUsageState>,
+    /// A removed binding must not silently turn a cached key into an
+    /// unrestricted key. Rebinding explicitly clears this tombstone.
+    pub(super) invalidated_bindings: HashSet<Uuid>,
 }
 
 #[derive(Debug)]
@@ -116,12 +119,32 @@ impl PolicyEnforcer {
         }
         let content = std::fs::read_to_string(path)?;
         let policy: SigningPolicy = toml::from_str(&content)?;
+        let previous: HashSet<Uuid> = self
+            .policy
+            .key_bindings
+            .keys()
+            .filter_map(|id| Uuid::parse_str(id).ok())
+            .collect();
+        let current: HashSet<Uuid> = policy
+            .key_bindings
+            .keys()
+            .filter_map(|id| Uuid::parse_str(id).ok())
+            .collect();
+        for removed in previous.difference(&current) {
+            self.state.invalidated_bindings.insert(*removed);
+        }
+        for rebound in &current {
+            self.state.invalidated_bindings.remove(rebound);
+        }
         self.policy.key_bindings = policy.key_bindings;
         Ok(())
     }
 
     /// Check the identity half of a binding when the agent advertises keys.
     pub fn key_identity_binding_matches(&self, credential_id: &Uuid, identity_id: &Uuid) -> bool {
+        if self.state.invalidated_bindings.contains(credential_id) {
+            return false;
+        }
         let Some(binding) = self.policy.key_bindings.get(&credential_id.to_string()) else {
             return true;
         };
@@ -135,6 +158,9 @@ impl PolicyEnforcer {
         identity_id: &Uuid,
         hostname: Option<&str>,
     ) -> bool {
+        if self.state.invalidated_bindings.contains(credential_id) {
+            return false;
+        }
         let Some(binding) = self.policy.key_bindings.get(&credential_id.to_string()) else {
             return true;
         };

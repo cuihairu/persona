@@ -41,6 +41,14 @@ fn key_binding_reloads_and_invalidates_changed_targets() {
 
     std::fs::remove_file(&path).unwrap();
     assert!(enforcer.refresh_key_bindings().is_err());
+    std::fs::write(&path, "[global]\nrequire_confirm = false\n").unwrap();
+    enforcer.refresh_key_bindings().unwrap();
+    assert!(!enforcer.key_identity_binding_matches(&credential_id, &identity_id));
+    assert!(!enforcer.key_target_binding_matches(
+        &credential_id,
+        &identity_id,
+        Some("github.com")
+    ));
 }
 
 #[test]
