@@ -31,7 +31,14 @@ struct Request {
     }
 };
 
-enum class BusinessOperation { IdentityList, CredentialList, TotpCode, CredentialCreate };
+enum class BusinessOperation { IdentityList, CredentialList, TotpCode, CredentialCreate, GeneratePassword };
+
+void Wipe(std::string &value)
+{
+    volatile char *bytes = value.empty() ? nullptr : value.data();
+    for (size_t i = 0; i < value.size(); ++i) bytes[i] = 0;
+    value.clear();
+}
 
 struct BusinessRequest {
     BusinessOperation operation;
@@ -44,10 +51,8 @@ struct BusinessRequest {
     explicit BusinessRequest(BusinessOperation operation) : operation(operation) {}
     ~BusinessRequest()
     {
-        volatile char *bytes = payload.empty() ? nullptr : payload.data();
-        for (size_t i = 0; i < payload.size(); ++i) {
-            bytes[i] = 0;
-        }
+        Wipe(payload);
+        Wipe(result);
     }
 };
 
@@ -193,18 +198,15 @@ void ExecuteBusiness(napi_env, void *data)
         case BusinessOperation::CredentialCreate:
             json = persona_credential_create_mobile(request.payload.c_str());
             break;
+        case BusinessOperation::GeneratePassword:
+            json = persona_generate_password(request.payload.c_str());
+            break;
     }
     if (json == nullptr) {
         request.result = R"({"ok":false,"error":"Native bridge returned null"})";
         return;
     }
-    if (!request.payload.empty()) {
-        volatile char *bytes = request.payload.data();
-        for (size_t i = 0; i < request.payload.size(); ++i) {
-            bytes[i] = 0;
-        }
-        request.payload.clear();
-    }
+    Wipe(request.payload);
     request.result = json;
     persona_free_string(const_cast<char *>(json));
 }
@@ -219,6 +221,7 @@ void CompleteBusiness(napi_env env, napi_status status, void *data)
     } else {
         napi_create_string_utf8(env, request->result.data(), request->result.size(), &value);
     }
+    Wipe(request->result);
     napi_resolve_deferred(env, request->deferred, value);
     napi_delete_async_work(env, request->work);
 }
@@ -235,7 +238,8 @@ napi_value QueueBusiness(napi_env env, napi_callback_info info)
     constexpr size_t expected = operation == BusinessOperation::IdentityList ? 0 : 1;
     bool valid = count == expected;
     if constexpr (expected == 1) {
-        if constexpr (operation == BusinessOperation::CredentialCreate) {
+        if constexpr (operation == BusinessOperation::CredentialCreate ||
+                      operation == BusinessOperation::GeneratePassword) {
             valid = valid && ReadString(env, args[0], request->payload) && !request->payload.empty();
         } else {
             valid = valid && ReadString(env, args[0], request->id) && !request->id.empty();
@@ -276,6 +280,7 @@ napi_value Init(napi_env env, napi_value exports)
         {"listCredentials", nullptr, QueueBusiness<BusinessOperation::CredentialList>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"totpCode", nullptr, QueueBusiness<BusinessOperation::TotpCode>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"createCredential", nullptr, QueueBusiness<BusinessOperation::CredentialCreate>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"generatePassword", nullptr, QueueBusiness<BusinessOperation::GeneratePassword>, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
     return exports;

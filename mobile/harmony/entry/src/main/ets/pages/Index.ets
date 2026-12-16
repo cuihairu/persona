@@ -1,4 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import {
   CredentialSummary,
   CustomCredentialType,
@@ -45,6 +46,13 @@ struct Index {
   @State entryUsername: string = '';
   @State entryUrl: string = '';
   @State entryPassword: string = '';
+  @State generatorOpen: boolean = false;
+  @State generatorLength: string = '16';
+  @State generatorLowercase: boolean = true;
+  @State generatorUppercase: boolean = true;
+  @State generatorNumbers: boolean = true;
+  @State generatorSymbols: boolean = true;
+  @State generatedPassword: string = '';
   private dbPath: string = '';
   private timer: number = -1;
   private visible: boolean = false;
@@ -172,6 +180,8 @@ struct Index {
     this.entryUsername = '';
     this.entryUrl = '';
     this.entryPassword = '';
+    this.generatedPassword = '';
+    this.generatorOpen = false;
   }
 
   private async loadIdentities(): Promise<void> {
@@ -273,6 +283,55 @@ struct Index {
     }
   }
 
+  private async generatePassword(): Promise<void> {
+    if (this.busy) return;
+    const length = Number.parseInt(this.generatorLength, 10);
+    if (!Number.isFinite(length) || length < 4 || length > 256) {
+      this.status = '密码长度需在 4 到 256 之间';
+      this.generatedPassword = '';
+      return;
+    }
+    if (!this.generatorLowercase && !this.generatorUppercase && !this.generatorNumbers && !this.generatorSymbols) {
+      this.status = '至少选择一种字符';
+      this.generatedPassword = '';
+      return;
+    }
+    this.busy = true;
+    this.generatedPassword = '';
+    this.status = '正在生成密码…';
+    try {
+      const passwords = await PersonaBridge.generatePassword(JSON.stringify({
+        length,
+        include_lowercase: this.generatorLowercase,
+        include_uppercase: this.generatorUppercase,
+        include_numbers: this.generatorNumbers,
+        include_symbols: this.generatorSymbols,
+        pronounceable: false,
+        count: 1
+      }));
+      this.generatedPassword = passwords[0] ?? '';
+      this.status = this.generatedPassword.length > 0 ? '密码已生成' : '密码生成失败';
+    } catch (error) {
+      this.status = `密码生成失败：${String(error)}`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async copyGeneratedPassword(): Promise<void> {
+    if (this.generatedPassword.length === 0 || this.busy) return;
+    this.busy = true;
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      await board.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.generatedPassword));
+      this.status = '密码已复制';
+    } catch {
+      this.status = '复制失败';
+    } finally {
+      this.busy = false;
+    }
+  }
+
   private credentialTypeLabel(value: string | CustomCredentialType): string {
     if (typeof value === 'string') {
       return value;
@@ -286,6 +345,10 @@ struct Index {
       if (this.unlocked) {
         Row({ space: 8 }) {
           Text('Persona').fontSize(22).fontWeight(FontWeight.Medium).layoutWeight(1)
+          Button(this.generatorOpen ? '关闭生成器' : '密码生成器').enabled(!this.busy).onClick(() => {
+            this.generatorOpen = !this.generatorOpen;
+            this.generatedPassword = '';
+          })
           Button('刷新').enabled(!this.busy).onClick(() => {
             this.loadIdentities();
           })
@@ -293,6 +356,26 @@ struct Index {
             this.lock();
           })
         }.width('100%')
+
+        if (this.generatorOpen) {
+          Text('密码生成器').fontSize(18).fontWeight(FontWeight.Medium).width('100%')
+          TextInput({ text: this.generatorLength, placeholder: '长度（4–256）' })
+            .type(InputType.Number)
+            .enabled(!this.busy)
+            .onChange((value: string) => { this.generatorLength = value; this.generatedPassword = ''; })
+          Row({ space: 6 }) {
+            Button(this.generatorLowercase ? '小写 ✓' : '小写').enabled(!this.busy).onClick(() => { this.generatorLowercase = !this.generatorLowercase; this.generatedPassword = ''; })
+            Button(this.generatorUppercase ? '大写 ✓' : '大写').enabled(!this.busy).onClick(() => { this.generatorUppercase = !this.generatorUppercase; this.generatedPassword = ''; })
+            Button(this.generatorNumbers ? '数字 ✓' : '数字').enabled(!this.busy).onClick(() => { this.generatorNumbers = !this.generatorNumbers; this.generatedPassword = ''; })
+            Button(this.generatorSymbols ? '符号 ✓' : '符号').enabled(!this.busy).onClick(() => { this.generatorSymbols = !this.generatorSymbols; this.generatedPassword = ''; })
+          }.width('100%')
+          Button('生成').width('100%').enabled(!this.busy).onClick(() => { this.generatePassword(); })
+          if (this.generatedPassword.length > 0) {
+            Text(this.generatedPassword).fontSize(18).fontWeight(FontWeight.Medium).width('100%')
+            Button('复制密码').width('100%').enabled(!this.busy).onClick(() => { this.copyGeneratedPassword(); })
+            Button('清除').width('100%').enabled(!this.busy).onClick(() => { this.generatedPassword = ''; })
+          }
+        }
 
         if (this.selectedCredential !== null) {
           Button('返回凭据列表').width('100%').enabled(!this.busy).onClick(() => {

@@ -41,3 +41,5 @@ export const listCredentials: (identityId: string) => Promise<string>;
 export const totpCode: (credentialId: string) => Promise<string>;
 /** payload JSON is encrypted by Core; the result contains only the new ID. */
 export const createCredential: (payload: string) => Promise<string>;
+/** Password generation runs through Core; result envelope contains generated secrets. */
+export const generatePassword: (payload: string) => Promise<string>;

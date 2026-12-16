@@ -38,6 +38,10 @@ interface CredentialCreated {
   id: string;
 }
 
+interface GeneratedPasswords {
+  passwords: string[];
+}
+
 interface BusinessEnvelope<T> {
   ok: boolean;
   error: string | null;
@@ -100,6 +104,11 @@ export class PersonaBridge {
   static async createCredential(payload: string): Promise<string> {
     const result = PersonaBridge.unwrap<CredentialCreated>(await nativeBridge.createCredential(payload));
     return result.id;
+  }
+
+  static async generatePassword(payload: string): Promise<string[]> {
+    const result = PersonaBridge.unwrap<GeneratedPasswords>(await nativeBridge.generatePassword(payload));
+    return result.passwords;
   }
 
   private static unwrap<T>(json: string): T {
