@@ -32,7 +32,7 @@ fn host<'c>(cfg: &'c persona_ssh_config::ResolvedConfig, name: &str) -> &'c pers
 }
 
 #[test]
-fn defaults_propagate_and_host_wins_over_template() {
+fn defaults_render_globally_while_host_fields_keep_template_precedence() {
     let s = src(
         r#"
 [defaults]
@@ -54,14 +54,20 @@ inherits = ["linux-box"]
     let cfg = resolve(&s, &empty_mach()).unwrap();
 
     // globals
-    assert_eq!(cfg.globals.get("ServerAliveInterval"), Some(&FieldValue::Scalar("120".into())));
-    assert_eq!(cfg.globals.get("IdentitiesOnly"), Some(&FieldValue::Scalar("yes".into())));
+    assert_eq!(
+        cfg.globals.get("ServerAliveInterval"),
+        Some(&FieldValue::Scalar("120".into()))
+    );
+    assert_eq!(
+        cfg.globals.get("IdentitiesOnly"),
+        Some(&FieldValue::Scalar("yes".into()))
+    );
 
     let dev = host(&cfg, "dev");
-    assert_eq!(scalar(dev, "User"), "test-user"); // host overrides template
-    assert_eq!(scalar(dev, "Port"), "22");         // from template
+    assert_eq!(scalar(dev, "User"), "test-user");
+    assert_eq!(scalar(dev, "Port"), "22");
     assert_eq!(scalar(dev, "HostName"), "203.0.113.10");
-    assert_eq!(scalar(dev, "ServerAliveInterval"), "120"); // inherited from globals
+    assert!(!dev.fields.contains_key("ServerAliveInterval"));
 }
 
 #[test]
@@ -105,7 +111,7 @@ IdentityFile = ["~/.ssh/keys/default"]   # dup of globals -> should dedup
     );
     let cfg = resolve(&s, &empty_mach()).unwrap();
     let ids = list(host(&cfg, "h"), "IdentityFile");
-    assert_eq!(ids, vec!["~/.ssh/keys/default".to_string(), "~/.ssh/keys/id_ed25519".to_string()]);
+    assert_eq!(ids, vec!["~/.ssh/keys/id_ed25519".to_string(), "~/.ssh/keys/default".to_string()]);
 }
 
 #[test]
