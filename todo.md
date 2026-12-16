@@ -515,7 +515,7 @@ iOS 审查修复已更新到 Swift 和 XcodeGen 配置。macOS 构建、XCTest�
 - [x] **MOBILE-HARMONY-007** 验证目标鸿蒙版本的系统填充能力。验收时，记录对应系统 API、权限和实机约束，给出 MOBILE-HARMONY-009 的执行条件；若平台不支持，在平台矩阵写明限制。（2026-12-06 落地，文档级对照：目标版本 HarmonyOS 6.0（`compatibleSdkVersion 6.0.0(20)`）。**平台不支持第三方供体**——系统填充=「密码保险箱」（API 12 起，当前版本 API 表面未变），凭证存系统自建保险箱（Asset Store Kit+统一用户认证），不在第三方库；应用侧只有消费面（ArkUI TextInput InputType 标注 + enableAutoFill/passwordRules + ArkWeb 表单规格），官方文档族（passwordvault-overview/-quick-adaptation/-save/-update/-autofill/-custom-layout/-special-scenarios）全为消费侧适配指南、无供体接入 API 或权限面，系统入口只出系统保险箱条目。权限：消费面无应用权限要求（ArkUI 属性即用），服务由用户侧开关+锁屏/生物认证控制。实机约束：消费面验收需真机/DevEco 模拟器+用户开开关；本结论是 API 表面事实不依赖实机。**MOBILE-HARMONY-009 执行条件：华为开放第三方供体 API 前不可执行**，重启条件=API 升版时复查文档族是否新增供体面；第三方输入法为相邻不同构通道（非本单「系统入口」且与本地桥形态不匹配）不作替代。平台矩阵限制已写入 mobile/README.md 基线表（鸿蒙列「平台不支持」+对照小节，官方文档 URL 取证 2026-12-06）。
 - [ ] **MOBILE-HARMONY-008** 接入鸿蒙生物识别解锁（MOBILE-HARMONY-002）。验收时，在支持能力的物理设备验证解锁、取消和不可用回退。
 - [ ] **MOBILE-HARMONY-009** 接入鸿蒙系统填充（MOBILE-HARMONY-003、MOBILE-HARMONY-007，平台可接入时执行）。验收时，目标设备的系统入口能选择测试条目并填入登录页，锁定时走约定门禁。
-- [ ] **MOBILE-HARMONY-010 [P2]** 配置本地真机签名并验证签名 HAP。验收包含目标设备安装、启动和原生库加载，签名私钥及口令由本地工具链管理。
+- [ ] **MOBILE-HARMONY-010 [P2]** 配置本地真机签名并验证签名 HAP。验收包含目标设备安装、启动和原生库加载，签名私钥及口令由本地工具链管理。**2026-12-16 环境核验**：本地 `build-profile.json5` 的 `signingConfigs` 为空，Hvigor 输出 `No signingConfig found for product default`，产物名为 `entry-default-unsigned.hap`；两 ABI 原生库和 ArkTS 打包虽已成功，尚无已配置的签名 HAP 可安装验收。DevEco 官方签名配置需要相互匹配的 keystore、证书及 profile（`.p12` / `.cer` / `.p7b`）；不得伪造或提交用户密钥材料。待本机 DevEco 配好调试签名后，在模拟器协议获批的前提下安装并验证。
 
 鸿蒙已接入 N-API 异步生命周期桥并统一模型版本。DevEco 打包的 HAP 已核对 arm64 与 x86_64 两套 Rust 和 N-API 库。x86_64 模拟器通过原生版本读取、建库、手动锁定、同进程解锁、错误密码拒绝和结束进程后解锁。正式签名和真机验收继续由 MOBILE-HARMONY-010 跟踪。
 
