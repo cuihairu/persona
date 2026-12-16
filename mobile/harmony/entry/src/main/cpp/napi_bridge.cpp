@@ -29,6 +29,18 @@ struct Request {
     }
 };
 
+enum class BusinessOperation { IdentityList, CredentialList, TotpCode };
+
+struct BusinessRequest {
+    BusinessOperation operation;
+    std::string id;
+    std::string result;
+    napi_deferred deferred = nullptr;
+    napi_async_work work = nullptr;
+
+    explicit BusinessRequest(BusinessOperation operation) : operation(operation) {}
+};
+
 bool ReadString(napi_env env, napi_value value, std::string &output)
 {
     size_t length = 0;
@@ -154,6 +166,80 @@ napi_value Version(napi_env env, napi_callback_info)
     return value;
 }
 
+void ExecuteBusiness(napi_env, void *data)
+{
+    auto &request = *static_cast<BusinessRequest *>(data);
+    const char *json = nullptr;
+    switch (request.operation) {
+        case BusinessOperation::IdentityList:
+            json = persona_identity_list_summary();
+            break;
+        case BusinessOperation::CredentialList:
+            json = persona_credential_list_summary(request.id.c_str());
+            break;
+        case BusinessOperation::TotpCode:
+            json = persona_totp_code(request.id.c_str());
+            break;
+    }
+    if (json == nullptr) {
+        request.result = R"({"ok":false,"error":"Native bridge returned null"})";
+        return;
+    }
+    request.result = json;
+    persona_free_string(const_cast<char *>(json));
+}
+
+void CompleteBusiness(napi_env env, napi_status status, void *data)
+{
+    std::unique_ptr<BusinessRequest> request(static_cast<BusinessRequest *>(data));
+    napi_value value = nullptr;
+    if (status != napi_ok) {
+        const char *error = R"({"ok":false,"error":"Native operation canceled"})";
+        napi_create_string_utf8(env, error, NAPI_AUTO_LENGTH, &value);
+    } else {
+        napi_create_string_utf8(env, request->result.data(), request->result.size(), &value);
+    }
+    napi_resolve_deferred(env, request->deferred, value);
+    napi_delete_async_work(env, request->work);
+}
+
+template<BusinessOperation operation>
+napi_value QueueBusiness(napi_env env, napi_callback_info info)
+{
+    auto request = std::make_unique<BusinessRequest>(operation);
+    std::array<napi_value, 1> args{};
+    size_t count = args.size();
+    if (napi_get_cb_info(env, info, &count, args.data(), nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    constexpr size_t expected = operation == BusinessOperation::IdentityList ? 0 : 1;
+    bool valid = count == expected;
+    if constexpr (expected == 1) {
+        valid = valid && ReadString(env, args[0], request->id) && !request->id.empty();
+    }
+    if (!valid) {
+        napi_throw_type_error(env, nullptr, "Invalid mobile business request");
+        return nullptr;
+    }
+
+    napi_value promise;
+    napi_value name;
+    if (napi_create_promise(env, &request->deferred, &promise) != napi_ok ||
+        napi_create_string_utf8(env, "Persona business", NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_async_work(env, nullptr, name, ExecuteBusiness, CompleteBusiness,
+                               request.get(), &request->work) != napi_ok) {
+        napi_throw_error(env, nullptr, "Could not prepare the native business operation");
+        return nullptr;
+    }
+    if (napi_queue_async_work(env, request->work) != napi_ok) {
+        napi_delete_async_work(env, request->work);
+        napi_throw_error(env, nullptr, "Could not queue the native business operation");
+        return nullptr;
+    }
+    request.release();
+    return promise;
+}
+
 napi_value Init(napi_env env, napi_value exports)
 {
     const napi_property_descriptor methods[] = {
@@ -162,6 +248,9 @@ napi_value Init(napi_env env, napi_value exports)
         {"unlockVault", nullptr, Queue<Operation::Unlock>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"lockVault", nullptr, Queue<Operation::Lock>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"vaultStatus", nullptr, Queue<Operation::Status>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"listIdentities", nullptr, QueueBusiness<BusinessOperation::IdentityList>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"listCredentials", nullptr, QueueBusiness<BusinessOperation::CredentialList>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"totpCode", nullptr, QueueBusiness<BusinessOperation::TotpCode>, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
     return exports;

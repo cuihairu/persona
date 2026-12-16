@@ -1,5 +1,16 @@
 use super::*;
 
+#[derive(serde::Serialize)]
+struct MobileCredentialSummary {
+    id: Uuid,
+    identity_id: Uuid,
+    name: String,
+    credential_type: CredentialType,
+    url: Option<String>,
+    username: Option<String>,
+    is_favorite: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Credentials
 // ---------------------------------------------------------------------------
@@ -96,7 +107,7 @@ pub unsafe extern "C" fn persona_credential_create_auto(payload: *const c_char) 
                         return err_envelope(&format!(
                             "Failed to create the default identity: {}",
                             e
-                        ))
+                        ));
                     }
                 },
                 Err(e) => return err_envelope(&format!("Failed to list identities: {}", e)),
@@ -145,6 +156,51 @@ pub unsafe extern "C" fn persona_credential_list(identity_id: *const c_char) -> 
             .await
         {
             Ok(list) => ok_envelope(&list),
+            Err(e) => err_envelope(&format!("Failed to list credentials: {}", e)),
+        }
+    })
+}
+
+/// Lists a minimal, metadata-only credential projection for the mobile UI.
+/// Ciphertext, wrapped keys, notes, and other record internals never cross
+/// this bridge.
+///
+/// # Safety
+/// `identity_id` must be a valid null-terminated UTF-8 UUID string pointer.
+#[no_mangle]
+pub unsafe extern "C" fn persona_credential_list_summary(
+    identity_id: *const c_char,
+) -> *mut c_char {
+    let id = match unsafe { parse_uuid(identity_id) } {
+        Ok(v) => v,
+        Err(e) => return err_envelope(&e),
+    };
+    runtime::block_on(async move {
+        let guard = match service_guard().await {
+            Ok(g) => g,
+            Err(e) => return err_envelope(&e),
+        };
+        match guard
+            .as_ref()
+            .expect("service_guard ensures Some")
+            .get_credentials_for_identity(&id)
+            .await
+        {
+            Ok(list) => {
+                let summary: Vec<_> = list
+                    .into_iter()
+                    .map(|credential| MobileCredentialSummary {
+                        id: credential.id,
+                        identity_id: credential.identity_id,
+                        name: credential.name,
+                        credential_type: credential.credential_type,
+                        url: credential.url,
+                        username: credential.username,
+                        is_favorite: credential.is_favorite,
+                    })
+                    .collect();
+                ok_envelope(&summary)
+            }
             Err(e) => err_envelope(&format!("Failed to list credentials: {}", e)),
         }
     })

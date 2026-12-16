@@ -1,5 +1,11 @@
 import { fileIo } from '@kit.CoreFileKit';
-import { PersonaBridge } from '../persona/PersonaBridge';
+import {
+  CredentialSummary,
+  CustomCredentialType,
+  IdentitySummary,
+  PersonaBridge,
+  TotpCode
+} from '../persona/PersonaBridge';
 
 @Entry
 @Component
@@ -9,6 +15,11 @@ struct Index {
   @State unlocked: boolean = false;
   @State vaultExists: boolean = false;
   @State busy: boolean = false;
+  @State identities: IdentitySummary[] = [];
+  @State credentials: CredentialSummary[] = [];
+  @State selectedIdentity: IdentitySummary | null = null;
+  @State selectedCredential: CredentialSummary | null = null;
+  @State totp: TotpCode | null = null;
   private dbPath: string = '';
   private timer: number = -1;
   private visible: boolean = false;
@@ -38,6 +49,7 @@ struct Index {
     this.revision++;
     this.masterPassword = '';
     this.unlocked = false;
+    this.clearVaultViews();
     if (this.timer !== -1) {
       clearInterval(this.timer);
       this.timer = -1;
@@ -57,14 +69,20 @@ struct Index {
     try {
       const result = await PersonaBridge.status();
       if (this.visible && !this.busy && revision === this.revision) {
+        const wasUnlocked = this.unlocked;
         if (this.unlocked && !result.unlocked) {
           this.status = '会话已锁定，请重新解锁';
+          this.clearVaultViews();
         }
         this.unlocked = result.unlocked;
+        if (!wasUnlocked && result.unlocked && this.identities.length === 0) {
+          await this.loadIdentities();
+        }
       }
     } catch {
       if (this.visible && revision === this.revision) {
         this.unlocked = false;
+        this.clearVaultViews();
         this.status = '无法读取保险库状态';
       }
     } finally {
@@ -90,6 +108,9 @@ struct Index {
       this.vaultExists = this.vaultExists || result.success;
       this.unlocked = this.visible && result.unlocked;
       this.status = result.success ? '已解锁' : `打开保险库失败：${result.error ?? '未知错误'}`;
+      if (this.unlocked) {
+        await this.loadIdentities();
+      }
     } catch {
       this.status = '无法打开保险库';
     } finally {
@@ -106,6 +127,7 @@ struct Index {
     try {
       const result = await PersonaBridge.lock();
       this.unlocked = this.visible && result.unlocked;
+      this.clearVaultViews();
       this.status = result.success ? '已锁定' : `锁定失败：${result.error ?? '未知错误'}`;
     } catch {
       this.status = '无法锁定保险库';
@@ -114,13 +136,153 @@ struct Index {
     }
   }
 
+  private clearVaultViews(): void {
+    this.identities = [];
+    this.credentials = [];
+    this.selectedIdentity = null;
+    this.selectedCredential = null;
+    this.totp = null;
+  }
+
+  private async loadIdentities(): Promise<void> {
+    this.busy = true;
+    this.status = '正在读取分身…';
+    try {
+      this.identities = await PersonaBridge.identities();
+      this.credentials = [];
+      this.selectedIdentity = null;
+      this.selectedCredential = null;
+      this.totp = null;
+      this.status = `已解锁 · ${this.identities.length} 个分身`;
+    } catch (error) {
+      this.status = `读取分身失败：${String(error)}`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async openIdentity(identity: IdentitySummary): Promise<void> {
+    this.busy = true;
+    this.status = `正在读取 ${identity.name}…`;
+    try {
+      this.credentials = await PersonaBridge.credentials(identity.id);
+      this.selectedIdentity = identity;
+      this.selectedCredential = null;
+      this.totp = null;
+      this.status = `${identity.name} · ${this.credentials.length} 条凭据`;
+    } catch (error) {
+      this.status = `读取凭据失败：${String(error)}`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private openCredential(credential: CredentialSummary): void {
+    this.selectedCredential = credential;
+    this.totp = null;
+    this.status = `凭据详情 · ${credential.name}`;
+  }
+
+  private async refreshTotp(): Promise<void> {
+    const credential = this.selectedCredential;
+    if (credential === null || this.busy || !this.unlocked) {
+      return;
+    }
+    this.busy = true;
+    this.totp = null;
+    try {
+      this.totp = await PersonaBridge.currentTotp(credential.id);
+      this.status = `验证码剩余 ${this.totp.remaining_seconds} 秒`;
+    } catch (error) {
+      this.status = `验证码不可用：${String(error)}`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private credentialTypeLabel(value: string | CustomCredentialType): string {
+    if (typeof value === 'string') {
+      return value;
+    }
+    return value.Custom;
+  }
+
   build() {
     Column({ space: 16 }) {
       Text(this.status).fontSize(16).width('100%')
       if (this.unlocked) {
-        Button('锁定').width('100%').enabled(!this.busy).onClick(() => {
-          this.lock();
-        })
+        Row({ space: 8 }) {
+          Text('Persona').fontSize(22).fontWeight(FontWeight.Medium).layoutWeight(1)
+          Button('刷新').enabled(!this.busy).onClick(() => {
+            this.loadIdentities();
+          })
+          Button('锁定').enabled(!this.busy).onClick(() => {
+            this.lock();
+          })
+        }.width('100%')
+
+        if (this.selectedCredential !== null) {
+          Button('返回凭据列表').width('100%').enabled(!this.busy).onClick(() => {
+            this.selectedCredential = null;
+            this.totp = null;
+          })
+          Text(this.selectedCredential.name).fontSize(20).fontWeight(FontWeight.Medium)
+          Text(`类型：${this.credentialTypeLabel(this.selectedCredential.credential_type)}`)
+          if (this.selectedCredential.username !== null) {
+            Text(`用户名：${this.selectedCredential.username}`)
+          }
+          if (this.selectedCredential.url !== null) {
+            Text(`网址：${this.selectedCredential.url}`)
+          }
+          if (this.credentialTypeLabel(this.selectedCredential.credential_type) === 'TwoFactor') {
+            Button('生成验证码').width('100%').enabled(!this.busy).onClick(() => {
+              this.refreshTotp();
+            })
+            if (this.totp !== null) {
+              Text(this.totp.code).fontSize(32).fontWeight(FontWeight.Bold)
+              Text(`${this.totp.issuer} · ${this.totp.account_name}`)
+              Text(`剩余 ${this.totp.remaining_seconds} 秒 · ${this.totp.digits} 位`)
+            }
+          }
+        } else if (this.selectedIdentity !== null) {
+          Button('返回分身列表').width('100%').enabled(!this.busy).onClick(() => {
+            this.selectedIdentity = null;
+            this.credentials = [];
+          })
+          Text(this.selectedIdentity.name).fontSize(20).fontWeight(FontWeight.Medium)
+          if (this.credentials.length === 0) {
+            Text('此分身暂无凭据。').fontColor(Color.Gray)
+          }
+          Scroll() {
+            Column({ space: 8 }) {
+              ForEach(this.credentials, (credential: CredentialSummary) => {
+                Button(`${credential.name} · ${this.credentialTypeLabel(credential.credential_type)}`)
+                  .width('100%')
+                  .enabled(!this.busy)
+                  .onClick(() => {
+                    this.openCredential(credential);
+                  })
+              }, (credential: CredentialSummary) => credential.id)
+            }.width('100%')
+          }.layoutWeight(1)
+        } else {
+          Text('选择分身').fontSize(20).fontWeight(FontWeight.Medium)
+          if (this.identities.length === 0) {
+            Text('点“刷新”读取保险库中的分身与凭据。').fontColor(Color.Gray)
+          }
+          Scroll() {
+            Column({ space: 8 }) {
+              ForEach(this.identities, (identity: IdentitySummary) => {
+                Button(`${identity.name} · ${typeof identity.identity_type === 'string' ? identity.identity_type : identity.identity_type.Custom}`)
+                  .width('100%')
+                  .enabled(!this.busy)
+                  .onClick(() => {
+                    this.openIdentity(identity);
+                  })
+              }, (identity: IdentitySummary) => identity.id)
+            }.width('100%')
+          }.layoutWeight(1)
+        }
       } else {
         TextInput({ text: this.masterPassword, placeholder: '主密码' })
           .type(InputType.Password)

@@ -55,6 +55,10 @@ fn business_entries_require_initialized_service() {
         "Service not initialized"
     );
     assert_eq!(
+        expect_err(persona_identity_list_summary()),
+        "Service not initialized"
+    );
+    assert_eq!(
         expect_err(unsafe { persona_identity_get(id.as_ptr()) }),
         "Service not initialized"
     );
@@ -74,6 +78,10 @@ fn business_entries_require_initialized_service() {
     );
     assert_eq!(
         expect_err(unsafe { persona_credential_create_auto(auto_payload.as_ptr()) }),
+        "Service not initialized"
+    );
+    assert_eq!(
+        expect_err(unsafe { persona_credential_list_summary(id.as_ptr()) }),
         "Service not initialized"
     );
     assert_eq!(
@@ -405,6 +413,12 @@ fn locked_service_rejects_credential_updates() {
         "unexpected error: {}",
         message
     );
+    let locked_summary = expect_err(persona_identity_list_summary());
+    assert!(locked_summary.to_lowercase().contains("lock"));
+    let identity_id = cstr(&Uuid::new_v4().to_string());
+    let locked_credentials =
+        expect_err(unsafe { persona_credential_list_summary(identity_id.as_ptr()) });
+    assert!(locked_credentials.to_lowercase().contains("lock"));
     let secret = format!(
         r#"{{"credential_id":"{}","credential_data":{{"Password":{{"password":"x",
             "email":"e","security_questions":[]}}}}}}"#,
@@ -483,6 +497,43 @@ fn totp_code_returns_structured_payload() {
     let id = created["data"]["id"].as_str().unwrap();
     let error = expect_err(unsafe { persona_totp_code(cstr(id).as_ptr()) });
     assert!(error.contains("explicit counter"), "{error}");
+
+    assert_ok_shutdown();
+}
+
+#[test]
+fn mobile_picker_summaries_omit_identity_contacts_and_credential_ciphertext() {
+    let _guard = test_lock();
+    reset_state();
+    init_unlocked("biz-mobile-summary");
+
+    let identity = expect_ok(unsafe {
+        persona_identity_create(cstr(
+            r#"{"name":"Work","identity_type":"Work","email":"work@example.test","phone":"555-0100"}"#,
+        ).as_ptr())
+    });
+    let identity_id = identity["data"]["id"].as_str().unwrap().to_string();
+    let payload = format!(
+        r#"{{"identity_id":"{identity_id}","name":"Mail","credential_type":"Password","security_level":"High","credential_data":{{"Password":{{"password":"mobile-summary-secret","email":"work@example.test","security_questions":[]}}}}}}"#
+    );
+    let credential = expect_ok(unsafe { persona_credential_create(cstr(&payload).as_ptr()) });
+    let credential_id = credential["data"]["id"].as_str().unwrap();
+
+    let identities = expect_ok(persona_identity_list_summary());
+    let identity_summary = &identities["data"][0];
+    assert_eq!(identity_summary["id"], json!(identity_id));
+    assert!(identity_summary.get("email").is_none());
+    assert!(identity_summary.get("phone").is_none());
+    assert!(identity_summary.get("ssh_key").is_none());
+
+    let credentials =
+        expect_ok(unsafe { persona_credential_list_summary(cstr(&identity_id).as_ptr()) });
+    let credential_summary = &credentials["data"][0];
+    assert_eq!(credential_summary["id"], json!(credential_id));
+    assert!(credential_summary.get("encrypted_data").is_none());
+    assert!(credential_summary.get("wrapped_item_key").is_none());
+    assert!(credential_summary.get("notes").is_none());
+    assert!(!credentials.to_string().contains("mobile-summary-secret"));
 
     assert_ok_shutdown();
 }

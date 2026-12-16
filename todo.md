@@ -508,7 +508,7 @@ iOS 审查修复已更新到 Swift 和 XcodeGen 配置。macOS 构建、XCTest�
 
 - [x] **MOBILE-HARMONY-001 [P0]** 构建和加载共享 C ABI 的 N-API 包装。验收时，DevEco 模拟器上的 HAP 加载真实库并返回版本值。
 - [x] **MOBILE-HARMONY-002** 将初始化、解锁和锁定接入真实桥（MOBILE-HARMONY-001）。桥调用离开 UI 线程，已有库在冷启动后直接解锁。验收时，临时库可初始化、锁定和再解锁，杀进程后能打开原库，错误口令返回真实失败。
-- [ ] **MOBILE-HARMONY-003** 增加解锁后的凭据浏览路径（MOBILE-HARMONY-002）。验收时，能浏览分身和条目，打开测试凭据详情并显示 TOTP。
+- [ ] **MOBILE-HARMONY-003** 增加解锁后的凭据浏览路径（MOBILE-HARMONY-002）。验收时，能浏览分身和条目，打开测试凭据详情并显示 TOTP。**2026-12-16 实现推进，运行验收未闭合**：新增 ArkTS 分身/凭据/详情路径和 TOTP 操作，Rust C ABI/N-API 用工作线程异步转发；移动桥列表使用最小摘要，不将身份联系字段、凭据密文、包装密钥或备注送入 UI。`cargo test --locked -p persona-mobile --lib` 28/28 通过（含摘要不含密文测试），DevEco `hvigorw -p entry assembleHap` ArkTS 编译成功，OHOS clang C++ 语法检查通过。**未能完成模拟器实链**：本机 `hdc list targets` 为空、HAP 未包含原生 `.so`，Windows Rust 工具链未安装 OHOS target；需补齐原生库并在 DevEco 模拟器/真机运行，故仍不勾选。
 - [ ] **MOBILE-HARMONY-004** 接通鸿蒙条目新建（MOBILE-HARMONY-003）。验收时，创建测试登录条目并能重载读回。
 - [ ] **MOBILE-HARMONY-005** 接通鸿蒙条目编辑（MOBILE-HARMONY-003、MOBILE-CORE-001）。验收时，编辑既有条目并重载读回；取消不变更。
 - [ ] **MOBILE-HARMONY-006** 接通鸿蒙密码生成器（MOBILE-HARMONY-002、MOBILE-CORE-002）。验收时，能生成并复制符合所选规则的密码。

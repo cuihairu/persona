@@ -78,6 +78,9 @@ const char *persona_identity_create(const char *payload);
 
 const char *persona_identity_list(void);
 
+/* Mobile picker projection: id, name and identity_type only. */
+const char *persona_identity_list_summary(void);
+
 /* data is null when the id is absent. */
 const char *persona_identity_get(const char *id);
 
@@ -93,6 +96,10 @@ const char *persona_credential_create(const char *payload);
 
 /* Metadata-only list for one identity (no decrypted payload). */
 const char *persona_credential_list(const char *identity_id);
+
+/* Mobile list projection: id, identity_id, name, credential_type, url,
+ * username and is_favorite only. Ciphertext and record internals are omitted. */
+const char *persona_credential_list_summary(const char *identity_id);
 
 /* Decrypts and returns the credential payload (externally tagged JSON). */
 const char *persona_credential_data(const char *credential_id);

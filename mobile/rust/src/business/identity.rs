@@ -1,5 +1,12 @@
 use super::*;
 
+#[derive(serde::Serialize)]
+struct MobileIdentitySummary {
+    id: Uuid,
+    name: String,
+    identity_type: IdentityType,
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -64,6 +71,37 @@ pub extern "C" fn persona_identity_list() -> *mut c_char {
             .await
         {
             Ok(list) => ok_envelope(&list),
+            Err(e) => err_envelope(&format!("Failed to list identities: {}", e)),
+        }
+    })
+}
+
+/// Lists only the identity fields needed by the mobile picker. Contact
+/// details, public keys, and custom attributes stay behind the full Core API.
+#[no_mangle]
+pub extern "C" fn persona_identity_list_summary() -> *mut c_char {
+    runtime::block_on(async {
+        let guard = match service_guard().await {
+            Ok(g) => g,
+            Err(e) => return err_envelope(&e),
+        };
+        match guard
+            .as_ref()
+            .expect("service_guard ensures Some")
+            .get_identities()
+            .await
+        {
+            Ok(list) => {
+                let summary: Vec<_> = list
+                    .into_iter()
+                    .map(|identity| MobileIdentitySummary {
+                        id: identity.id,
+                        name: identity.name,
+                        identity_type: identity.identity_type,
+                    })
+                    .collect();
+                ok_envelope(&summary)
+            }
             Err(e) => err_envelope(&format!("Failed to list identities: {}", e)),
         }
     })
