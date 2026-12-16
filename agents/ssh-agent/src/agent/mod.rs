@@ -262,7 +262,16 @@ impl Agent {
         Ok(wrap_packet(payload))
     }
 
-    pub(super) async fn sign_response(&self, mut payload: &[u8]) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    pub(super) async fn sign_response(&self, payload: &[u8]) -> Result<Vec<u8>> {
+        self.sign_response_with_session(payload, None).await
+    }
+
+    pub(super) async fn sign_response_with_session(
+        &self,
+        mut payload: &[u8],
+        session: Option<&crate::protocol::SessionBinding>,
+    ) -> Result<Vec<u8>> {
         use byteorder::{BigEndian, ReadBytesExt};
         // sign_request payload: string key_blob, string data, flags(u32)
         let key_blob = read_ssh_string(&mut payload)?;
@@ -295,21 +304,34 @@ impl Agent {
             }
         }
 
-        // Get target hostname
-        let hostname = current_target_host();
-
-        let target_binding_matches = {
+        // A key with a configured target requires the authenticated
+        // session-bind context and OpenSSH's host-bound userauth request.
+        // Process environment hints remain advisory for unbound keys only.
+        let (binding, target_binding_matches) = {
             let mut policy_enforcer = self
                 .policy
                 .lock()
                 .map_err(|_| anyhow!("Policy lock poisoned"))?;
-            policy_enforcer.refresh_key_bindings().is_ok()
-                && policy_enforcer.key_target_binding_matches(
-                    &key.credential_id,
-                    &key.identity_id,
-                    hostname.as_deref(),
-                )
+            let refreshed = policy_enforcer.refresh_key_bindings().is_ok();
+            let identity_matches =
+                policy_enforcer.key_identity_binding_matches(&key.credential_id, &key.identity_id);
+            let binding = policy_enforcer.key_binding_for(&key.credential_id);
+            let matches = if !refreshed || !identity_matches {
+                false
+            } else if let Some(binding) = binding.as_ref() {
+                session.is_some_and(|session| {
+                    !session.is_forwarding
+                        && session_matches_userauth_request(session, &data_to_sign)
+                        && host_key_matches_known_hosts(&binding.target_host, &session.host_key)
+                })
+            } else {
+                true
+            };
+            (binding, matches)
         };
+        let hostname = binding
+            .map(|binding| binding.target_host)
+            .or_else(current_target_host);
         if !target_binding_matches {
             warn!(
                 credential_id = %key.credential_id,

@@ -29,6 +29,7 @@ ring = { workspace = true }
 # In-library private key loading in both formats (seed convention + imported
 # OpenSSH PEM), plus rsa/p256 signing
 ssh-key.workspace = true
+signature = "3"
 rsa.workspace = true
 p256.workspace = true
 

@@ -44,14 +44,17 @@ mod protocol;
 #[cfg(test)]
 use agent::audit_sign_with_digest;
 pub use agent::Agent;
-use context::is_host_in_known_hosts;
+use context::{host_key_matches_known_hosts, is_host_in_known_hosts};
 use context::{current_target_host, detect_platform, resolve_persona_db_path};
 use keys::{agent_key_from_ssh_data, build_signature_blob};
 #[cfg(test)]
 use keys::{parse_public_line_to_blob, public_key_algorithm};
 pub use keys::{AgentKey, SigningKeyMaterial};
 pub use protocol::handle_connection;
-use protocol::{failure_packet, read_ssh_string, wrap_packet, write_ssh_string};
+use protocol::{
+    failure_packet, read_ssh_string, session_matches_userauth_request, wrap_packet,
+    write_ssh_string,
+};
 
 #[cfg(test)]
 #[allow(clippy::await_holding_lock)]

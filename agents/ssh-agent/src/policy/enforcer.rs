@@ -168,6 +168,18 @@ impl PolicyEnforcer {
             && hostname.is_some_and(|host| host.eq_ignore_ascii_case(&binding.target_host))
     }
 
+    /// Read the current vault reference for a key after binding invalidation
+    /// has been checked by the caller.
+    pub fn key_binding_for(&self, credential_id: &Uuid) -> Option<super::SshKeyBinding> {
+        if self.state.invalidated_bindings.contains(credential_id) {
+            return None;
+        }
+        self.policy
+            .key_bindings
+            .get(&credential_id.to_string())
+            .cloned()
+    }
+
 
     /// Host-side override for the `PERSONA_AGENT_REQUIRE_CONFIRM` env var.
     /// Desktop apps run the agent in-process and inject policy through
