@@ -82,7 +82,7 @@ impl PersonaService {
         match (previous, current) {
             (Some(old), Some(new)) => {
                 let changes = Self::diff_credential_metadata(old, new);
-                if changes.is_empty() {
+                if changes.is_empty() && old.deleted_at == new.deleted_at {
                     return;
                 }
                 entry = entry.with_states(
@@ -91,6 +91,13 @@ impl PersonaService {
                 );
                 for (field, old_value, new_value) in changes {
                     entry.add_field_change(field.to_string(), old_value, new_value);
+                }
+                if old.deleted_at != new.deleted_at {
+                    entry.add_field_change(
+                        "deleted_at".to_string(),
+                        old.deleted_at.map(|value| value.to_rfc3339()).unwrap_or_else(|| "null".to_string()),
+                        new.deleted_at.map(|value| value.to_rfc3339()).unwrap_or_else(|| "null".to_string()),
+                    );
                 }
             }
             (None, Some(new)) => {

@@ -1624,3 +1624,19 @@ real-device batch (see `browser/safari-extension/README.md`).
 
 - [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 - [1Password Browser Extension Architecture](https://support.1password.com/getting-started-browser/)
+
+### 30. `list_deleted_items` / `restore_item` (recycle bin)
+
+`list_deleted_items` returns safe metadata for the active identity's recycle bin. It requires an authenticated, unlocked session; when no active identity is selected, Core authorization determines the readable scope. The response contains no ciphertext, wrapped keys, passwords, notes, or attachment contents. Expired entries are purged before listing under the 30-day retention policy.
+
+```json
+{"type":"list_deleted_items","payload":{}}
+```
+
+`restore_item` requires `user_gesture: true` and is restricted to the active identity. Repeated restores and missing entries return `restored: false`; expired entries are purged and cannot be restored.
+
+```json
+{"type":"restore_item","payload":{"item_id":"uuid","user_gesture":true}}
+```
+
+`restore_item_response` payload is `{"restored":true}` or `{"restored":false}`.

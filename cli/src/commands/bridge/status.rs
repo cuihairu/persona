@@ -416,7 +416,7 @@ pub(super) async fn handle_hello(
     let payload = serde_json::json!({
         "server_version": "0.1.0",
         "protocol_version": 11,
-        "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "update_item", "create_item", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now", "check_breaches", "list_attachments", "download_attachment", "delete_attachment", "list_attachment_items", "list_items"],
+        "capabilities": ["status", "pairing_request", "pairing_finalize", "get_suggestions", "request_fill", "get_totp", "copy", "get_item_detail", "set_favorite", "passkey_list", "passkey_create", "passkey_assert", "passkey_credential_provider_list", "passkey_credential_provider_assert", "find_for_save", "save_credential", "update_item", "create_item", "generate_password", "sync_connect", "account_login", "account_status", "account_logout", "sync_push_now", "sync_resolve_conflict", "health_scan", "get_autolock", "set_autolock", "lock_now", "check_breaches", "list_attachments", "download_attachment", "delete_attachment", "list_attachment_items", "list_items", "list_deleted_items", "restore_item"],
         "pairing_required": require_pairing && session.is_none(),
         "paired": session.is_some(),
         "session_id": session.as_ref().map(|s| s.session_id.clone()),

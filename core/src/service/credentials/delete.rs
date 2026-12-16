@@ -1,6 +1,65 @@
 use super::*;
 
 impl PersonaService {
+    /// List deleted credential metadata without exposing sealed or secret fields.
+    pub async fn list_deleted_credentials(
+        &self,
+        identity_id: Option<Uuid>,
+    ) -> Result<Vec<crate::models::DeletedCredentialSummary>> {
+        self.ensure_unlocked()?;
+        self.purge_expired_credential_trash().await?;
+        let mut results = Vec::new();
+        for credential in self.credential_repo.list_all().await? {
+            let Some(deleted_at) = credential.deleted_at else { continue };
+            if identity_id.is_some_and(|scope| scope != credential.identity_id) { continue; }
+            self.ensure_authorized_as(
+                &AuthzPrincipal::LocalSession,
+                AuthzContext::LOCAL,
+                &AuthzResource::Credential { identity_id: credential.identity_id, credential_type: credential.credential_type.clone() },
+                AuthzAction::Read,
+            ).await?;
+            results.push(crate::models::DeletedCredentialSummary {
+                id: credential.id,
+                identity_id: credential.identity_id,
+                name: credential.name,
+                credential_type: credential.credential_type,
+                deleted_at,
+                expires_at: deleted_at + chrono::Duration::days(crate::models::CREDENTIAL_TRASH_RETENTION_DAYS),
+            });
+        }
+        results.sort_by_key(|row| std::cmp::Reverse(row.deleted_at));
+        Ok(results)
+    }
+
+    /// Restore a soft-deleted credential. Repeated or expired restores return false.
+    pub async fn restore_deleted_credential(&self, id: &Uuid) -> Result<bool> {
+        self.ensure_unlocked()?;
+        let Some(existing) = self.credential_repo.find_by_id(id).await? else { return Ok(false) };
+        let Some(deleted_at) = existing.deleted_at else { return Ok(false) };
+        let expires_at = deleted_at + chrono::Duration::days(crate::models::CREDENTIAL_TRASH_RETENTION_DAYS);
+        if expires_at <= chrono::Utc::now() {
+            self.purge_expired_credential_trash().await?;
+            return Ok(false);
+        }
+        self.ensure_authorized_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &AuthzResource::Credential { identity_id: existing.identity_id, credential_type: existing.credential_type.clone() },
+            AuthzAction::Update,
+        ).await?;
+        self.touch_activity();
+        let mut restored = existing.clone();
+        restored.deleted_at = None;
+        restored.touch();
+        let updated = self.credential_repo.update(&restored).await?;
+        self.record_credential_history(ChangeType::Restored, Some(&existing), Some(&updated), None).await;
+        self.log_audit(AuditAction::CredentialRestored, ResourceType::Credential, true, Some(*id), Some(updated.identity_id), None).await;
+        if let Some((ciphertext, item_key)) = self.sync_put_payload_for(&updated).await {
+            self.capture_sync(*id, ItemKind::Credential, OpType::Put, Some(ciphertext), Some(item_key)).await;
+        }
+        Ok(true)
+    }
+
     /// Delete a credential
     pub async fn delete_credential(&self, id: &Uuid) -> Result<bool> {
         self.delete_credential_as(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, id)

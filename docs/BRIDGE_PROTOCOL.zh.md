@@ -1369,3 +1369,19 @@ bundle id>, …)` 把同一份 JSON 报文交给宿主 app 的 `SafariWebExtensi
 
 - [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 - [1Password 浏览器扩展架构](https://support.1password.com/getting-started-browser/)
+
+### 23. list_deleted_items / restore_item（回收站）
+
+`list_deleted_items` 返回当前活动身份范围内的回收站安全元数据，已认证且解锁的会话可调用；无活动身份时按 Core 授权列出可读范围。响应不包含密文、包装密钥、密码、备注或附件内容。到期项目在列出前按 30 天保留策略清理。
+
+```json
+{"type":"list_deleted_items","payload":{}}
+```
+
+恢复由 `restore_item` 执行，要求 `user_gesture: true`，并限制在当前活动身份；重复恢复或找不到条目返回 `restored: false`。超过保留期限的条目先清理后拒绝恢复。
+
+```json
+{"type":"restore_item","payload":{"item_id":"uuid","user_gesture":true}}
+```
+
+响应 `restore_item_response` 的 payload 为 `{"restored":true}` 或 `{"restored":false}`。

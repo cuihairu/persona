@@ -50,6 +50,7 @@ mod status;
 mod sync;
 mod sync_connect;
 mod totp;
+mod trash;
 
 use self::account::*;
 use self::approval::*;
@@ -171,6 +172,17 @@ async fn handle_request(
             let parsed: ListItemsPayload =
                 serde_json::from_value(req.payload).context("invalid payload for list_items")?;
             list::run_list_items(db_path, req.request_id, parsed.query).await
+        }
+        "list_deleted_items" => {
+            require_authenticated_session(state_dir, &req)?;
+            let _: serde_json::Value = serde_json::from_value(req.payload).context("invalid payload for list_deleted_items")?;
+            trash::run_list_deleted_items(db_path, req.request_id).await
+        }
+        "restore_item" => {
+            require_authenticated_session(state_dir, &req)?;
+            let parsed: RestoreItemPayload = serde_json::from_value(req.payload).context("invalid payload for restore_item")?;
+            if !parsed.user_gesture { return Err(anyhow!("user_gesture_required")); }
+            trash::run_restore_item(db_path, req.request_id, parsed).await
         }
         "save_credential" => {
             require_authenticated_session(state_dir, &req)?;

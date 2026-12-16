@@ -18,6 +18,20 @@ mod types;
 pub use payloads::*;
 pub use types::{CredentialType, SecurityLevel};
 
+/// Soft-deleted credentials remain recoverable during this retention window.
+pub const CREDENTIAL_TRASH_RETENTION_DAYS: i64 = 30;
+
+/// Safe metadata projection returned by the recycle-bin read surface.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeletedCredentialSummary {
+    pub id: Uuid,
+    pub identity_id: Uuid,
+    pub name: String,
+    pub credential_type: CredentialType,
+    pub deleted_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
 #[cfg(test)]
 mod tests;
 

@@ -890,3 +890,27 @@ pub(super) struct ListItemsResponse {
     /// intended large-vault navigation.
     pub(super) truncated: bool,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct RestoreItemPayload {
+    pub(super) item_id: String,
+    pub(super) user_gesture: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct DeletedItemEntry {
+    pub(super) item_id: String,
+    pub(super) identity_id: String,
+    pub(super) name: String,
+    pub(super) credential_type: String,
+    pub(super) deleted_at: String,
+    pub(super) expires_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListDeletedItemsResponse {
+    pub(super) items: Vec<DeletedItemEntry>,
+}
