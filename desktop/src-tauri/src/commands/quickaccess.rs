@@ -384,10 +384,24 @@ pub async fn desktop_fill_credential(
                         .to_string(),
                 ));
             }
+            Err(crate::desktop_fill::ConfirmBindRejection::ForegroundChanged) => {
+                return Err(ApiResponse::error_maybe_coded(
+                    Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
+                    "The foreground window changed; refusing to fill".to_string(),
+                ));
+            }
         }
     };
-    if let Err(response) = confirmed_target() {
-        return Ok(response);
+    let target = match confirmed_target() {
+        Ok(target) => target,
+        Err(response) => return Ok(response),
+    };
+    #[cfg(target_os = "windows")]
+    if !crate::desktop_fill::win::activate_target(&target, std::process::id()) {
+        return Ok(ApiResponse::error_maybe_coded(
+            Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
+            "Could not return focus to the confirmed fill target; refusing to read or inject credentials".to_string(),
+        ));
     }
     let (username, password) = match super::vault_fill::password(&state, uuid).await {
         Ok(fields) => fields,
@@ -397,6 +411,13 @@ pub async fn desktop_fill_credential(
         Ok(target) => target,
         Err(response) => return Ok(response),
     };
+    #[cfg(target_os = "windows")]
+    if !crate::desktop_fill::win::foreground_matches(&target) {
+        return Ok(ApiResponse::error_maybe_coded(
+            Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
+            "The foreground window changed while credential data was being read; refusing to fill".to_string(),
+        ));
+    }
     let slot_recheck =
         crate::desktop_fill::slot_recheck_for(&state.fill_target, target.snapshot_id.clone());
     let (username_filled, password_filled, target_title) = match crate::desktop_fill::execute_fill(
@@ -455,6 +476,14 @@ pub async fn desktop_fill_credential(
                         Some("FILL_TARGET_SNAPSHOT_REQUIRED".to_string()),
                         "Desktop fill confirmation must carry the snapshot id it confirmed"
                             .to_string(),
+                    ));
+                }
+                crate::desktop_fill::ConfirmBindRejection::ForegroundChanged => {
+                    return Ok(ApiResponse::error_maybe_coded(
+                        Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
+                        format!(
+                            "The foreground window changed during fill ({partial}); refusing to write remaining fields"
+                        ),
                     ));
                 }
             }

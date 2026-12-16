@@ -15,7 +15,7 @@
 - [x] 凭据停用后，核心揭示/复制/填充入口拒绝旧引用；SSH Agent 在列出公钥与签名前重查凭据和身份状态，停用的凭据或身份均不可继续使用。`persona-core` 定向回归通过；`cargo test --locked -p persona-ssh-agent` 86 个单元测试与 7 个协议测试通过，其中覆盖缓存密钥撤销后隐藏及拒绝签名。
 - [ ] 实测两台设备并发修改时旧版本写入被拒绝。已补两个独立 `PersonaService` 实例/SQLite 连接池通过磁盘保险库模拟并发的回归 `update_credential_data_if_version_rejects_second_device_stale_write`；真实设备经同步协议并发修改的验收仍待完成。
 - [x] 桌面填写拆分目标确认和凭据读取，取值前后均核对窗口快照（`a0c0118c`）。
-- [ ] 在 Windows 实际窗口验证目标切换后拒绝填写，包括取值过程中切换和逐字段写入时切换。补充运行当前 Windows 会话的真实 Win32 测试窗口：`desktop_fill::tests::tests_win` 11/11 通过，覆盖真实控件注入、目标槽清空/替换后中止剩余字段写入；逐字段更换目标定向用例也通过。测试通过程序化替换目标快照，尚未验证用户实际切换前台窗口，以及取值过程中真实前台切换；这两项仍需可交互桌面验收。
+- [ ] 在 Windows 实际窗口验证目标切换后拒绝填写，包括取值过程中切换和逐字段写入时切换。已加前台门禁：确认后尝试把焦点交还目标，取值完成后复核；每个字段写入前重查前台，切换时拒绝或停止剩余字段。`desktop_fill::tests::tests_win` 13/13 通过（含读值期间/用户名写入后的前台失效门禁）；QuickAccessPanel 测试 32/32 通过，前端 `pnpm --dir desktop run build` 通过。**真实交互验收仍未完成**：本会话测试进程无法激活真实前台窗口（`SetForegroundWindow` 未成功），门禁用例通过注入状态检查回调验证；需在可交互桌面验证焦点返回及用户实际切换期间的拒填。
 - [ ] SSH Agent 绑定已实现为身份 UUID、凭据 UUID 与目标主机引用，不存密钥材料；列出公钥时复核身份和保险库状态，签名时刷新绑定并拒绝配置变更/删除后的旧目标。**仍未完成实机目标绑定**：OpenSSH identities/sign 报文都不携带主机，Agent 当前从自身环境变量猜测目标，缺少可信的按主机 Agent/socket 路由；需要先接入可信目标上下文，再验收实际主机绑定。`cargo test --locked -p persona-ssh-agent` 86+7 通过，覆盖引用、变更与撤销边界。
 - [x] 浏览器填写只返回已授权字段：来源、条目类型、当前身份及用户手势均受检查；银行卡 CVV 不返回，高安全密码不会因关闭手势策略而绕过重新认证。`cargo test -p persona-cli --bin persona commands::bridge::tests::fill::` 5/5 通过。
 - [x] SSH 配置生效：Windows 上用 `interactive,automation` 构建 CLI，渲染示例配置后由系统 OpenSSH `ssh -G` 解析 `dev` 与 `gitlab-tunneled`；确认 `HostName`、`User`、`Port`、`IdentityFile`、`ProxyCommand` 和默认项正确。示例中的隧道主机名改从 `ssh-machine.toml` 的 `hostvars` 读取；`cargo test --locked -p persona-ssh-config` 17 项通过。

@@ -351,5 +351,6 @@ export default {
     fillCancel: '取消',
     fillTargetChanged: '确认后注入目标已变化——请在目标应用上重新唤起浮窗并再次确认',
     fillTargetDiscarded: '填充目标已丢弃（浮窗已收起）——请在目标应用上重新唤起浮窗并再次确认',
+    fillTargetNotForeground: '填充期间前台窗口已切换，出于安全原因已停止；请重新确认目标后再试',
   },
 };

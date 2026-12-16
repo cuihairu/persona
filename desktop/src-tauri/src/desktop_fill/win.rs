@@ -80,6 +80,25 @@ pub fn validate_target(target: &FillTarget, self_pid: u32) -> bool {
     )
 }
 
+/// Return the captured target to the foreground after the user confirms it.
+/// The confirmation panel may currently own the foreground; activating the
+/// target before secret retrieval gives the async read a stable focus context.
+pub fn activate_target(target: &FillTarget, self_pid: u32) -> bool {
+    if !validate_target(target, self_pid) {
+        return false;
+    }
+    unsafe {
+        let hwnd = HWND(target.hwnd as *mut _);
+        let _ = SetForegroundWindow(hwnd);
+        foreground_matches(target)
+    }
+}
+
+/// Check that the captured top-level window still owns the foreground.
+pub fn foreground_matches(target: &FillTarget) -> bool {
+    unsafe { GetForegroundWindow().0 as isize == target.hwnd }
+}
+
 /// Snapshot validation semantics (the expanded form of [`validate_target`],
 /// pure parameters for ease of testing):
 /// - hwnd is alive;

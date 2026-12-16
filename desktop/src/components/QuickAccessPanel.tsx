@@ -326,6 +326,10 @@ const QuickAccessPanel: React.FC = () => {
           toast.error(t('quickAccess.fillTargetDiscarded'));
           return null;
         }
+        if (res.error_code === 'FILL_TARGET_NOT_FOREGROUND') {
+          toast.error(t('quickAccess.fillTargetNotForeground'));
+          return null;
+        }
         toast.error(res.error ?? t('quickAccess.fillFailed'));
         return null;
       };

@@ -24,6 +24,8 @@
  * / the target was discarded after confirmation (the floating panel collapsed and
  * cleared its slot) / the target was recaptured and replaced after confirmation
  * → report it honestly and have the user run the confirmation flow again.
+ * FILL_TARGET_NOT_FOREGROUND: the confirmed window lost foreground during
+ * credential retrieval or field injection, so no additional values are written.
  * SYNC_SERVER_UNREACHABLE / SYNC_CLOUD_FOLDER_UNAVAILABLE: transport-layer I/O
  * failures during a sync cycle (CLOUD_DRIVE_SYNC §9.4) — the server side is
  * unreachable / the cloud-drive directory is unavailable (missing, deleted, or the
@@ -44,6 +46,7 @@ export type ApiErrorCode =
   | 'FILL_TARGET_SNAPSHOT_REQUIRED'
   | 'FILL_TARGET_DISCARDED'
   | 'FILL_TARGET_CHANGED'
+  | 'FILL_TARGET_NOT_FOREGROUND'
   | 'SYNC_SERVER_UNREACHABLE'
   | 'SYNC_CLOUD_FOLDER_UNAVAILABLE';
 

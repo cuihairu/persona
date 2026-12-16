@@ -6,7 +6,7 @@
 use super::classify_fields;
 use super::win::test_window::TestTargetWindow;
 use super::win::{enumerate_edit_fields, read_field_text, revalidate_field, validate_target};
-use super::{execute_fill, FieldState, FillError, FillTarget};
+use super::{execute_fill, FillError, FillTarget};
 
 /// Username/password field recognition + the full execute_fill chain
 /// (fingerprint validation → enumeration → classification → per-control
@@ -32,12 +32,13 @@ fn settext_injection_roundtrip_on_real_window() {
     // snapshot pid is the real test process pid)
     let snapshot = target.snapshot("persona fill test - login");
     let fake_self_pid = std::process::id().wrapping_add(1).max(1);
-    let (user_filled, pwd_filled, title) = execute_fill(
+    let (user_filled, pwd_filled, title) = super::execute_fill_with_foreground(
         &snapshot,
         "alice@example.com",
         "s3cret-Пароль⚡",
         fake_self_pid,
         &|| Ok(()),
+        &|| true,
     )
     .expect("execute_fill");
     assert!(user_filled && pwd_filled);
@@ -82,12 +83,13 @@ fn slot_cleared_after_first_write_aborts_remaining_write() {
         inner()
     };
     let fake_self_pid = std::process::id().wrapping_add(1).max(1);
-    let result = execute_fill(
+    let result = super::execute_fill_with_foreground(
         &snapshot,
         "alice@example.com",
         "s3cret-Пароль⚡",
         fake_self_pid,
         &recheck,
+        &|| true,
     );
     match result {
         Err(FillError::Aborted {
@@ -139,12 +141,13 @@ fn slot_replaced_after_first_write_aborts_remaining_write() {
         inner()
     };
     let fake_self_pid = std::process::id().wrapping_add(1).max(1);
-    let result = execute_fill(
+    let result = super::execute_fill_with_foreground(
         &snapshot,
         "alice@example.com",
         "s3cret-Пароль⚡",
         fake_self_pid,
         &recheck,
+        &|| true,
     );
     match result {
         Err(FillError::Aborted {
@@ -163,6 +166,81 @@ fn slot_replaced_after_first_write_aborts_remaining_write() {
         "password must never land in the re-captured target"
     );
     target.destroy();
+}
+
+#[test]
+fn foreground_switch_during_value_read_refuses_before_first_write() {
+    let target = TestTargetWindow::create("persona fill test - foreground A", true).unwrap();
+    let switched_to = TestTargetWindow::create("persona fill test - foreground B", true).unwrap();
+    let snapshot = target.snapshot("persona fill test - foreground A");
+    let is_target_foreground = std::cell::Cell::new(true);
+    let recheck = || {
+        let _ = &switched_to;
+        is_target_foreground.set(false);
+        Ok(())
+    };
+    let fake_self_pid = std::process::id().wrapping_add(1).max(1);
+    let result = super::execute_fill_with_foreground(
+        &snapshot,
+        "alice@example.com",
+        "s3cret-Пароль⚡",
+        fake_self_pid,
+        &recheck,
+        &|| is_target_foreground.get(),
+    );
+    assert!(matches!(
+        result,
+        Err(FillError::Aborted {
+            reason: super::ConfirmBindRejection::ForegroundChanged,
+            username_filled: false,
+            password_filled: false,
+            ..
+        })
+    ));
+    assert_eq!(read_field_text(target.username), "");
+    assert_eq!(read_field_text(target.password), "");
+    target.destroy();
+    switched_to.destroy();
+}
+
+#[test]
+fn foreground_switch_after_username_write_aborts_password_write() {
+    let target = TestTargetWindow::create("persona fill test - foreground A", true).unwrap();
+    let switched_to = TestTargetWindow::create("persona fill test - foreground B", true).unwrap();
+    let snapshot = target.snapshot("persona fill test - foreground A");
+    let call = std::cell::Cell::new(0usize);
+    let is_target_foreground = std::cell::Cell::new(true);
+    let recheck = || {
+        let n = call.get() + 1;
+        call.set(n);
+        if n == 2 {
+            assert_eq!(read_field_text(target.username), "alice@example.com");
+            let _ = &switched_to;
+            is_target_foreground.set(false);
+        }
+        Ok(())
+    };
+    let fake_self_pid = std::process::id().wrapping_add(1).max(1);
+    let result = super::execute_fill_with_foreground(
+        &snapshot,
+        "alice@example.com",
+        "s3cret-Пароль⚡",
+        fake_self_pid,
+        &recheck,
+        &|| is_target_foreground.get(),
+    );
+    assert!(matches!(
+        result,
+        Err(FillError::Aborted {
+            reason: super::ConfirmBindRejection::ForegroundChanged,
+            username_filled: true,
+            password_filled: false,
+            ..
+        })
+    ));
+    assert_eq!(read_field_text(target.password), "");
+    target.destroy();
+    switched_to.destroy();
 }
 
 /// No ES_PASSWORD field at all → injection refused (the historical
