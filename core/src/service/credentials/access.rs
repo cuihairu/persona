@@ -9,20 +9,26 @@ impl PersonaService {
         identity_id: &Uuid,
         credential_id: &Uuid,
     ) -> Result<bool> {
-        let credential = CredentialRepository::new(db.clone())
-            .find_by_id(credential_id)
-            .await?;
-        let identity = IdentityRepository::new(db.clone())
-            .find_by_id(identity_id)
-            .await?;
-        Ok(matches!(
-            (credential, identity),
-            (Some(credential), Some(identity))
-                if credential.is_active
-                    && matches!(credential.credential_type, CredentialType::SshKey)
-                    && credential.identity_id == *identity_id
-                    && identity.is_active
-        ))
+        let row = sqlx::query(
+            "SELECT c.identity_id, c.credential_type, c.is_active AS credential_active, \
+             i.is_active AS identity_active FROM credentials c \
+             JOIN identities i ON i.id = c.identity_id WHERE c.id = ?",
+        )
+        .bind(credential_id.to_string())
+        .fetch_optional(db.pool())
+        .await
+        .map_err(|err| PersonaError::Database(err.to_string()))?;
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        let credential_identity_id: String = row.get("identity_id");
+        let credential_type: String = row.get("credential_type");
+        let credential_active: bool = row.get("credential_active");
+        let identity_active: bool = row.get("identity_active");
+        Ok(credential_identity_id == identity_id.to_string()
+            && credential_type == CredentialType::SshKey.to_string()
+            && credential_active
+            && identity_active)
     }
 
     /// Decrypt and get credential data
