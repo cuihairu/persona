@@ -1,4 +1,4 @@
-import { setFavorite, syncResolveConflict, listItems, type ListItem } from "../nativeBridge.js";
+import { setFavorite, syncResolveConflict, listItems, listDeletedItems, restoreItem, type ListItem, type DeletedItem } from "../nativeBridge.js";
 import { localFaceErrorText, localFaceStatus, localRowFacts, localRowSubtitle, localRowToCloudItem, localSearchDue, localSearchStart, localSearchStale, newLocalSearchState } from "../popupLocalList.js";
 import { KIND_FILTERS, KIND_LABELS, collectTags, countByFacts, normalizeKind, rowVisible, type KindFilter, type RowFacts } from "../popupFilter.js";
 import { appendBatches } from "../popupLazyList.js";
@@ -53,6 +53,7 @@ export function setupVaultList(
     // True while the vault list is served by the local (bridge) face — set by
     // loadLocalVault, cleared by pullAndRender (the cloud face filters itself).
     let localFaceActive = false;
+    let showingTrash = false;
 
     let localSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -473,6 +474,52 @@ export function setupVaultList(
         await renderLocalItems(resp.payload.items);
         setCloudStatus(localFaceStatus(resp.payload.total, resp.payload.truncated));
     }
+
+    async function loadTrash() {
+        if (!cloudItemsEl) return;
+        showingTrash = true;
+        cloudItemsEl.textContent = '';
+        const resp = await listDeletedItems().catch(() => null);
+        if (!resp?.ok || !resp.payload) {
+            const empty = document.createElement('div'); empty.className = 'empty';
+            empty.textContent = 'Recycle bin unavailable. Unlock the vault and try again.';
+            cloudItemsEl.appendChild(empty); setCloudStatus('Recycle bin unavailable'); return;
+        }
+        if (!resp.payload.items.length) {
+            const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Recycle bin is empty.';
+            cloudItemsEl.appendChild(empty);
+        }
+        for (const item of resp.payload.items) {
+            const row = document.createElement('div'); row.className = 'item';
+            const meta = document.createElement('div'); meta.className = 'meta';
+            const title = document.createElement('div'); title.className = 't'; title.textContent = item.name;
+            const subtitle = document.createElement('div'); subtitle.className = 's';
+            subtitle.textContent = `${item.credential_type} · deleted ${new Date(item.deleted_at).toLocaleDateString()} · expires ${new Date(item.expires_at).toLocaleDateString()}`;
+            meta.append(title, subtitle);
+            const button = document.createElement('button'); button.className = 'action secondary'; button.textContent = 'Restore';
+            button.addEventListener('click', async (event) => {
+                event.stopPropagation(); button.disabled = true;
+                const result = await restoreItem(item.item_id).catch(() => null);
+                if (result?.ok && result.payload?.restored) {
+                    showingTrash = false;
+                    const toggle = document.getElementById('trashToggle');
+                    if (toggle) toggle.textContent = 'Recycle bin';
+                    await loadLocalVault();
+                    setCloudStatus('Credential restored');
+                }
+                else { button.disabled = false; setCloudStatus('Restore failed or item expired'); }
+            });
+            row.append(meta, button); cloudItemsEl.appendChild(row);
+        }
+        setCloudStatus(`${resp.payload.items.length} deleted items`);
+    }
+
+    document.getElementById('trashToggle')?.addEventListener('click', () => {
+        showingTrash = !showingTrash;
+        const toggle = document.getElementById('trashToggle');
+        if (toggle) toggle.textContent = showingTrash ? 'Back to vault' : 'Recycle bin';
+        if (showingTrash) void loadTrash(); else void loadLocalVault();
+    });
 
     function useCloudList(): void {
         localFaceActive = false;

@@ -24,6 +24,8 @@ export type {
 export {
     getItemDetail,
     listItems,
+    listDeletedItems,
+    restoreItem,
     setFavorite,
     findForSave,
     saveCredential,
@@ -42,6 +44,7 @@ export type {
     GetItemDetailResponsePayload,
     ListItem,
     ListItemsResponsePayload,
+    DeletedItem,
     SetFavoriteResponsePayload
 } from './nativeBridge/items.js';
 export {

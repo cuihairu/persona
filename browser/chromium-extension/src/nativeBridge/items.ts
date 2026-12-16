@@ -215,6 +215,23 @@ export async function listItems(
     );
 }
 
+export interface DeletedItem {
+    item_id: string;
+    identity_id: string;
+    name: string;
+    credential_type: string;
+    deleted_at: string;
+    expires_at: string;
+}
+
+export async function listDeletedItems(host = defaultNativeHost()): Promise<NativeBridgeResponse<{ items: DeletedItem[] }>> {
+    return sendAuthedNativeMessage<{ items: DeletedItem[] }>('list_deleted_items', {}, host);
+}
+
+export async function restoreItem(itemId: string, host = defaultNativeHost()): Promise<NativeBridgeResponse<{ restored: boolean }>> {
+    return sendAuthedNativeMessage<{ restored: boolean }>('restore_item', { item_id: itemId, user_gesture: true }, host);
+}
+
 export interface SetFavoriteResponsePayload {
     item_id: string;
     favorite: boolean;
