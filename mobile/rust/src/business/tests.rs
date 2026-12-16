@@ -80,6 +80,13 @@ fn business_entries_require_initialized_service() {
         expect_err(unsafe { persona_credential_create_auto(auto_payload.as_ptr()) }),
         "Service not initialized"
     );
+    let mobile_create_payload = cstr(
+        r#"{"identity_id":"00000000-0000-0000-0000-000000000001","name":"x","credential_type":"Password","security_level":"High","credential_data":{"Password":{"password":"p","email":null,"security_questions":[]}}}"#,
+    );
+    assert_eq!(
+        expect_err(unsafe { persona_credential_create_mobile(mobile_create_payload.as_ptr()) }),
+        "Service not initialized"
+    );
     assert_eq!(
         expect_err(unsafe { persona_credential_list_summary(id.as_ptr()) }),
         "Service not initialized"
@@ -534,6 +541,42 @@ fn mobile_picker_summaries_omit_identity_contacts_and_credential_ciphertext() {
     assert!(credential_summary.get("wrapped_item_key").is_none());
     assert!(credential_summary.get("notes").is_none());
     assert!(!credentials.to_string().contains("mobile-summary-secret"));
+
+    assert_ok_shutdown();
+}
+
+#[test]
+fn mobile_credential_create_returns_only_id_and_persists_safe_metadata() {
+    let _guard = test_lock();
+    reset_state();
+    init_unlocked("biz-mobile-create");
+
+    let identity = expect_ok(unsafe {
+        persona_identity_create(cstr(r#"{"name":"Personal","identity_type":"Personal"}"#).as_ptr())
+    });
+    let identity_id = identity["data"]["id"].as_str().unwrap().to_string();
+    let payload = format!(
+        r#"{{"identity_id":"{identity_id}","name":"Example Login","credential_type":"Password","security_level":"High","username":"user@example.test","url":"https://example.test/login","credential_data":{{"Password":{{"password":"mobile-create-secret","email":"user@example.test","security_questions":[]}}}}}}"#
+    );
+    let created = expect_ok(unsafe { persona_credential_create_mobile(cstr(&payload).as_ptr()) });
+    assert_eq!(created["data"].as_object().unwrap().len(), 1);
+    let credential_id = created["data"]["id"].as_str().unwrap();
+    assert!(!created.to_string().contains("mobile-create-secret"));
+
+    let summaries =
+        expect_ok(unsafe { persona_credential_list_summary(cstr(&identity_id).as_ptr()) });
+    let summary = summaries["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == json!(credential_id))
+        .expect("new credential is visible after listing");
+    assert_eq!(summary["name"], json!("Example Login"));
+    assert_eq!(summary["username"], json!("user@example.test"));
+    assert_eq!(summary["url"], json!("https://example.test/login"));
+    assert!(!summaries.to_string().contains("mobile-create-secret"));
+    assert!(summary.get("encrypted_data").is_none());
+    assert!(summary.get("wrapped_item_key").is_none());
 
     assert_ok_shutdown();
 }

@@ -25,6 +25,19 @@ struct CreateCredentialPayload {
     credential_data: CredentialData,
 }
 
+#[derive(serde::Deserialize)]
+struct CreateMobileCredentialPayload {
+    identity_id: Uuid,
+    name: String,
+    credential_type: CredentialType,
+    security_level: SecurityLevel,
+    credential_data: CredentialData,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+}
+
 /// Creates a credential (the plaintext payload is wrapped in the encryption
 /// envelope here; the key never leaves the Rust side).
 ///
@@ -54,6 +67,45 @@ pub unsafe extern "C" fn persona_credential_create(payload: *const c_char) -> *m
             .await
         {
             Ok(created) => ok_envelope(&created),
+            Err(e) => err_envelope(&format!("Failed to create credential: {}", e)),
+        }
+    })
+}
+
+/// Mobile creation variant returning only the new credential ID so the
+/// ciphertext-bearing Core model never crosses the mobile bridge.
+///
+/// # Safety
+/// `payload` must be a valid null-terminated UTF-8 JSON string pointer.
+#[no_mangle]
+pub unsafe extern "C" fn persona_credential_create_mobile(payload: *const c_char) -> *mut c_char {
+    let parsed = unsafe { parse_payload::<CreateMobileCredentialPayload>(payload) };
+    let payload = match parsed {
+        Ok(p) => p,
+        Err(e) => return err_envelope(&e),
+    };
+    runtime::block_on(async move {
+        let guard = match service_guard().await {
+            Ok(g) => g,
+            Err(e) => return err_envelope(&e),
+        };
+        let service = guard.as_ref().expect("service_guard ensures Some");
+        match service
+            .create_credential_with_metadata(
+                payload.identity_id,
+                payload.name,
+                payload.credential_type,
+                payload.security_level,
+                &payload.credential_data,
+                persona_core::service::NewCredentialMetadata {
+                    username: payload.username,
+                    url: payload.url,
+                    ..Default::default()
+                },
+            )
+            .await
+        {
+            Ok(created) => ok_envelope(&serde_json::json!({ "id": created.id })),
             Err(e) => err_envelope(&format!("Failed to create credential: {}", e)),
         }
     })

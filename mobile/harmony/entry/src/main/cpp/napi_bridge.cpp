@@ -1,8 +1,10 @@
-#include <napi/native_api.h>
-
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
+
+#include <napi/native_api.h>
 
 #include "Persona.h"
 
@@ -29,16 +31,24 @@ struct Request {
     }
 };
 
-enum class BusinessOperation { IdentityList, CredentialList, TotpCode };
+enum class BusinessOperation { IdentityList, CredentialList, TotpCode, CredentialCreate };
 
 struct BusinessRequest {
     BusinessOperation operation;
     std::string id;
+    std::string payload;
     std::string result;
     napi_deferred deferred = nullptr;
     napi_async_work work = nullptr;
 
     explicit BusinessRequest(BusinessOperation operation) : operation(operation) {}
+    ~BusinessRequest()
+    {
+        volatile char *bytes = payload.empty() ? nullptr : payload.data();
+        for (size_t i = 0; i < payload.size(); ++i) {
+            bytes[i] = 0;
+        }
+    }
 };
 
 bool ReadString(napi_env env, napi_value value, std::string &output)
@@ -180,10 +190,20 @@ void ExecuteBusiness(napi_env, void *data)
         case BusinessOperation::TotpCode:
             json = persona_totp_code(request.id.c_str());
             break;
+        case BusinessOperation::CredentialCreate:
+            json = persona_credential_create_mobile(request.payload.c_str());
+            break;
     }
     if (json == nullptr) {
         request.result = R"({"ok":false,"error":"Native bridge returned null"})";
         return;
+    }
+    if (!request.payload.empty()) {
+        volatile char *bytes = request.payload.data();
+        for (size_t i = 0; i < request.payload.size(); ++i) {
+            bytes[i] = 0;
+        }
+        request.payload.clear();
     }
     request.result = json;
     persona_free_string(const_cast<char *>(json));
@@ -215,7 +235,11 @@ napi_value QueueBusiness(napi_env env, napi_callback_info info)
     constexpr size_t expected = operation == BusinessOperation::IdentityList ? 0 : 1;
     bool valid = count == expected;
     if constexpr (expected == 1) {
-        valid = valid && ReadString(env, args[0], request->id) && !request->id.empty();
+        if constexpr (operation == BusinessOperation::CredentialCreate) {
+            valid = valid && ReadString(env, args[0], request->payload) && !request->payload.empty();
+        } else {
+            valid = valid && ReadString(env, args[0], request->id) && !request->id.empty();
+        }
     }
     if (!valid) {
         napi_throw_type_error(env, nullptr, "Invalid mobile business request");
@@ -251,6 +275,7 @@ napi_value Init(napi_env env, napi_value exports)
         {"listIdentities", nullptr, QueueBusiness<BusinessOperation::IdentityList>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"listCredentials", nullptr, QueueBusiness<BusinessOperation::CredentialList>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"totpCode", nullptr, QueueBusiness<BusinessOperation::TotpCode>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"createCredential", nullptr, QueueBusiness<BusinessOperation::CredentialCreate>, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
     return exports;

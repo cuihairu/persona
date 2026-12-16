@@ -7,6 +7,26 @@ import {
   TotpCode
 } from '../persona/PersonaBridge';
 
+interface MobilePasswordData {
+  password: string;
+  email: string | null;
+  security_questions: Array<string>;
+}
+
+interface MobileCredentialPayload {
+  identity_id: string;
+  name: string;
+  credential_type: string;
+  security_level: string;
+  username: string | null;
+  url: string | null;
+  credential_data: MobileCredentialData;
+}
+
+interface MobileCredentialData {
+  Password: MobilePasswordData;
+}
+
 @Entry
 @Component
 struct Index {
@@ -20,6 +40,11 @@ struct Index {
   @State selectedIdentity: IdentitySummary | null = null;
   @State selectedCredential: CredentialSummary | null = null;
   @State totp: TotpCode | null = null;
+  @State creatingCredential: boolean = false;
+  @State entryName: string = '';
+  @State entryUsername: string = '';
+  @State entryUrl: string = '';
+  @State entryPassword: string = '';
   private dbPath: string = '';
   private timer: number = -1;
   private visible: boolean = false;
@@ -142,6 +167,11 @@ struct Index {
     this.selectedIdentity = null;
     this.selectedCredential = null;
     this.totp = null;
+    this.creatingCredential = false;
+    this.entryName = '';
+    this.entryUsername = '';
+    this.entryUrl = '';
+    this.entryPassword = '';
   }
 
   private async loadIdentities(): Promise<void> {
@@ -181,6 +211,49 @@ struct Index {
     this.selectedCredential = credential;
     this.totp = null;
     this.status = `凭据详情 · ${credential.name}`;
+  }
+
+  private async saveCredential(): Promise<void> {
+    const identity = this.selectedIdentity;
+    if (identity === null || this.busy) {
+      return;
+    }
+    if (this.entryName.trim().length === 0 || this.entryPassword.length === 0) {
+      this.status = '请输入条目名称和密码';
+      return;
+    }
+    const passwordData: MobilePasswordData = {
+      password: this.entryPassword,
+      email: this.entryUsername.trim().length > 0 ? this.entryUsername.trim() : null,
+      security_questions: []
+    };
+    const credentialData: MobileCredentialData = { Password: passwordData };
+    const credentialPayload: MobileCredentialPayload = {
+      identity_id: identity.id,
+      name: this.entryName.trim(),
+      credential_type: 'Password',
+      security_level: 'High',
+      username: this.entryUsername.trim().length > 0 ? this.entryUsername.trim() : null,
+      url: this.entryUrl.trim().length > 0 ? this.entryUrl.trim() : null,
+      credential_data: credentialData
+    };
+    const payload = JSON.stringify(credentialPayload);
+    this.entryPassword = '';
+    this.busy = true;
+    this.status = '正在加密并保存凭据…';
+    try {
+      const credentialId = await PersonaBridge.createCredential(payload);
+      this.creatingCredential = false;
+      this.entryName = '';
+      this.entryUsername = '';
+      this.entryUrl = '';
+      this.credentials = await PersonaBridge.credentials(identity.id);
+      this.status = `已保存凭据 ${credentialId}`;
+    } catch (error) {
+      this.status = `保存失败：${String(error)}`;
+    } finally {
+      this.busy = false;
+    }
   }
 
   private async refreshTotp(): Promise<void> {
@@ -250,6 +323,32 @@ struct Index {
             this.credentials = [];
           })
           Text(this.selectedIdentity.name).fontSize(20).fontWeight(FontWeight.Medium)
+          Button(this.creatingCredential ? '取消新增' : '新增登录')
+            .width('100%')
+            .enabled(!this.busy)
+            .onClick(() => {
+              this.creatingCredential = !this.creatingCredential;
+              this.entryPassword = '';
+              this.status = this.creatingCredential ? '新建登录凭据' : `${this.selectedIdentity?.name ?? ''} 的凭据`;
+            })
+          if (this.creatingCredential) {
+            TextInput({ text: this.entryName, placeholder: '条目名称' })
+              .enabled(!this.busy)
+              .onChange((value: string) => { this.entryName = value; })
+            TextInput({ text: this.entryUsername, placeholder: '用户名或邮箱' })
+              .enabled(!this.busy)
+              .onChange((value: string) => { this.entryUsername = value; })
+            TextInput({ text: this.entryUrl, placeholder: '网址（可选）' })
+              .enabled(!this.busy)
+              .onChange((value: string) => { this.entryUrl = value; })
+            TextInput({ text: this.entryPassword, placeholder: '密码' })
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((value: string) => { this.entryPassword = value; })
+            Button('加密保存').width('100%').enabled(!this.busy).onClick(() => {
+              this.saveCredential();
+            })
+          }
           if (this.credentials.length === 0) {
             Text('此分身暂无凭据。').fontColor(Color.Gray)
           }

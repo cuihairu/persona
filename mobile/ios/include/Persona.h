@@ -94,6 +94,9 @@ const char *persona_identity_delete(const char *id);
  * CredentialData enum ({"Password":{...}} / {"TwoFactor":{...}} / …). */
 const char *persona_credential_create(const char *payload);
 
+/* Mobile create variant returns only the new credential ID. */
+const char *persona_credential_create_mobile(const char *payload);
+
 /* Metadata-only list for one identity (no decrypted payload). */
 const char *persona_credential_list(const char *identity_id);
 

@@ -34,6 +34,10 @@ export interface TotpCode {
   account_name: string;
 }
 
+interface CredentialCreated {
+  id: string;
+}
+
 interface BusinessEnvelope<T> {
   ok: boolean;
   error: string | null;
@@ -91,6 +95,11 @@ export class PersonaBridge {
 
   static async currentTotp(credentialId: string): Promise<TotpCode> {
     return PersonaBridge.unwrap<TotpCode>(await nativeBridge.totpCode(credentialId));
+  }
+
+  static async createCredential(payload: string): Promise<string> {
+    const result = PersonaBridge.unwrap<CredentialCreated>(await nativeBridge.createCredential(payload));
+    return result.id;
   }
 
   private static unwrap<T>(json: string): T {
