@@ -197,7 +197,7 @@ async fn ssh_agent_enforces_bound_identity_and_target() {
     signed_data.push(50); // SSH_MSG_USERAUTH_REQUEST
     write_ssh_string(&mut signed_data, b"git").unwrap();
     write_ssh_string(&mut signed_data, b"ssh-connection").unwrap();
-    write_ssh_string(&mut signed_data, b"publickey-hostbound@openssh.com").unwrap();
+    write_ssh_string(&mut signed_data, b"publickey-hostbound-v00@openssh.com").unwrap();
     signed_data.push(1);
     write_ssh_string(&mut signed_data, b"ssh-ed25519").unwrap();
     write_ssh_string(&mut signed_data, &key.public_blob).unwrap();

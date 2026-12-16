@@ -164,7 +164,7 @@ pub(crate) fn session_matches_userauth_request(
             .ok_or_else(|| anyhow::anyhow!("missing signature flag"))?;
         data = &data[1..];
         if service != b"ssh-connection"
-            || method != b"publickey-hostbound@openssh.com"
+            || method != b"publickey-hostbound-v00@openssh.com"
             || has_signature != 1
         {
             anyhow::bail!("not a signed host-bound publickey request");

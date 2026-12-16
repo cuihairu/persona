@@ -141,13 +141,9 @@ pub(crate) fn host_key_matches_known_hosts(host: &str, host_key: &[u8]) -> bool 
                     let mut negated = false;
                     for pattern in patterns {
                         if let Some(pattern) = pattern.strip_prefix('!') {
-                            negated |= candidates
-                                .iter()
-                                .any(|candidate| glob_match::glob_match(pattern, candidate));
+                            negated |= host_pattern_matches(pattern, &candidates);
                         } else {
-                            positive |= candidates
-                                .iter()
-                                .any(|candidate| glob_match::glob_match(pattern, candidate));
+                            positive |= host_pattern_matches(pattern, &candidates);
                         }
                     }
                     positive && !negated
@@ -167,9 +163,18 @@ pub(crate) fn host_key_matches_known_hosts(host: &str, host_key: &[u8]) -> bool 
     matched
 }
 
+fn host_pattern_matches(pattern: &str, candidates: &[String]) -> bool {
+    candidates.iter().any(|candidate| {
+        // `[host]:port` is OpenSSH's literal form for non-default ports, but
+        // glob_match interprets its brackets as a character class. Preserve
+        // exact matches before falling back to the known_hosts glob syntax.
+        pattern == candidate || glob_match::glob_match(pattern, candidate)
+    })
+}
+
 fn known_hosts_host_candidates(host: &str) -> Vec<String> {
     let mut candidates = vec![host.to_string()];
-    if host.starts_with('[') && host.ends_with(']') {
+    if host.starts_with('[') && (host.ends_with(']') || host.contains("]:")) {
         return candidates;
     }
     if let Some((name, port)) = host.rsplit_once(':') {

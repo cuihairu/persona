@@ -319,11 +319,21 @@ impl Agent {
             let matches = if !refreshed || !identity_matches {
                 false
             } else if let Some(binding) = binding.as_ref() {
-                session.is_some_and(|session| {
+                let request_context_matches = session.is_some_and(|session| {
                     !session.is_forwarding
                         && session_matches_userauth_request(session, &data_to_sign)
-                        && host_key_matches_known_hosts(&binding.target_host, &session.host_key)
-                })
+                });
+                let known_host_key_matches = session.is_some_and(|session| {
+                    host_key_matches_known_hosts(&binding.target_host, &session.host_key)
+                });
+                if !request_context_matches || !known_host_key_matches {
+                    warn!(
+                        request_context_matches,
+                        known_host_key_matches,
+                        "SSH destination binding rejected the sign request"
+                    );
+                }
+                request_context_matches && known_host_key_matches
             } else {
                 true
             };
