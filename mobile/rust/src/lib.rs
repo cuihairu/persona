@@ -36,6 +36,7 @@ use std::sync::Arc;
 use persona_core::events::Emitter;
 use persona_core::storage::Database;
 use persona_core::{AuthResult, PersonaService, ServerEventSink};
+use zeroize::Zeroizing;
 
 /// Initialize the mobile library
 #[no_mangle]
@@ -209,6 +210,130 @@ pub unsafe extern "C" fn persona_service_init(
                 Err(e) => PersonaResult::error(&e),
             }
         })
+    })
+}
+
+/// Opens and migrates an existing vault without authenticating it. The caller
+/// must obtain the master key from an authenticated hardware operation before
+/// calling `persona_service_unlock_with_master_key`.
+/// # Safety
+/// `db_path` must be a valid null-terminated UTF-8 string pointer.
+#[no_mangle]
+pub unsafe extern "C" fn persona_service_init_locked(db_path: *const c_char) -> PersonaResult {
+    guard_result(|| {
+        let db_path = match ptr_to_str(db_path) {
+            Ok(path) => path.to_string(),
+            Err(error) => return PersonaResult::error(&error),
+        };
+        runtime::block_on(async move {
+            let result = async {
+                let db = Database::from_file(&db_path)
+                    .await
+                    .map_err(|e| format!("Database connection failed: {e}"))?;
+                db.migrate()
+                    .await
+                    .map_err(|e| format!("Database migration failed: {e}"))?;
+                let mut service = PersonaService::new(db)
+                    .await
+                    .map_err(|e| format!("Failed to create service: {e}"))?;
+                if !service
+                    .has_users()
+                    .await
+                    .map_err(|e| format!("Failed to query users: {e}"))?
+                {
+                    return Err("Vault has not been initialized".to_string());
+                }
+                service.set_event_emitter(state::emitter_slot().lock().await.clone());
+                *state::service_slot().lock().await = Some(service);
+                Ok::<(), String>(())
+            }
+            .await;
+            match result {
+                Ok(()) => PersonaResult::success(),
+                Err(error) => PersonaResult::error(&error),
+            }
+        })
+    })
+}
+
+/// Verifies a password and copies the corresponding vault master key to a
+/// caller-owned native buffer. Harmony's N-API uses this only to encrypt the
+/// key inside HUKS; the key must never be returned to ArkTS.
+/// # Safety
+/// `master_password` must be null terminated and `output_key` must address at
+/// least 32 writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn persona_service_derive_master_key_for_biometric(
+    master_password: *const c_char,
+    output_key: *mut u8,
+) -> PersonaResult {
+    guard_result(|| {
+        if output_key.is_null() {
+            return PersonaResult::error("Master key output buffer is null");
+        }
+        std::ptr::write_bytes(output_key, 0, 32);
+        let password = match ptr_to_str(master_password) {
+            Ok(password) => password.to_string(),
+            Err(error) => return PersonaResult::error(&error),
+        };
+        runtime::block_on(async move {
+            let mut guard = state::service_slot().lock().await;
+            let Some(service) = guard.as_mut() else {
+                return PersonaResult::error("Service not initialized");
+            };
+            let auth_result = match service.authenticate_user(&password).await {
+                Ok(result) => result,
+                Err(error) => {
+                    return PersonaResult::error(&format!("Authentication error: {error}"))
+                }
+            };
+            if let Err(error) = auth_failure_message(auth_result) {
+                return PersonaResult::error(&error);
+            }
+            match service.derive_master_key_for_wrap(&password).await {
+                Ok(key) => {
+                    let key = Zeroizing::new(key);
+                    std::ptr::copy_nonoverlapping(key.as_ptr(), output_key, key.len());
+                    PersonaResult::success()
+                }
+                Err(error) => {
+                    PersonaResult::error(&format!("Master key derivation failed: {error}"))
+                }
+            }
+        })
+    })
+}
+
+/// Authenticates and unlocks an already initialized service with a master key
+/// recovered by a hardware-backed wrapper.
+/// # Safety
+/// `master_key` must address exactly 32 readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn persona_service_unlock_with_master_key(
+    master_key: *const u8,
+    master_key_len: usize,
+) -> PersonaResult {
+    guard_result(|| {
+        if master_key.is_null() || master_key_len != 32 {
+            return PersonaResult::error("Master key must contain exactly 32 bytes");
+        }
+        let mut key = Zeroizing::new([0u8; 32]);
+        std::ptr::copy_nonoverlapping(master_key, key.as_mut_ptr(), key.len());
+        let result = runtime::block_on(async {
+            let mut guard = state::service_slot().lock().await;
+            let Some(service) = guard.as_mut() else {
+                return PersonaResult::error("Service not initialized");
+            };
+            let auth_result = service
+                .authenticate_with_master_key(&key, "harmony-huks")
+                .await
+                .map_err(|error| format!("Authentication error: {error}"));
+            match auth_result.and_then(auth_failure_message) {
+                Ok(()) => PersonaResult::success(),
+                Err(error) => PersonaResult::error(&error),
+            }
+        });
+        result
     })
 }
 
@@ -662,6 +787,59 @@ mod tests {
             "Invalid master password"
         );
         assert_ok(persona_shutdown(), "final shutdown");
+    }
+
+    #[test]
+    fn hardware_key_lifecycle_opens_locked_and_unlocks_with_verified_key() {
+        let _guard = test_lock();
+        reset_state();
+
+        let db_path = temp_db_path("hardware-key-lifecycle");
+        let db = cstr(&db_path);
+        let password = cstr("master-pin");
+        assert_ok(
+            unsafe { persona_service_init(db.as_ptr(), password.as_ptr()) },
+            "initialize vault with password",
+        );
+        assert_ok(persona_service_lock(), "lock before key export");
+
+        let mut key = [0u8; 32];
+        key.fill(0xaa);
+        let wrong_password = cstr("wrong-pin");
+        assert_eq!(
+            assert_err(unsafe {
+                persona_service_derive_master_key_for_biometric(
+                    wrong_password.as_ptr(),
+                    key.as_mut_ptr(),
+                )
+            }),
+            "Invalid master password"
+        );
+        assert_eq!(
+            key, [0u8; 32],
+            "failed password verification must clear the output buffer"
+        );
+        assert_ok(
+            unsafe {
+                persona_service_derive_master_key_for_biometric(password.as_ptr(), key.as_mut_ptr())
+            },
+            "verify password and derive key",
+        );
+        assert!(persona_service_is_unlocked());
+        assert_ok(persona_shutdown(), "simulate process restart");
+
+        assert_ok(
+            unsafe { persona_service_init_locked(db.as_ptr()) },
+            "open existing vault locked",
+        );
+        assert!(!persona_service_is_unlocked());
+        assert_ok(
+            unsafe { persona_service_unlock_with_master_key(key.as_ptr(), key.len()) },
+            "authenticate with hardware key",
+        );
+        key.fill(0);
+        assert!(persona_service_is_unlocked());
+        assert_ok(persona_shutdown(), "shutdown hardware-key session");
     }
 
     /// The configure-then-init injection ordering (slot decoupling).

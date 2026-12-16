@@ -1,5 +1,6 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { userAuth } from '@kit.UserAuthenticationKit';
 import {
   CredentialSummary,
   CustomCredentialType,
@@ -26,6 +27,20 @@ interface MobileCredentialPayload {
 
 interface MobileCredentialData {
   Password: MobilePasswordData;
+}
+
+interface BiometricEnvelope {
+  version: number;
+  nonce: string;
+  ciphertext: string;
+}
+
+interface BiometricBridgeResult {
+  ok: boolean;
+  error?: string;
+  challenge?: string;
+  nonce?: string;
+  ciphertext?: string;
 }
 
 @Entry
@@ -57,6 +72,9 @@ struct Index {
   @State generatorNumbers: boolean = true;
   @State generatorSymbols: boolean = true;
   @State generatedPassword: string = '';
+  @State biometricEnabled: boolean = false;
+  @State biometricSetupOpen: boolean = false;
+  @State biometricPassword: string = '';
   private dbPath: string = '';
   private timer: number = -1;
   private visible: boolean = false;
@@ -67,6 +85,7 @@ struct Index {
     this.dbPath = getContext(this).filesDir + '/persona.db';
     try {
       this.vaultExists = fileIo.accessSync(this.dbPath);
+      this.biometricEnabled = fileIo.accessSync(this.biometricPath());
       this.status = `已加载 persona ${PersonaBridge.version()}`;
     } catch {
       this.status = '无法读取原生桥版本';
@@ -85,6 +104,7 @@ struct Index {
     this.visible = false;
     this.revision++;
     this.masterPassword = '';
+    this.biometricPassword = '';
     this.unlocked = false;
     this.clearVaultViews();
     if (this.timer !== -1) {
@@ -150,6 +170,206 @@ struct Index {
       }
     } catch {
       this.status = '无法打开保险库';
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private biometricPath(): string {
+    return this.dbPath + '.biometric';
+  }
+
+  private readBiometricEnvelope(): BiometricEnvelope | null {
+    try {
+      const envelope = JSON.parse(fileIo.readTextSync(this.biometricPath())) as BiometricEnvelope;
+      if (envelope.version !== 1 || envelope.nonce.length !== 24 || envelope.ciphertext.length !== 96) {
+        return null;
+      }
+      return envelope;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeBiometricEnvelope(envelope: BiometricEnvelope): void {
+    const path = this.biometricPath();
+    const temporaryPath = path + '.tmp';
+    const file = fileIo.openSync(temporaryPath,
+      fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+    try {
+      fileIo.writeSync(file.fd, JSON.stringify(envelope));
+    } finally {
+      fileIo.closeSync(file);
+    }
+    fileIo.renameSync(temporaryPath, path);
+  }
+
+  private hexToBytes(hex: string): Uint8Array {
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+    }
+    return bytes;
+  }
+
+  private bytesToHex(bytes: Uint8Array): string {
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) {
+      hex += bytes[i].toString(16).padStart(2, '0');
+    }
+    return hex;
+  }
+
+  private authenticateBiometric(challengeHex: string, title: string): Promise<string> {
+    return new Promise((resolve: (token: string) => void) => {
+      try {
+        const authTypes: userAuth.UserAuthType[] = [];
+        try {
+          userAuth.getAvailableStatus(userAuth.UserAuthType.FACE, userAuth.AuthTrustLevel.ATL3);
+          authTypes.push(userAuth.UserAuthType.FACE);
+        } catch {}
+        try {
+          userAuth.getAvailableStatus(userAuth.UserAuthType.FINGERPRINT, userAuth.AuthTrustLevel.ATL3);
+          authTypes.push(userAuth.UserAuthType.FINGERPRINT);
+        } catch {}
+        if (authTypes.length === 0) {
+          resolve('');
+          return;
+        }
+        const instance = userAuth.getUserAuthInstance({
+          challenge: this.hexToBytes(challengeHex),
+          authType: authTypes,
+          authTrustLevel: userAuth.AuthTrustLevel.ATL3
+        }, { title });
+        instance.on('result', {
+          onResult: (result: userAuth.UserAuthResult) => {
+            if (result.result === userAuth.UserAuthResultCode.SUCCESS && result.token !== undefined) {
+              resolve(this.bytesToHex(result.token));
+            } else {
+              resolve('');
+            }
+          }
+        });
+        instance.start();
+      } catch {
+        resolve('');
+      }
+    });
+  }
+
+  private async enableBiometric(): Promise<void> {
+    if (this.busy || this.biometricPassword.length === 0) {
+      this.status = '请输入主密码以启用生物识别';
+      return;
+    }
+    const password = this.biometricPassword;
+    const revision = this.revision;
+    this.biometricPassword = '';
+    this.busy = true;
+    this.status = '正在验证主密码并准备硬件密钥…';
+    try {
+      const started = JSON.parse(await PersonaBridge.biometricEnrollmentBegin(password)) as BiometricBridgeResult;
+      if (!started.ok || started.challenge === undefined || started.nonce === undefined) {
+        throw new Error(started.error ?? '无法准备生物识别密钥');
+      }
+      if (!this.visible || revision !== this.revision) {
+        await PersonaBridge.biometricAbort();
+        return;
+      }
+      const token = await this.authenticateBiometric(started.challenge, '启用 Persona 生物识别解锁');
+      if (token.length === 0 || !this.visible || revision !== this.revision) {
+        await PersonaBridge.biometricAbort();
+        if (this.visible) {
+          this.status = '生物识别取消或不可用，请继续使用主密码';
+        }
+        return;
+      }
+      const finished = JSON.parse(await PersonaBridge.biometricEnrollmentFinish(token)) as BiometricBridgeResult;
+      if (!finished.ok || finished.ciphertext === undefined) {
+        throw new Error(finished.error ?? '无法保存硬件包装密钥');
+      }
+      if (!this.visible || revision !== this.revision) {
+        return;
+      }
+      this.writeBiometricEnvelope({ version: 1, nonce: started.nonce, ciphertext: finished.ciphertext });
+      this.biometricEnabled = true;
+      this.biometricSetupOpen = false;
+      this.status = '已启用 HUKS 保护的生物识别解锁';
+    } catch (error) {
+      await PersonaBridge.biometricAbort();
+      this.status = `启用生物识别失败：${String(error)}；可继续使用主密码`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async unlockWithBiometric(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    const envelope = this.readBiometricEnvelope();
+    if (envelope === null) {
+      this.biometricEnabled = false;
+      this.status = '生物识别数据不可用，请使用主密码';
+      return;
+    }
+    this.busy = true;
+    const revision = this.revision;
+    this.status = '正在准备硬件生物识别认证…';
+    try {
+      const started = JSON.parse(await PersonaBridge.biometricUnlockBegin(
+        this.dbPath, envelope.nonce, envelope.ciphertext)) as BiometricBridgeResult;
+      if (!started.ok || started.challenge === undefined) {
+        throw new Error(started.error ?? '设备不支持生物识别解锁');
+      }
+      if (!this.visible || revision !== this.revision) {
+        await PersonaBridge.biometricAbort();
+        return;
+      }
+      const token = await this.authenticateBiometric(started.challenge, '解锁 Persona 密码箱');
+      if (token.length === 0 || !this.visible || revision !== this.revision) {
+        await PersonaBridge.biometricAbort();
+        if (this.visible) {
+          this.status = '生物识别取消或不可用，请使用主密码';
+        }
+        return;
+      }
+      const result = await PersonaBridge.biometricUnlockFinish(token);
+      if (!this.visible || revision !== this.revision) {
+        if (result.success) {
+          await PersonaBridge.lock();
+        }
+        return;
+      }
+      this.unlocked = this.visible && result.unlocked;
+      if (!result.success || !this.unlocked) {
+        throw new Error(result.error ?? '硬件认证未能解锁密码箱');
+      }
+      this.status = '生物识别解锁成功';
+      await this.loadIdentities();
+    } catch (error) {
+      await PersonaBridge.biometricAbort();
+      this.status = `生物识别不可用，请使用主密码：${String(error)}`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async disableBiometric(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const result = JSON.parse(await PersonaBridge.biometricDisable()) as BiometricBridgeResult;
+      if (!result.ok) {
+        throw new Error(result.error ?? '无法删除 HUKS 密钥');
+      }
+      fileIo.unlinkSync(this.biometricPath());
+      this.biometricEnabled = false;
+      this.status = '已移除本地生物识别解锁数据，请使用主密码解锁';
+    } catch (error) {
+      this.status = `移除生物识别数据失败：${String(error)}`;
     } finally {
       this.busy = false;
     }
@@ -428,6 +648,30 @@ struct Index {
           })
         }.width('100%')
 
+        Row({ space: 8 }) {
+          if (this.biometricEnabled) {
+            Button('关闭生物识别解锁').enabled(!this.busy).onClick(() => {
+              this.disableBiometric();
+            })
+          } else {
+            Button(this.biometricSetupOpen ? '取消设置生物识别' : '设置生物识别解锁')
+              .enabled(!this.busy)
+              .onClick(() => {
+                this.biometricSetupOpen = !this.biometricSetupOpen;
+                this.biometricPassword = '';
+              })
+          }
+        }.width('100%')
+        if (this.biometricSetupOpen && !this.biometricEnabled) {
+          TextInput({ text: this.biometricPassword, placeholder: '再次输入主密码验证' })
+            .type(InputType.Password)
+            .enabled(!this.busy)
+            .onChange((value: string) => { this.biometricPassword = value; })
+          Button('验证并启用').width('100%').enabled(!this.busy).onClick(() => {
+            this.enableBiometric();
+          })
+        }
+
         if (this.generatorOpen) {
           Text('密码生成器').fontSize(18).fontWeight(FontWeight.Medium).width('100%')
           TextInput({ text: this.generatorLength, placeholder: '长度（4–256）' })
@@ -572,6 +816,14 @@ struct Index {
           .onClick(() => {
             this.submit();
           })
+        if (this.vaultExists && this.biometricEnabled) {
+          Button('生物识别解锁')
+            .width('100%')
+            .enabled(!this.busy)
+            .onClick(() => {
+              this.unlockWithBiometric();
+            })
+        }
       }
     }
     .width('100%')

@@ -35,6 +35,13 @@ export const openVault: (path: string, password: string) => Promise<VaultResult>
 export const unlockVault: (password: string) => Promise<VaultResult>;
 export const lockVault: () => Promise<VaultResult>;
 export const vaultStatus: () => Promise<VaultResult>;
+/** All biometric cryptography remains native; only challenges and ciphertext cross into ArkTS. */
+export const biometricEnrollmentBegin: (password: string) => Promise<string>;
+export const biometricEnrollmentFinish: (authTokenHex: string) => Promise<string>;
+export const biometricUnlockBegin: (path: string, nonceHex: string, ciphertextHex: string) => Promise<string>;
+export const biometricUnlockFinish: (authTokenHex: string) => Promise<string>;
+export const biometricAbort: () => Promise<string>;
+export const biometricDisable: () => Promise<string>;
 /** Resolves to a business JSON envelope; each method runs on an N-API worker. */
 export const listIdentities: () => Promise<string>;
 export const listCredentials: (identityId: string) => Promise<string>;

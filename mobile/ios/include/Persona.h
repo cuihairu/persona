@@ -7,6 +7,7 @@
 #define PERSONA_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -29,6 +30,17 @@ void persona_free_result(PersonaResult result);
 
 /* 打开 vault → 迁移 → 首次建户或认证；成功即解锁态 */
 PersonaResult persona_service_init(const char *db_path, const char *master_password);
+
+/* Open an existing vault in locked state for a hardware authentication flow. */
+PersonaResult persona_service_init_locked(const char *db_path);
+
+/* Verify the password and copy the 32-byte master key into a native buffer. */
+PersonaResult persona_service_derive_master_key_for_biometric(const char *master_password,
+                                                              uint8_t *output_key);
+
+/* Unlock an initialized service using a master key returned by hardware. */
+PersonaResult persona_service_unlock_with_master_key(const uint8_t *master_key,
+                                                     size_t master_key_len);
 
 PersonaResult persona_service_unlock(const char *master_password);
 

@@ -77,6 +77,34 @@ export class PersonaBridge {
     return nativeBridge.vaultStatus();
   }
 
+  static biometricEnrollmentBegin(password: string): Promise<string> {
+    return nativeBridge.biometricEnrollmentBegin(password);
+  }
+
+  static biometricEnrollmentFinish(authTokenHex: string): Promise<string> {
+    return nativeBridge.biometricEnrollmentFinish(authTokenHex);
+  }
+
+  static biometricUnlockBegin(path: string, nonceHex: string, ciphertextHex: string): Promise<string> {
+    return nativeBridge.biometricUnlockBegin(path, nonceHex, ciphertextHex);
+  }
+
+  static async biometricUnlockFinish(authTokenHex: string): Promise<VaultResult> {
+    const result = JSON.parse(await nativeBridge.biometricUnlockFinish(authTokenHex)) as VaultResult;
+    if (result.success) {
+      PersonaBridge.opened = true;
+    }
+    return result;
+  }
+
+  static biometricAbort(): Promise<string> {
+    return nativeBridge.biometricAbort();
+  }
+
+  static biometricDisable(): Promise<string> {
+    return nativeBridge.biometricDisable();
+  }
+
   static listIdentities(): Promise<string> {
     return nativeBridge.listIdentities();
   }
