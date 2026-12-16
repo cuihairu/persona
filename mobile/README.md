@@ -113,7 +113,26 @@ Intel Mac 模拟器使用 Rust 目标 `x86_64-apple-ios`。真机构建使用
 
 ### 鸿蒙
 
-先用 HarmonyOS SDK 的 Native 工具链构建 Rust 库和 N-API 适配器：
+先用 HarmonyOS SDK 的 Native 工具链构建 Rust 库和 N-API 适配器。Windows / PowerShell：
+
+```powershell
+rustup target add aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos
+$env:DEVECO_SDK_HOME = "$env:LOCALAPPDATA\Huawei\Sdk"
+./mobile/harmony/build-native.ps1
+```
+
+默认构建 arm64 真机与 x86_64 模拟器产物。只构建一个 ABI 时可传 `-Abi arm64-v8a`
+或 `-Abi x86_64`。也可以直接设置 `OHOS_NATIVE_SDK` 指向 SDK 的
+`default/openharmony/native` 目录。脚本会将 Rust `mobile-ffi` 与 N-API `.so` 放入
+`mobile/harmony/entry/libs/<abi>`，之后在 `mobile/harmony` 下打包 HAP：
+
+```powershell
+$env:DEVECO_SDK_HOME = "$env:LOCALAPPDATA\Huawei\Sdk"
+Set-Location mobile/harmony
+& "$env:DEVECO_SDK_HOME\tools\hvigor\bin\hvigorw.bat" -p entry assembleHap
+```
+
+Linux / macOS 可继续使用 shell 脚本：
 
 ```bash
 rustup target add aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos
