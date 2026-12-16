@@ -31,7 +31,7 @@ pub async fn handle_connection(agent: &mut Agent, mut stream: AgentStream) -> Re
         match msg_type {
             11 => {
                 // SSH_AGENTC_REQUEST_IDENTITIES
-                let resp = agent.identities_answer()?;
+                let resp = agent.identities_answer().await?;
                 stream.write_all(&resp).await?;
             }
             13 => {

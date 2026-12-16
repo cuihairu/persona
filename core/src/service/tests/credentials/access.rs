@@ -434,6 +434,18 @@ async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
         .execute(db.pool())
         .await
         .unwrap();
+    assert!(
+        service.get_credential_data(&cred.id).await.unwrap().is_none(),
+        "inactive credential payload must not be revealed"
+    );
+    let copy_err = service
+        .ensure_credential_copy_allowed_as(&token_a, AuthzContext::CONNECT, &cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(copy_err.downcast_ref::<PersonaError>(), Some(PersonaError::NotFound(_))),
+        "inactive credential must not be copied: {copy_err}"
+    );
     let err = service
         .ensure_credential_fill_allowed_as(&token_a, AuthzContext::CONNECT, &cred.id)
         .await

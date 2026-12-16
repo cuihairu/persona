@@ -210,13 +210,29 @@ impl Agent {
         Ok(true)
     }
 
-    pub(super) fn identities_answer(&self) -> Result<Vec<u8>> {
+    pub(super) async fn identities_answer(&self) -> Result<Vec<u8>> {
         use byteorder::{BigEndian, WriteBytesExt};
         // packet: len(4) type(1)=12 count(u32) repeated [string key_blob, string comment]
+        let mut active_keys = Vec::with_capacity(self.keys.len());
+        for key in &self.keys {
+            let active = match self.audit_db.as_ref().as_ref() {
+                Some(db) => persona_core::PersonaService::ssh_key_reference_is_active_on(
+                    db,
+                    &key.identity_id,
+                    &key.credential_id,
+                )
+                .await
+                .unwrap_or(false),
+                None => true,
+            };
+            if active {
+                active_keys.push(key);
+            }
+        }
         let mut payload = Vec::new();
         payload.push(12u8);
-        payload.write_u32::<BigEndian>(self.keys.len() as u32)?;
-        for k in &self.keys {
+        payload.write_u32::<BigEndian>(active_keys.len() as u32)?;
+        for k in active_keys {
             write_ssh_string(&mut payload, &k.public_blob)?;
             write_ssh_string(&mut payload, k.comment.as_bytes())?;
         }
@@ -236,6 +252,25 @@ impl Agent {
             .iter()
             .find(|k| k.public_blob == key_blob)
             .ok_or_else(|| anyhow::anyhow!("Key not found"))?;
+
+        if let Some(db) = self.audit_db.as_ref().as_ref() {
+            match persona_core::PersonaService::ssh_key_reference_is_active_on(
+                db,
+                &key.identity_id,
+                &key.credential_id,
+            )
+            .await
+            {
+                Ok(true) => {}
+                Ok(false) | Err(_) => {
+                    warn!(
+                        credential_id = %key.credential_id,
+                        "Signature refused because the SSH key reference is no longer active"
+                    );
+                    return Ok(failure_packet());
+                }
+            }
+        }
 
         // Get target hostname
         let hostname = current_target_host();

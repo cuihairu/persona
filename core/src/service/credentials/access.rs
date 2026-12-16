@@ -1,6 +1,30 @@
 use super::*;
 
 impl PersonaService {
+    /// Check the live vault rows for a cached SSH Agent key reference.
+    /// Agents keep signing material in memory, so they must revalidate both
+    /// the credential and owning identity before advertising or using a key.
+    pub async fn ssh_key_reference_is_active_on(
+        db: &Database,
+        identity_id: &Uuid,
+        credential_id: &Uuid,
+    ) -> Result<bool> {
+        let credential = CredentialRepository::new(db.clone())
+            .find_by_id(credential_id)
+            .await?;
+        let identity = IdentityRepository::new(db.clone())
+            .find_by_id(identity_id)
+            .await?;
+        Ok(matches!(
+            (credential, identity),
+            (Some(credential), Some(identity))
+                if credential.is_active
+                    && matches!(credential.credential_type, CredentialType::SshKey)
+                    && credential.identity_id == *identity_id
+                    && identity.is_active
+        ))
+    }
+
     /// Decrypt and get credential data
     pub async fn get_credential_data(
         &self,
@@ -34,6 +58,9 @@ impl PersonaService {
             Some(cred) => cred,
             None => return Ok(None),
         };
+        if !credential.is_active {
+            return Ok(None);
+        }
         // Root-secret independent unlock (`V1-SEC-005`): Critical-tier
         // material stays sealed until the layer is lifted — fail-closed for
         // every principal, before the ruling and any decryption.

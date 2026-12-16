@@ -108,6 +108,70 @@ async fn load_keys_from_persona_loads_valid_ssh_credential() {
 }
 
 #[tokio::test]
+async fn cached_ssh_key_is_hidden_and_signing_refused_after_credential_deactivation() {
+    let _guard = env_lock();
+    clear_test_key_env();
+    std::env::set_var("PERSONA_MASTER_PASSWORD", "master-pin");
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("revoked-key.db");
+    let db = persona_core::Database::from_file(&db_path).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut service = persona_core::PersonaService::new(db).await.unwrap();
+    service.initialize_user("master-pin").await.unwrap();
+    let identity_id = seed_identity_ssh_key(&mut service, "revocation-test", [61u8; 32]).await;
+    let credential_id = service
+        .get_credentials_for_identity(&identity_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+        .id;
+
+    let mut agent = Agent::default();
+    agent.load_keys_from_persona(&db_path).await.unwrap();
+    assert_eq!(agent.keys.len(), 1);
+
+    let mut credential = service
+        .get_credential(&credential_id)
+        .await
+        .unwrap()
+        .unwrap();
+    credential.is_active = false;
+    service.update_credential(&credential).await.unwrap();
+
+    let identities = agent.identities_answer().await.unwrap();
+    assert_eq!(
+        u32::from_be_bytes(identities[5..9].try_into().unwrap()),
+        0,
+        "a deactivated vault key must no longer be advertised"
+    );
+    let payload = sign_payload_for(&agent.keys[0], b"must not sign");
+    let response = agent.sign_response(&payload).await.unwrap();
+    assert_eq!(
+        response[4], 5,
+        "a deactivated cached key must be denied even if requested directly"
+    );
+
+    credential.is_active = true;
+    service.update_credential(&credential).await.unwrap();
+    let mut identity = service.get_identity(&identity_id).await.unwrap().unwrap();
+    identity.is_active = false;
+    service.update_identity(&identity).await.unwrap();
+    let identities = agent.identities_answer().await.unwrap();
+    assert_eq!(
+        u32::from_be_bytes(identities[5..9].try_into().unwrap()),
+        0,
+        "a cached key must not outlive its owning identity"
+    );
+    let response = agent.sign_response(&payload).await.unwrap();
+    assert_eq!(response[4], 5);
+
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}
+
+#[tokio::test]
 async fn load_keys_from_persona_identity_filter_loads_only_matching_identity() {
     let _guard = env_lock();
     clear_test_key_env();
