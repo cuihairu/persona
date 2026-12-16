@@ -65,6 +65,7 @@ fn display_session_available() -> bool {
 /// frontend has not yet reported (default language zh-CN, matching the frontend's
 /// DEFAULT_LOCALE); the first push replaces them with the real values.
 #[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TrayLocaleLabels {
     pub open: String,
     pub quick_access: String,

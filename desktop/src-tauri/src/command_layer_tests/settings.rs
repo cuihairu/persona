@@ -397,6 +397,20 @@ async fn set_tray_locale_is_harmless_noop_without_tray() {
     assert!(resp.success);
     assert_eq!(resp.data, Some(true));
 }
+
+#[test]
+fn tray_locale_labels_deserialize_frontend_camel_case_payload() {
+    let labels: crate::TrayLocaleLabels = serde_json::from_value(serde_json::json!({
+        "open": "Open Persona",
+        "quickAccess": "Quick Access",
+        "generator": "Password Generator",
+        "lock": "Lock",
+        "quit": "Quit"
+    }))
+    .expect("frontend tray locale payload should match the Rust command type");
+
+    assert_eq!(labels.quick_access, "Quick Access");
+}
 /// `set_account_binding`: writes the vault JSON (directly readable from
 /// get_workspace_settings); None unbinds; a locked account is rejected.
 #[tokio::test]
