@@ -18,14 +18,16 @@ $NativeSdk = (Resolve-Path $NativeSdk).Path
 $clang = Join-Path $NativeSdk "llvm/bin/clang.exe"
 $clangxx = Join-Path $NativeSdk "llvm/bin/clang++.exe"
 $llvmAr = Join-Path $NativeSdk "llvm/bin/llvm-ar.exe"
+$ninja = Join-Path $NativeSdk "build-tools/cmake/bin/ninja.exe"
 $cmakeToolchain = Join-Path $NativeSdk "build/cmake/ohos.toolchain.cmake"
-foreach ($tool in @($clang, $clangxx, $llvmAr, $cmakeToolchain)) {
+foreach ($tool in @($clang, $clangxx, $llvmAr, $ninja, $cmakeToolchain)) {
     if (-not (Test-Path $tool)) { throw "Missing HarmonyOS native tool: $tool" }
 }
 
-$env:PATH = "$(Join-Path $NativeSdk 'llvm/bin');$env:PATH"
-$targetRoot = Join-Path $repoDir "target/harmony-native"
-$adapterRoot = Join-Path $repoDir "target/harmony-napi"
+$env:PATH = "$(Join-Path $NativeSdk 'build-tools/cmake/bin');$(Join-Path $NativeSdk 'llvm/bin');$env:PATH"
+$env:CMAKE_GENERATOR = "Ninja"
+$targetRoot = Join-Path $repoDir "target/harmony-native-ninja"
+$adapterRoot = Join-Path $repoDir "target/harmony-napi-ninja"
 $cppDir = Join-Path $harmonyDir "entry/src/main/cpp"
 
 Push-Location $repoDir
@@ -55,7 +57,7 @@ try {
 
         $rustLibrary = Join-Path $targetRoot "$triple/mobile-ffi/libpersona_mobile.so"
         $adapterDir = Join-Path $adapterRoot $ohosArch
-        cmake -S $cppDir -B $adapterDir `
+        cmake -G Ninja -S $cppDir -B $adapterDir `
             "-DCMAKE_TOOLCHAIN_FILE=$cmakeToolchain" `
             "-DOHOS_ARCH=$ohosArch" -DOHOS_STL=c++_static -DCMAKE_BUILD_TYPE=Release `
             "-DPERSONA_MOBILE_LIBRARY=$rustLibrary" `
