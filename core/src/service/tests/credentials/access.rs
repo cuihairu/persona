@@ -322,7 +322,7 @@ async fn copy_is_a_distinct_ruling_from_reveal_and_both_faces_gate_through_it() 
 async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
     use crate::authz::{AuthzContext, AuthzPrincipal};
 
-    let (mut service, _db) = connect_fixture().await;
+    let (mut service, db) = connect_fixture().await;
     let identity_a = service
         .create_identity("Fill A".to_string(), IdentityType::Personal)
         .await
@@ -425,6 +425,22 @@ async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
             Some(PersonaError::Forbidden(_))
         ),
         "{err}"
+    );
+
+    // A revoked/archived credential cannot keep being used through a stale
+    // reference, even when the principal would otherwise be in scope.
+    sqlx::query("UPDATE credentials SET is_active = 0 WHERE id = ?")
+        .bind(cred.id.to_string())
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let err = service
+        .ensure_credential_fill_allowed_as(&token_a, AuthzContext::CONNECT, &cred.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::NotFound(_))),
+        "inactive credential must be indistinguishable from a missing credential: {err}"
     );
 
     // Locked vault: the local fill is refused at the stateful gate.

@@ -95,6 +95,12 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
+        if !credential.is_active {
+            return Err(PersonaError::NotFound(format!(
+                "credential {credential_id} not found"
+            ))
+            .into());
+        }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
         // fires before the policy knobs and the ruling.
@@ -180,6 +186,12 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
+        if !credential.is_active {
+            return Err(PersonaError::NotFound(format!(
+                "credential {credential_id} not found"
+            ))
+            .into());
+        }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
         // fires before the policy knobs and the ruling.
