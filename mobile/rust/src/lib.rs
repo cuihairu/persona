@@ -325,7 +325,7 @@ pub unsafe extern "C" fn persona_service_unlock_with_master_key(
                 return PersonaResult::error("Service not initialized");
             };
             let auth_result = service
-                .authenticate_with_master_key(&key, "harmony-huks")
+                .authenticate_with_master_key(&key, "biometric-keystore")
                 .await
                 .map_err(|error| format!("Authentication error: {error}"));
             match auth_result.and_then(auth_failure_message) {

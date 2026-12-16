@@ -40,11 +40,12 @@ iOS（Swift）/ Android（Kotlin）/ 鸿蒙（ArkTS）三端**原生**开发。*
 | 凭据列表（元数据浏览） | ✅ | ✅（search 列表 + 001 创建表单 + 002 元数据编辑） | ✅（数据 tab：search 列表 + 条目详情解密视图，无增删改 UI） | ❌ |
 | 凭据增删改/密码生成 | ✅ | ⚠️（2026-12-05：创建/元数据编辑/生成器已接，`b6dba93`·`ff46875`·`4a95d55`；delete 与 update_data（密码/url/secret 改写）宿主 UI 未接） | ❌（iOS 宿主增删改 UI 未接；详情解密经 persona_credential_data） | ❌ |
 | 系统 Autofill 服务 | —（web 填充由浏览器扩展承担） | ✅（004：锁定拒填门禁，模拟器实测） | ❌ | ❌ 平台不支持（007：系统保险箱无第三方供体 API，见下） |
+| 生物识别解锁 | ✅（Windows Hello / Touch ID 平台适配） | ⚠️（005：Android Keystore + BiometricPrompt 已接入，待设备验证） | ❌（等待 macOS/Xcode） | ⚠️（008：HUKS + UserAuth 已接入，待设备验证） |
 | 服务器登录感知（注册/SRP 登录/设备清单） | ✅（CLI/服务器侧） | ✅（模拟器实测，herald 告警闭环） | ⚠️ 桥+UI 已就位（设置 tab：`Persona.h`/`PersonaBridge.swift`/`SettingsView.swift`，待 macOS 构建验收） | ❌ |
 | 同步上报（configure_sync） | ✅ | ✅（桥就位） | ✅ | ❌ |
 | 自动锁定/超时策略 | ✅ | ❌ | ❌ | ❌ |
 
-（基线表 2026-11-28 立，2026-12-05 按 MOBILE-ANDROID-001–004 落地刷新；生物识别仍 gap——MOBILE-ANDROID-005 待物理设备。）
+（基线表 2026-11-28 立，2026-12-16 按 Android 001–004 与 005、Harmony 003–008 进度刷新；两端生物识别仍待真实设备验证。）
 
 ### 鸿蒙系统填充能力对照（MOBILE-HARMONY-007，2026-12-06 文档级对照）
 

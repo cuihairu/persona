@@ -28,7 +28,7 @@
 //! handing null to Kotlin).
 use std::ffi::{CStr, CString};
 
-use jni::objects::{JClass, JString};
+use jni::objects::{JByteBuffer, JClass, JString};
 use jni::sys::{jboolean, jint, jstring};
 use jni::{Env, EnvUnowned};
 
@@ -169,6 +169,76 @@ pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaServiceUnloc
         };
         // SAFETY: the CString lives to the end of the call; the pointer is valid inside persona_service_unlock.
         let result = unsafe { super::persona_service_unlock(master_password.as_ptr()) };
+        result_to_json(env, result)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaServiceInitLocked(
+    mut env: EnvUnowned,
+    _class: JClass,
+    db_path: JString,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let db_path = match jstring_to_cstring(env, &db_path) {
+            Ok(path) => path,
+            Err(error) => return arg_error(env, &error),
+        };
+        // SAFETY: db_path remains valid for the call.
+        result_to_json(env, unsafe {
+            super::persona_service_init_locked(db_path.as_ptr())
+        })
+    })
+}
+
+/// The master key is exchanged only through direct native buffers. It is
+/// never materialized as a Kotlin String or byte array.
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaServiceDeriveMasterKeyForBiometric(
+    mut env: EnvUnowned,
+    _class: JClass,
+    master_password: JString,
+    output: JByteBuffer,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        let password = match jstring_to_cstring(env, &master_password) {
+            Ok(password) => password,
+            Err(error) => return arg_error(env, &error),
+        };
+        match env.get_direct_buffer_capacity(&output) {
+            Ok(capacity) if capacity >= 32 => (),
+            _ => return arg_error(env, "Output must be a direct buffer of at least 32 bytes"),
+        }
+        let address = match env.get_direct_buffer_address(&output) {
+            Ok(address) if !address.is_null() => address,
+            _ => return arg_error(env, "Output direct buffer is unavailable"),
+        };
+        // SAFETY: JNI reports a direct buffer of at least 32 writable bytes;
+        // the native function clears the output before password verification.
+        let result = unsafe {
+            super::persona_service_derive_master_key_for_biometric(password.as_ptr(), address)
+        };
+        result_to_json(env, result)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_persona_mobile_PersonaBridge_personaServiceUnlockWithMasterKey(
+    mut env: EnvUnowned,
+    _class: JClass,
+    key: JByteBuffer,
+) -> jstring {
+    run_in_env(&mut env, |env| {
+        match env.get_direct_buffer_capacity(&key) {
+            Ok(capacity) if capacity >= 32 => (),
+            _ => return arg_error(env, "Key must be a direct buffer of at least 32 bytes"),
+        }
+        let address = match env.get_direct_buffer_address(&key) {
+            Ok(address) if !address.is_null() => address,
+            _ => return arg_error(env, "Key direct buffer is unavailable"),
+        };
+        // SAFETY: JNI reports a direct buffer containing at least 32 readable bytes.
+        let result = unsafe { super::persona_service_unlock_with_master_key(address, 32) };
         result_to_json(env, result)
     })
 }

@@ -37,6 +37,14 @@
             android:layout_marginTop="16dp"
             android:text="@string/init_action" />
 
+        <Button
+            android:id="@+id/biometric_unlock_button"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/biometric_unlock_action"
+            android:visibility="gone" />
+
     </LinearLayout>
 
     <!-- 解锁后的业务区：数据 / 工具 / 设置 三 tab -->
@@ -393,6 +401,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="15sp" />
+
+                <Button
+                    android:id="@+id/biometric_enable_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/biometric_enable_action" />
 
                 <!-- 服务器登录感知区：SRP 登录即向服务器上报设备指纹（PERSONA-DEVALERT-001 联动） -->
                 <TextView

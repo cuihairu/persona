@@ -3,6 +3,7 @@ package com.persona.mobile
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.text.InputType
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -17,8 +18,11 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import com.google.android.material.tabs.TabLayout
 import org.json.JSONObject
+import java.nio.ByteBuffer
+import javax.crypto.Cipher
 
 /**
  * Native first screen: verifies JNI bridge connectivity (version number) and
@@ -62,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var editNotes: EditText
     private lateinit var editUrl: EditText
     private lateinit var initButton: Button
+    private lateinit var biometricUnlockButton: Button
     private lateinit var editSaveButton: Button
     private lateinit var editCancelButton: Button
 
@@ -89,9 +94,12 @@ class MainActivity : AppCompatActivity() {
     private var remoteSession: RemoteSession? = null
     private val handler = Handler(Looper.getMainLooper())
     private var epoch = 0
-    private var foreground = false
+    @Volatile private var foreground = false
     private var unlocked = false
     private var sessionBusy = false
+    private lateinit var biometricVault: AndroidBiometricVault
+    @Volatile private var pendingBiometricKeyBuffer: ByteBuffer? = null
+    private var biometricAttemptId = 0
     private val network = Executors.newSingleThreadExecutor()
 
     companion object {
@@ -137,6 +145,9 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         foreground = false
         epoch++
+        biometricAttemptId++
+        pendingBiometricKeyBuffer?.let(::wipe)
+        pendingBiometricKeyBuffer = null
         handler.removeCallbacks(pollSession)
         sessionBusy = false
         if (!unlocked) clearSessionViews()
@@ -167,6 +178,7 @@ class MainActivity : AppCompatActivity() {
                     sessionBusy = false
                     status.text = "操作失败：${it.message}"
                     setActionsEnabled(true)
+                    refreshBiometricControls()
                 }
             }
         }
@@ -176,6 +188,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_main)
+        biometricVault = AndroidBiometricVault(this)
 
         status = findViewById(R.id.status)
         password = findViewById(R.id.master_password)
@@ -241,6 +254,11 @@ class MainActivity : AppCompatActivity() {
 
         initButton = findViewById(R.id.init_button)
         initButton.setOnClickListener { submit() }
+        biometricUnlockButton = findViewById(R.id.biometric_unlock_button)
+        biometricUnlockButton.setOnClickListener { unlockWithBiometrics() }
+        findViewById<Button>(R.id.biometric_enable_button).setOnClickListener {
+            if (biometricVault.isEnabled) disableBiometrics() else enableBiometrics()
+        }
         findViewById<Button>(R.id.lock_button).setOnClickListener {
             if (sessionBusy) return@setOnClickListener
             epoch++
@@ -347,6 +365,193 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun enableBiometrics() {
+        if (sessionBusy || !unlocked) return
+        if (!biometricVault.canAuthenticate()) {
+            status.text = "此设备没有可用的强生物识别能力，保险库仍由主密码保护"
+            return
+        }
+        val field = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = getString(R.string.master_password_hint)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.biometric_enable_action)
+            .setMessage("请再次输入主密码，验证后将只把主密钥密文保存在本机。")
+            .setView(field)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("继续", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val master = field.text.toString()
+                        field.text.clear()
+                        if (master.isEmpty()) {
+                            status.text = "请输入主密码"
+                            return@setOnClickListener
+                        }
+                        dialog.dismiss()
+                        val keyBuffer = ByteBuffer.allocateDirect(32)
+                        pendingBiometricKeyBuffer = keyBuffer
+                        val attemptId = ++biometricAttemptId
+                        sessionBusy = true
+                        setActionsEnabled(false)
+                        runVault({
+                            val (ok, reason) = PersonaBridge.parseResult(
+                                PersonaBridge.personaServiceDeriveMasterKeyForBiometric(master, keyBuffer),
+                            )
+                            if (!ok) {
+                                wipe(keyBuffer)
+                                pendingBiometricKeyBuffer = null
+                                throw IllegalStateException("主密码验证失败：${reason ?: "未知错误"}")
+                            }
+                            if (!foreground || attemptId != biometricAttemptId) {
+                                wipe(keyBuffer)
+                                pendingBiometricKeyBuffer = null
+                                throw IllegalStateException("页面已离开，已取消生物识别设置")
+                            }
+                            keyBuffer.position(0)
+                            try {
+                                biometricVault.newEncryptCipher()
+                            } catch (failure: Throwable) {
+                                wipe(keyBuffer)
+                                pendingBiometricKeyBuffer = null
+                                throw failure
+                            }
+                        }) { cipher ->
+                            biometricVault.authenticate(cipher, "启用生物识别解锁") { authenticated ->
+                                if (!foreground || attemptId != biometricAttemptId || isDestroyed) {
+                                    wipe(keyBuffer)
+                                    pendingBiometricKeyBuffer = null
+                                    return@authenticate
+                                }
+                                authenticated.fold(
+                                    onSuccess = { authCipher ->
+                                        runVault({
+                                            val encrypted = ByteBuffer.allocateDirect(64)
+                                            try {
+                                                authCipher.doFinal(keyBuffer, encrypted)
+                                                val ciphertext = ByteArray(encrypted.position())
+                                                encrypted.flip()
+                                                encrypted.get(ciphertext)
+                                                biometricVault.saveWrappedKey(authCipher.iv, ciphertext)
+                                                ciphertext.fill(0)
+                                            } finally {
+                                                wipe(keyBuffer)
+                                                wipe(encrypted)
+                                                pendingBiometricKeyBuffer = null
+                                            }
+                                        }) {
+                                            sessionBusy = false
+                                            setActionsEnabled(true)
+                                            status.text = "已启用生物识别解锁"
+                                            refreshBiometricControls()
+                                        }
+                                    },
+                                    onFailure = { error ->
+                                        wipe(keyBuffer)
+                                        pendingBiometricKeyBuffer = null
+                                        sessionBusy = false
+                                        setActionsEnabled(true)
+                                        status.text = if (!foreground) "" else "启用生物识别失败：${error.message}"
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun unlockWithBiometrics() {
+        if (sessionBusy || !bridgeReady) return
+        if (!biometricVault.isEnabled || !biometricVault.canAuthenticate()) {
+            status.text = "生物识别不可用，请使用主密码解锁"
+            refreshBiometricControls()
+            return
+        }
+        sessionBusy = true
+        val attemptId = ++biometricAttemptId
+        setActionsEnabled(false)
+        initButton.isEnabled = false
+        biometricUnlockButton.isEnabled = false
+        status.text = "正在准备生物识别解锁…"
+        runVault({
+            if (!serviceOpened) {
+                val (ok, reason) = PersonaBridge.parseResult(
+                    PersonaBridge.personaServiceInitLocked(getDatabasePath("persona.db").absolutePath),
+                )
+                if (!ok) throw IllegalStateException("打开锁定保险库失败：${reason ?: "未知错误"}")
+                serviceOpened = true
+            }
+            biometricVault.newDecryptCipher()
+        }) { cipher ->
+            biometricVault.authenticate(cipher, "解锁 Persona") { authenticated ->
+                if (!foreground || attemptId != biometricAttemptId || isDestroyed) return@authenticate
+                authenticated.fold(
+                    onSuccess = { authCipher ->
+                        if (!foreground || isDestroyed) return@fold
+                        runVault({
+                            val ciphertext = biometricVault.wrappedKey()
+                            val input = ByteBuffer.allocateDirect(ciphertext.size).apply { put(ciphertext); flip() }
+                            val key = ByteBuffer.allocateDirect(32)
+                            ciphertext.fill(0)
+                            try {
+                                authCipher.doFinal(input, key)
+                                if (!foreground || attemptId != biometricAttemptId) {
+                                    throw IllegalStateException("页面已离开，已取消生物识别解锁")
+                                }
+                                key.position(0)
+                                PersonaBridge.parseResult(PersonaBridge.personaServiceUnlockWithMasterKey(key))
+                            } finally {
+                                wipe(input)
+                                wipe(key)
+                            }
+                        }) { (ok, error) ->
+                            sessionBusy = false
+                            setActionsEnabled(true)
+                            initButton.isEnabled = true
+                            biometricUnlockButton.isEnabled = true
+                            showSession(ok, if (ok) "已通过生物识别解锁" else "生物识别解锁失败，请使用主密码：${error ?: "密钥不可用"}")
+                        }
+                    },
+                    onFailure = { error ->
+                        sessionBusy = false
+                        setActionsEnabled(true)
+                        initButton.isEnabled = true
+                        biometricUnlockButton.isEnabled = true
+                        status.text = if (!foreground) "" else "生物识别已取消或不可用，请使用主密码：${error.message}"
+                    },
+                )
+            }
+        }
+    }
+
+    private fun refreshBiometricControls() {
+        val existing = getDatabasePath("persona.db").exists()
+        biometricUnlockButton.visibility = if (!unlocked && existing && biometricVault.isEnabled) View.VISIBLE else View.GONE
+        biometricUnlockButton.isEnabled = !sessionBusy
+        findViewById<Button>(R.id.biometric_enable_button).apply {
+            visibility = if (unlocked) View.VISIBLE else View.GONE
+            setText(if (biometricVault.isEnabled) R.string.biometric_disable_action else R.string.biometric_enable_action)
+            isEnabled = !sessionBusy
+        }
+    }
+
+    private fun disableBiometrics() {
+        biometricVault.disable()
+        refreshBiometricControls()
+        status.text = "已关闭生物识别解锁；主密码仍可使用"
+    }
+
+    private fun wipe(buffer: ByteBuffer) {
+        buffer.clear()
+        while (buffer.hasRemaining()) buffer.put(0)
+        buffer.clear()
+    }
+
     private fun showSession(open: Boolean, message: String? = null) {
         val changed = unlocked != open
         unlocked = open
@@ -356,6 +561,7 @@ class MainActivity : AppCompatActivity() {
         lockScreen.visibility = if (open || !foreground) View.GONE else View.VISIBLE
         tabLayout.visibility = if (open) View.VISIBLE else View.GONE
         tabContainer.visibility = if (open) View.VISIBLE else View.GONE
+        refreshBiometricControls()
         if (open && changed) {
             settingsBridge.text = "已连通"
             settingsVault.text = getDatabasePath("persona.db").absolutePath
@@ -394,7 +600,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setActionsEnabled(enabled: Boolean) {
-        for (id in listOf(R.id.init_button, R.id.gen_button, R.id.create_entry_button,
+        for (id in listOf(R.id.init_button, R.id.biometric_unlock_button, R.id.biometric_enable_button,
+            R.id.gen_button, R.id.create_entry_button,
             R.id.remote_login_button, R.id.remote_register_button)) {
             findViewById<View>(id).isEnabled = enabled
         }

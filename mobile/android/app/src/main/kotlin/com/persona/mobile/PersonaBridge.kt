@@ -33,6 +33,15 @@ object PersonaBridge {
     /** Unlock an existing session with the master password */
     external fun personaServiceUnlock(masterPassword: String): String?
 
+    /** Open an existing vault without authenticating it; biometric unlock must follow. */
+    external fun personaServiceInitLocked(dbPath: String): String?
+
+    /** Write the verified vault key into a native direct buffer, never a JVM byte array. */
+    external fun personaServiceDeriveMasterKeyForBiometric(masterPassword: String, output: java.nio.ByteBuffer): String?
+
+    /** Unlock an initialized locked service from a native direct buffer. */
+    external fun personaServiceUnlockWithMasterKey(key: java.nio.ByteBuffer): String?
+
     external fun personaServiceLock(): String?
 
     external fun personaServiceIsUnlocked(): Boolean
