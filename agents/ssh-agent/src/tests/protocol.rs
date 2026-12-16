@@ -1,5 +1,7 @@
 #[cfg(unix)]
 use super::*;
+#[cfg(windows)]
+use super::*;
 
 #[cfg(unix)]
 #[tokio::test]
@@ -100,4 +102,72 @@ async fn handle_connection_sign_request_roundtrip() {
         .expect("server should finish")
         .unwrap();
     handler.unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn handle_connection_accepts_one_verified_session_bind_per_pipe() {
+    use ed25519_dalek::Signer;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::windows::named_pipe::ClientOptions;
+
+    async fn read_response(
+        client: &mut tokio::net::windows::named_pipe::NamedPipeClient,
+    ) -> Vec<u8> {
+        let mut len = [0u8; 4];
+        client.read_exact(&mut len).await.unwrap();
+        let mut body = vec![0; u32::from_be_bytes(len) as usize];
+        client.read_exact(&mut body).await.unwrap();
+        body
+    }
+
+    let name = format!(
+        "persona-session-bind-test-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    );
+    let mut listener = crate::transport::AgentListener::bind(std::path::Path::new(&name))
+        .await
+        .unwrap();
+    let pipe_name = listener.address();
+    let mut agent = make_test_agent(vec![]);
+    let server = tokio::spawn(async move {
+        let stream = listener.accept().await.unwrap();
+        handle_connection(&mut agent, stream).await
+    });
+
+    let signer = ed25519_dalek::SigningKey::from_bytes(&[101u8; 32]);
+    let session_id = b"windows named-pipe session-bind test";
+    let mut host_key = Vec::new();
+    write_ssh_string(&mut host_key, b"ssh-ed25519").unwrap();
+    write_ssh_string(&mut host_key, &signer.verifying_key().to_bytes()).unwrap();
+    let signature = signer.sign(session_id);
+    let mut signature_blob = Vec::new();
+    write_ssh_string(&mut signature_blob, b"ssh-ed25519").unwrap();
+    write_ssh_string(&mut signature_blob, &signature.to_bytes()).unwrap();
+
+    let mut extension = vec![27u8]; // SSH_AGENTC_EXTENSION
+    write_ssh_string(&mut extension, b"session-bind@openssh.com").unwrap();
+    write_ssh_string(&mut extension, &host_key).unwrap();
+    write_ssh_string(&mut extension, session_id).unwrap();
+    write_ssh_string(&mut extension, &signature_blob).unwrap();
+    extension.push(0); // is_forwarding = false
+    let mut request = Vec::new();
+    request.extend_from_slice(&(extension.len() as u32).to_be_bytes());
+    request.extend_from_slice(&extension);
+
+    let client_task = tokio::spawn(async move {
+        let mut client = ClientOptions::new().open(&pipe_name).unwrap();
+
+        client.write_all(&request).await.unwrap();
+        let first = read_response(&mut client).await;
+        client.write_all(&request).await.unwrap();
+        let duplicate = read_response(&mut client).await;
+        (first, duplicate)
+    });
+
+    let (first, duplicate) = client_task.await.unwrap();
+    assert_eq!(first, [6], "valid session binding should be accepted");
+    assert_eq!(duplicate, [5], "duplicate binding on one pipe must fail");
+    server.await.unwrap().unwrap();
 }
