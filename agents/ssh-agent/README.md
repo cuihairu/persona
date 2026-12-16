@@ -110,6 +110,12 @@ to unrestricted use; a missing or invalid policy file also fails closed. The
 vault is checked on each request to ensure the credential still belongs to the
 identity and both records remain active.
 
+OpenSSH's identities and signing messages do not carry the destination host.
+The current target lookup uses the agent process environment, so a host binding
+is only enforceable when the launcher supplies a trustworthy per-target
+context. A host-specific agent/socket router is still needed for transparent
+per-host enforcement with a shared OpenSSH agent.
+
 ## Environment Variables
 
 | Variable | Description | Default |
