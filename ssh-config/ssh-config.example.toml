@@ -32,8 +32,8 @@ IdentityFile = ["{{ vars.key_dir }}/id_ed25519"]
 
 [[templates]]
 name = "cloudflare-tunnel"
-# Tunnel hostname is per-host; each host sets `tunnel_host` via its own field.
-ProxyCommand = "/usr/local/bin/cloudflared access ssh --hostname {{ tunnel_host }}"
+# Tunnel hostname is per-host; each machine provides it as a hostvar.
+ProxyCommand = "/usr/local/bin/cloudflared access ssh --hostname {{ hostvars.self.tunnel_host }}"
 
 # ── Hosts ───────────────────────────────────────────────────────────────────
 [[hosts]]
@@ -51,7 +51,7 @@ inherits = ["linux-box"]
 name = "gitlab-tunneled"
 inherits = ["cloudflare-tunnel"]
 User = "root"
-tunnel_host = "gitlab-ssh.example.com"   # custom field consumed by the template
+# The corresponding [hostvars.gitlab-tunneled] value is in ssh-machine.toml.
 # Reach this host via a single jump host (L2 single-hop ProxyJump).
 gateways = ["home-jump"]
 
@@ -79,6 +79,9 @@ aliases = ["gh"]
 #
 #   [hostvars.coding]
 #   ip = "192.0.2.10"
+#
+#   [hostvars.gitlab-tunneled]
+#   tunnel_host = "gitlab-ssh.example.com"
 #
 #   [overrides.dev]
 #   Port = 2222                      # per-host keyword override (highest precedence)

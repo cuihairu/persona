@@ -189,6 +189,27 @@ gateways = ["jump1", "jump2"]
 }
 
 #[test]
+fn shipped_example_resolves_machine_specific_tunnel_host() {
+    let source = SshConfigSource::from_str(include_str!("../ssh-config.example.toml")).unwrap();
+    let machine = mach(
+        r#"
+[vars]
+key_dir = "C:/Users/test/.ssh/keys"
+[hostvars.home-pve]
+ip = "192.0.2.26"
+[hostvars.gitlab-tunneled]
+tunnel_host = "gitlab-ssh.example.com"
+"#,
+    );
+    let cfg = resolve(&source, &machine).unwrap();
+    let tunnel = host(&cfg, "gitlab-tunneled");
+    assert_eq!(
+        scalar(tunnel, "ProxyCommand"),
+        "/usr/local/bin/cloudflared access ssh --hostname gitlab-ssh.example.com"
+    );
+}
+
+#[test]
 fn inheritance_cycle_is_rejected() {
     let s = src(
         r#"
