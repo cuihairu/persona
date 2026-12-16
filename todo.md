@@ -13,7 +13,7 @@
 - [x] OAuth 刷新与重新授权按凭据 `updated_at` 条件写回，防止旧凭据覆盖新版本；`persona-core` 回归测试 `update_credential_data_if_version_rejects_stale_provider_rotation` 验证旧版本写入冲突后新值保留。
 - [x] 验证禁用自动化后的身份、密码和 SSH 密钥管理：`cargo check -p persona-cli --no-default-features --features interactive` 通过；该构建的 `persona --help` 不含自动化入口；临时库完成身份创建、密码条目新增与揭示、SSH 密钥生成和列出。
 - [x] 凭据停用后，核心揭示/复制/填充入口拒绝旧引用；SSH Agent 在列出公钥与签名前重查凭据和身份状态，停用的凭据或身份均不可继续使用。`persona-core` 定向回归通过；`cargo test --locked -p persona-ssh-agent` 86 个单元测试与 7 个协议测试通过，其中覆盖缓存密钥撤销后隐藏及拒绝签名。
-- [ ] 实测两台设备并发修改时旧版本写入被拒绝。已补两个独立 `PersonaService` 实例/SQLite 连接池通过磁盘保险库模拟并发的回归 `update_credential_data_if_version_rejects_second_device_stale_write`；真实设备经同步协议并发修改的验收仍待完成。
+- [ ] 实测两台设备并发修改时旧版本写入被拒绝。已有两个独立 SQLite 连接池的本地回归 `update_credential_data_if_version_rejects_second_device_stale_write`；新增同步运行时双保险库测试 `sync::runtime::tests::session::synced_newer_version_rejects_second_device_stale_write`，用测试 `SharedRemote` 模拟服务端：设备 A 推送新版本、设备 B 从远端拉取并物化后，B 用旧 `updated_at` 写入被拒绝且新值保留。定向测试 1/1 通过。真实设备与正式同步服务部署下的双机验收仍待完成。
 - [x] 桌面填写拆分目标确认和凭据读取，取值前后均核对窗口快照（`a0c0118c`）。
 - [ ] 在 Windows 实际窗口验证目标切换后拒绝填写，包括取值过程中切换和逐字段写入时切换。已加前台门禁：确认后尝试把焦点交还目标，取值完成后复核；每个字段写入前重查前台，切换时拒绝或停止剩余字段。`desktop_fill::tests::tests_win` 13/13 通过（含读值期间/用户名写入后的前台失效门禁）；QuickAccessPanel 测试 32/32 通过，前端 `pnpm --dir desktop run build` 通过。**真实交互验收仍未完成**：本会话测试进程无法激活真实前台窗口（`SetForegroundWindow` 未成功），门禁用例通过注入状态检查回调验证；需在可交互桌面验证焦点返回及用户实际切换期间的拒填。
 - [ ] SSH Agent 绑定已实现为身份 UUID、凭据 UUID 与目标主机引用，不存密钥材料；列出公钥时复核身份和保险库状态，签名时刷新绑定并拒绝配置变更/删除后的旧目标。**仍未完成实机目标绑定**：OpenSSH identities/sign 报文都不携带主机，Agent 当前从自身环境变量猜测目标，缺少可信的按主机 Agent/socket 路由；需要先接入可信目标上下文，再验收实际主机绑定。`cargo test --locked -p persona-ssh-agent` 86+7 通过，覆盖引用、变更与撤销边界。
