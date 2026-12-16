@@ -40,6 +40,10 @@ struct Index {
   @State credentials: CredentialSummary[] = [];
   @State selectedIdentity: IdentitySummary | null = null;
   @State selectedCredential: CredentialSummary | null = null;
+  @State editingCredential: boolean = false;
+  @State editCredentialName: string = '';
+  @State editCredentialUsername: string = '';
+  @State editCredentialUrl: string = '';
   @State totp: TotpCode | null = null;
   @State creatingCredential: boolean = false;
   @State entryName: string = '';
@@ -174,6 +178,10 @@ struct Index {
     this.credentials = [];
     this.selectedIdentity = null;
     this.selectedCredential = null;
+    this.editingCredential = false;
+    this.editCredentialName = '';
+    this.editCredentialUsername = '';
+    this.editCredentialUrl = '';
     this.totp = null;
     this.creatingCredential = false;
     this.entryName = '';
@@ -221,6 +229,69 @@ struct Index {
     this.selectedCredential = credential;
     this.totp = null;
     this.status = `凭据详情 · ${credential.name}`;
+  }
+
+  private beginCredentialEdit(): void {
+    const credential = this.selectedCredential;
+    if (credential === null || this.busy) {
+      return;
+    }
+    this.editCredentialName = credential.name;
+    this.editCredentialUsername = credential.username ?? '';
+    this.editCredentialUrl = credential.url ?? '';
+    this.editingCredential = true;
+    this.totp = null;
+    this.status = `编辑条目信息 · ${credential.name}`;
+  }
+
+  private cancelCredentialEdit(): void {
+    if (!this.editingCredential) {
+      return;
+    }
+    this.editingCredential = false;
+    this.editCredentialName = '';
+    this.editCredentialUsername = '';
+    this.editCredentialUrl = '';
+    this.status = '已取消编辑，未保存任何更改';
+  }
+
+  private async saveCredentialEdit(): Promise<void> {
+    const credential = this.selectedCredential;
+    const identity = this.selectedIdentity;
+    if (credential === null || identity === null || this.busy || !this.unlocked) {
+      return;
+    }
+    if (this.editCredentialName.trim().length === 0) {
+      this.status = '条目名称不能为空';
+      return;
+    }
+
+    const payload = JSON.stringify({
+      credential_id: credential.id,
+      name: this.editCredentialName.trim(),
+      username: this.editCredentialUsername.trim(),
+      url: this.editCredentialUrl.trim()
+    });
+    this.busy = true;
+    this.status = '正在保存条目信息…';
+    try {
+      await PersonaBridge.updateCredential(payload);
+      this.editingCredential = false;
+      this.editCredentialName = '';
+      this.editCredentialUsername = '';
+      this.editCredentialUrl = '';
+      try {
+        this.credentials = await PersonaBridge.credentials(identity.id);
+        this.selectedCredential = this.credentials.find((item: CredentialSummary) => item.id === credential.id) ?? null;
+        this.status = '条目信息已保存并重新读取';
+      } catch (error) {
+        this.status = `条目信息已保存，但刷新失败：${String(error)}`;
+      }
+    } catch (error) {
+      this.status = `保存条目信息失败：${String(error)}`;
+    } finally {
+      this.busy = false;
+    }
   }
 
   private async saveCredential(): Promise<void> {
@@ -379,25 +450,48 @@ struct Index {
 
         if (this.selectedCredential !== null) {
           Button('返回凭据列表').width('100%').enabled(!this.busy).onClick(() => {
+            this.cancelCredentialEdit();
             this.selectedCredential = null;
             this.totp = null;
           })
-          Text(this.selectedCredential.name).fontSize(20).fontWeight(FontWeight.Medium)
-          Text(`类型：${this.credentialTypeLabel(this.selectedCredential.credential_type)}`)
-          if (this.selectedCredential.username !== null) {
-            Text(`用户名：${this.selectedCredential.username}`)
-          }
-          if (this.selectedCredential.url !== null) {
-            Text(`网址：${this.selectedCredential.url}`)
-          }
-          if (this.credentialTypeLabel(this.selectedCredential.credential_type) === 'TwoFactor') {
-            Button('生成验证码').width('100%').enabled(!this.busy).onClick(() => {
-              this.refreshTotp();
+          if (this.editingCredential) {
+            Text('编辑条目信息').fontSize(20).fontWeight(FontWeight.Medium)
+            TextInput({ text: this.editCredentialName, placeholder: '条目名称' })
+              .enabled(!this.busy)
+              .onChange((value: string) => { this.editCredentialName = value; })
+            TextInput({ text: this.editCredentialUsername, placeholder: '用户名或邮箱' })
+              .enabled(!this.busy)
+              .onChange((value: string) => { this.editCredentialUsername = value; })
+            TextInput({ text: this.editCredentialUrl, placeholder: '网址（可选）' })
+              .enabled(!this.busy)
+              .onChange((value: string) => { this.editCredentialUrl = value; })
+            Button('保存更改').width('100%').enabled(!this.busy).onClick(() => {
+              this.saveCredentialEdit();
             })
-            if (this.totp !== null) {
-              Text(this.totp.code).fontSize(32).fontWeight(FontWeight.Bold)
-              Text(`${this.totp.issuer} · ${this.totp.account_name}`)
-              Text(`剩余 ${this.totp.remaining_seconds} 秒 · ${this.totp.digits} 位`)
+            Button('取消').width('100%').enabled(!this.busy).onClick(() => {
+              this.cancelCredentialEdit();
+            })
+          } else {
+            Text(this.selectedCredential.name).fontSize(20).fontWeight(FontWeight.Medium)
+            Text(`类型：${this.credentialTypeLabel(this.selectedCredential.credential_type)}`)
+            if (this.selectedCredential.username !== null) {
+              Text(`用户名：${this.selectedCredential.username}`)
+            }
+            if (this.selectedCredential.url !== null) {
+              Text(`网址：${this.selectedCredential.url}`)
+            }
+            Button('编辑条目信息').width('100%').enabled(!this.busy).onClick(() => {
+              this.beginCredentialEdit();
+            })
+            if (this.credentialTypeLabel(this.selectedCredential.credential_type) === 'TwoFactor') {
+              Button('生成验证码').width('100%').enabled(!this.busy).onClick(() => {
+                this.refreshTotp();
+              })
+              if (this.totp !== null) {
+                Text(this.totp.code).fontSize(32).fontWeight(FontWeight.Bold)
+                Text(`${this.totp.issuer} · ${this.totp.account_name}`)
+                Text(`剩余 ${this.totp.remaining_seconds} 秒 · ${this.totp.digits} 位`)
+              }
             }
           }
         } else if (this.selectedIdentity !== null) {

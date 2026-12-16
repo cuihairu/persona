@@ -31,7 +31,14 @@ struct Request {
     }
 };
 
-enum class BusinessOperation { IdentityList, CredentialList, TotpCode, CredentialCreate, GeneratePassword };
+enum class BusinessOperation {
+    IdentityList,
+    CredentialList,
+    TotpCode,
+    CredentialCreate,
+    CredentialUpdate,
+    GeneratePassword
+};
 
 void Wipe(std::string &value)
 {
@@ -198,6 +205,9 @@ void ExecuteBusiness(napi_env, void *data)
         case BusinessOperation::CredentialCreate:
             json = persona_credential_create_mobile(request.payload.c_str());
             break;
+        case BusinessOperation::CredentialUpdate:
+            json = persona_credential_update(request.payload.c_str());
+            break;
         case BusinessOperation::GeneratePassword:
             json = persona_generate_password(request.payload.c_str());
             break;
@@ -239,6 +249,7 @@ napi_value QueueBusiness(napi_env env, napi_callback_info info)
     bool valid = count == expected;
     if constexpr (expected == 1) {
         if constexpr (operation == BusinessOperation::CredentialCreate ||
+                      operation == BusinessOperation::CredentialUpdate ||
                       operation == BusinessOperation::GeneratePassword) {
             valid = valid && ReadString(env, args[0], request->payload) && !request->payload.empty();
         } else {
@@ -280,6 +291,7 @@ napi_value Init(napi_env env, napi_value exports)
         {"listCredentials", nullptr, QueueBusiness<BusinessOperation::CredentialList>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"totpCode", nullptr, QueueBusiness<BusinessOperation::TotpCode>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"createCredential", nullptr, QueueBusiness<BusinessOperation::CredentialCreate>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"updateCredential", nullptr, QueueBusiness<BusinessOperation::CredentialUpdate>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"generatePassword", nullptr, QueueBusiness<BusinessOperation::GeneratePassword>, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);

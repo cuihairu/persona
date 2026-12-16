@@ -106,6 +106,10 @@ export class PersonaBridge {
     return result.id;
   }
 
+  static async updateCredential(payload: string): Promise<void> {
+    PersonaBridge.unwrap<CredentialSummary>(await nativeBridge.updateCredential(payload));
+  }
+
   static async generatePassword(payload: string): Promise<string[]> {
     const result = PersonaBridge.unwrap<GeneratedPasswords>(await nativeBridge.generatePassword(payload));
     return result.passwords;
