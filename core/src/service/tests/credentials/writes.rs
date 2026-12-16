@@ -366,6 +366,68 @@ async fn update_credential_data_if_version_rejects_stale_provider_rotation() {
     }
 }
 
+#[tokio::test]
+async fn update_credential_data_if_version_rejects_second_device_stale_write() {
+    let (db, device_a) = unlocked_service().await;
+    let identity = device_a
+        .create_identity("Concurrent device owner".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let credential = seed_credential(
+        &device_a,
+        identity.id,
+        "shared credential",
+        CredentialType::Password,
+    )
+    .await;
+
+    // A second service instance represents another unlocked device. Both
+    // sessions observe the same row version before either attempts its write.
+    let observed_by_device_b = credential.updated_at;
+    let mut device_b = PersonaService::new(db.clone()).await.unwrap();
+    device_b.authenticate_user("master-pin").await.unwrap();
+
+    let device_a_value = CredentialData::Password(PasswordCredentialData {
+        password: "device A update".to_string(),
+        email: None,
+        security_questions: vec![],
+    });
+    let device_b_value = CredentialData::Password(PasswordCredentialData {
+        password: "stale device B update".to_string(),
+        email: None,
+        security_questions: vec![],
+    });
+
+    device_a
+        .update_credential_data(&credential.id, &device_a_value)
+        .await
+        .unwrap();
+    let conflict = device_b
+        .update_credential_data_if_version(
+            &credential.id,
+            &observed_by_device_b,
+            &device_b_value,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        conflict
+            .to_string()
+            .contains("Concurrent operation conflict"),
+        "stale second-device write must conflict: {conflict}"
+    );
+
+    let stored = device_a
+        .get_credential_data(&credential.id)
+        .await
+        .unwrap()
+        .unwrap();
+    match stored {
+        CredentialData::Password(data) => assert_eq!(data.password, "device A update"),
+        other => panic!("unexpected credential data: {other:?}"),
+    }
+}
+
 /// Deleting a credential cascades to attachments: blob metadata disappears with the row, leaving no undecryptable orphans.
 #[tokio::test]
 async fn delete_credential_cascades_attachments() {
