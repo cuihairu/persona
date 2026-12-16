@@ -117,9 +117,7 @@ pub(super) fn parse_signing_key(private_key: &str) -> Result<SigningKeyMaterial>
         }),
         KeypairData::Rsa(kp) => {
             let mpint_to_uint = |m: &ssh_key::Mpint| -> Result<rsa::BoxedUint> {
-                let bytes = m
-                    .as_positive_bytes()
-                    .ok_or_else(|| anyhow!("negative RSA component is not valid"))?;
+                let bytes = m.as_bytes();
                 Ok(rsa::BoxedUint::from_be_slice_vartime(bytes))
             };
             let n = mpint_to_uint(kp.public().n())?;
