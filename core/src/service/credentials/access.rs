@@ -11,6 +11,7 @@ impl PersonaService {
     ) -> Result<bool> {
         let row = sqlx::query(
             "SELECT c.identity_id, c.credential_type, c.is_active AS credential_active, \
+             c.deleted_at AS credential_deleted_at, \
              i.is_active AS identity_active FROM credentials c \
              JOIN identities i ON i.id = c.identity_id WHERE c.id = ?",
         )
@@ -24,10 +25,12 @@ impl PersonaService {
         let credential_identity_id: String = row.get("identity_id");
         let credential_type: String = row.get("credential_type");
         let credential_active: bool = row.get("credential_active");
+        let credential_deleted_at: Option<String> = row.get("credential_deleted_at");
         let identity_active: bool = row.get("identity_active");
         Ok(credential_identity_id == identity_id.to_string()
             && credential_type == CredentialType::SshKey.to_string()
             && credential_active
+            && credential_deleted_at.is_none()
             && identity_active)
     }
 
@@ -64,7 +67,7 @@ impl PersonaService {
             Some(cred) => cred,
             None => return Ok(None),
         };
-        if !credential.is_active {
+        if !credential.is_active || credential.deleted_at.is_some() {
             return Ok(None);
         }
         // Root-secret independent unlock (`V1-SEC-005`): Critical-tier
@@ -128,11 +131,10 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
-        if !credential.is_active {
-            return Err(PersonaError::NotFound(format!(
-                "credential {credential_id} not found"
-            ))
-            .into());
+        if !credential.is_active || credential.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
         }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
@@ -219,11 +221,10 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
-        if !credential.is_active {
-            return Err(PersonaError::NotFound(format!(
-                "credential {credential_id} not found"
-            ))
-            .into());
+        if !credential.is_active || credential.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
         }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
@@ -325,6 +326,11 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
+        if credential.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
+        }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
         // fires before the policy knob and the ruling.

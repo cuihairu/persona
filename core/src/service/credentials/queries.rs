@@ -15,7 +15,11 @@ impl PersonaService {
     pub async fn get_credential(&self, id: &Uuid) -> Result<Option<Credential>> {
         self.ensure_unlocked()?;
         self.touch_activity();
-        self.credential_repo.find_by_id(id).await
+        Ok(self
+            .credential_repo
+            .find_by_id(id)
+            .await?
+            .filter(|credential| credential.deleted_at.is_none()))
     }
 
     /// On-demand fetch of the favicon for the site in a credential's URL, cached (`favicon` feature).
@@ -42,6 +46,11 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::InvalidInput(format!("credential {credential_id} not found"))
             })?;
+        if credential.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
+        }
 
         let url = credential
             .url

@@ -52,7 +52,7 @@ impl PersonaService {
         };
 
         for credential in &credentials {
-            if !credential.is_active {
+            if !credential.is_active || credential.deleted_at.is_some() {
                 continue;
             }
 

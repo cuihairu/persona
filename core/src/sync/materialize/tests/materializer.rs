@@ -63,6 +63,67 @@ async fn remote_put_materializes_row_and_rewraps_key_under_local_master() {
 }
 
 #[tokio::test]
+async fn remote_put_materializes_recycle_bin_state_without_changing_snapshot_schema() {
+    let (db, materializer, _identity_repo, group, identity_id) = setup().await;
+    let master = EncryptionService::new(&EncryptionService::generate_key());
+    let item_id = Uuid::new_v4();
+    let snapshot = SyncItemSnapshot {
+        identity_id,
+        name: "已删除登录".to_string(),
+        credential_type: CredentialType::Password,
+        security_level: SecurityLevel::High,
+        url: None,
+        username: None,
+        notes: None,
+        tags: vec![],
+        metadata: std::collections::HashMap::from([
+            (
+                "__persona_trash_deleted_at".to_string(),
+                Utc::now().to_rfc3339(),
+            ),
+            (
+                "__persona_trash_original_active".to_string(),
+                "true".to_string(),
+            ),
+        ]),
+        is_favorite: false,
+        is_active: false,
+        data: password_data("hidden-secret"),
+    };
+    let remote = Uuid::new_v4();
+    materializer
+        .sync_repo
+        .record_remote_op(&put_op(item_id, remote, 8, &snapshot, &group))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        materializer
+            .materialize_item(&item_id, &master, &group, Uuid::new_v4())
+            .await
+            .unwrap(),
+        MaterializeOutcome::Written
+    );
+    let stored = materializer
+        .credential_repo
+        .find_by_id(&item_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.deleted_at.is_some());
+    assert!(stored.is_active, "archive state survives independently");
+    assert!(stored.metadata.is_empty(), "internal sync markers are stripped");
+    assert!(materializer
+        .credential_repo
+        .find_by_identity(&identity_id)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let _ = db;
+}
+
+#[tokio::test]
 async fn tombstone_deletes_local_row() {
     let (db, materializer, _identity_repo, group, identity_id) = setup().await;
     let master = EncryptionService::new(&EncryptionService::generate_key());

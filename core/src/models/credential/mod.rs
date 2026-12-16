@@ -74,6 +74,11 @@ pub struct Credential {
 
     /// Whether this credential is marked as favorite
     pub is_favorite: bool,
+
+    /// Soft-deletion timestamp. Deleted credentials remain sealed and
+    /// recoverable until their recycle-bin retention period expires.
+    #[serde(default)]
+    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 /// Structured custom field attached to a credential (1Password parity).
@@ -134,6 +139,7 @@ impl Credential {
             last_accessed: None,
             is_active: true,
             is_favorite: false,
+            deleted_at: None,
         }
     }
 

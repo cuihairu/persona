@@ -34,32 +34,30 @@ impl PersonaService {
             AuthzAction::Delete,
         )
         .await?;
+        if existing.deleted_at.is_some() {
+            return Ok(false);
+        }
         self.touch_activity();
 
-        let _ = self.audit_repo.clear_credential_reference(id).await?;
-
-        // Cascade-delete attachments: they are sealed under this credential's
-        // item key, so orphaned blobs could never be decrypted again.
-        if let Some(manager) = self.attachment_manager.as_ref() {
-            let attachments = manager.list_for_credential(id).await?;
-            for attachment in attachments {
-                if let Err(e) = manager.delete(&attachment.id).await {
-                    tracing::warn!(
-                        attachment_id = %attachment.id,
-                        error = %e,
-                        "failed to delete attachment during credential deletion"
-                    );
-                }
-            }
+        // A normal delete is a reversible lifecycle transition. Keep the
+        // ciphertext, wrapped item key, history and attachment bodies intact.
+        let mut trashed = existing.clone();
+        trashed.deleted_at = Some(chrono::Utc::now());
+        trashed.touch();
+        self.credential_repo.update(&trashed).await?;
+        self.record_credential_history(ChangeType::Deleted, Some(&existing), None, None)
+            .await;
+        if let Some((ciphertext, item_key)) = self.sync_put_payload_for(&trashed).await {
+            self.capture_sync(
+                *id,
+                ItemKind::Credential,
+                OpType::Put,
+                Some(ciphertext),
+                Some(item_key),
+            )
+            .await;
         }
-
-        let ok = self.credential_repo.delete(id).await?;
-        if ok {
-            self.record_credential_history(ChangeType::Deleted, Some(&existing), None, None)
-                .await;
-            self.capture_sync(*id, ItemKind::Credential, OpType::Delete, None, None)
-                .await;
-        }
+        let ok = true;
         self.log_audit(
             AuditAction::CredentialDeleted,
             ResourceType::Credential,

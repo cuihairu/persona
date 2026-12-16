@@ -111,6 +111,28 @@ impl PersonaService {
     pub async fn delete_identity(&self, id: &Uuid) -> Result<bool> {
         self.ensure_unlocked()?;
         self.touch_activity();
+        // Deleting an identity remains permanent. Recycle-bin entries owned
+        // by it are purged with the identity instead of becoming orphaned.
+        for credential in self
+            .credential_repo
+            .list_all()
+            .await?
+            .into_iter()
+            .filter(|credential| credential.identity_id == *id)
+        {
+            if let Some(manager) = self.attachment_manager.as_ref() {
+                for attachment in manager.list_for_credential(&credential.id).await? {
+                    manager.delete(&attachment.id).await?;
+                }
+            }
+            let _ = self
+                .audit_repo
+                .clear_credential_reference(&credential.id)
+                .await?;
+            self.change_history_repo
+                .delete_entity_history(crate::models::EntityType::Credential, &credential.id)
+                .await?;
+        }
         // Audit logs reference identities via a strict FK; detach them first so the identity can
         // be deleted while preserving the audit trail.
         let _ = self.audit_repo.clear_identity_reference(id).await?;

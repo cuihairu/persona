@@ -30,6 +30,11 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {} not found", credential.id))
             })?;
+        if existing_row.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {} not found", credential.id)).into(),
+            );
+        }
         self.ensure_authorized_as(
             principal,
             ctx,
@@ -154,6 +159,11 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
+        if existing_row.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
+        }
         self.ensure_authorized_as(
             principal,
             ctx,

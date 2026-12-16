@@ -435,9 +435,9 @@ async fn update_credential_data_if_version_rejects_second_device_stale_write() {
     }
 }
 
-/// Deleting a credential cascades to attachments: blob metadata disappears with the row, leaving no undecryptable orphans.
+/// Soft deletion hides attachments from normal access while retaining their encrypted blobs for restore.
 #[tokio::test]
-async fn delete_credential_cascades_attachments() {
+async fn soft_delete_hides_but_retains_attachments() {
     let (db, mut service) = unlocked_service().await;
 
     let identity = service
@@ -471,11 +471,15 @@ async fn delete_credential_cascades_attachments() {
 
     assert!(service.delete_credential(&credential.id).await.unwrap());
 
-    assert!(service
-        .get_attachments(&credential.id)
-        .await
+    assert!(service.get_attachments(&credential.id).await.is_err());
+    let retained = service
+        .attachment_manager
+        .as_ref()
         .unwrap()
-        .is_empty());
+        .list_for_credential(&credential.id)
+        .await
+        .unwrap();
+    assert_eq!(retained.len(), 1);
     assert!(service
         .retrieve_attachment(&attachment_id, true)
         .await
@@ -510,6 +514,45 @@ async fn delete_credential_true_then_false_with_audit() {
         Some(cred.id.to_string()).as_deref()
     );
     assert!(deleted[0].success);
+}
+
+#[tokio::test]
+async fn soft_deleted_credential_is_hidden_but_retains_ciphertext() {
+    let (_db, service) = unlocked_service().await;
+    let identity = service
+        .create_identity("Trash visibility".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let credential = seed_credential(
+        &service,
+        identity.id,
+        "Hidden Login",
+        CredentialType::Password,
+    )
+    .await;
+
+    assert!(service.delete_credential(&credential.id).await.unwrap());
+    assert!(service.get_credential(&credential.id).await.unwrap().is_none());
+    assert!(service
+        .get_credentials_for_identity(&identity.id)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(service.search_credentials("Hidden Login").await.unwrap().is_empty());
+    assert!(service.get_credential_data(&credential.id).await.unwrap().is_none());
+    assert!(service
+        .ensure_credential_fill_allowed_as(
+            &AuthzPrincipal::LocalSession,
+            AuthzContext::LOCAL,
+            &credential.id,
+        )
+        .await
+        .is_err());
+
+    let stored = service.credential_repo.find_by_id(&credential.id).await.unwrap().unwrap();
+    assert!(stored.deleted_at.is_some());
+    assert_eq!(stored.encrypted_data, credential.encrypted_data);
+    assert_eq!(stored.wrapped_item_key, credential.wrapped_item_key);
 }
 
 /// Sync capture seam: after attach(Some), credential writes hand a Put to the capture impl; after

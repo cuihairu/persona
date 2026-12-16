@@ -15,6 +15,11 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::InvalidInput(format!("credential {credential_id} not found"))
             })?;
+        if credential.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
+        }
         let Some(blob) = credential.metadata.get(CUSTOM_FIELDS_METADATA_KEY) else {
             return Ok(Vec::new());
         };
@@ -41,6 +46,11 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::InvalidInput(format!("credential {credential_id} not found"))
             })?;
+        if credential.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
+        }
 
         if fields.is_empty() {
             credential.metadata.remove(CUSTOM_FIELDS_METADATA_KEY);

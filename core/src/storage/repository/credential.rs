@@ -51,8 +51,8 @@ impl CredentialRepository {
             r#"
             SELECT id, identity_id, name, credential_type, security_level, url, username,
                    encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials WHERE identity_id = ? ORDER BY created_at DESC
+                   last_accessed, is_active, is_favorite, deleted_at
+            FROM credentials WHERE identity_id = ? AND deleted_at IS NULL ORDER BY created_at DESC
             "#,
         )
         .bind(identity_id.to_string())
@@ -73,7 +73,7 @@ impl CredentialRepository {
             r#"
             SELECT id, identity_id, name, credential_type, security_level, url, username,
                    encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
+                   last_accessed, is_active, is_favorite, deleted_at
             FROM credentials ORDER BY created_at DESC
             "#,
         )
@@ -94,8 +94,8 @@ impl CredentialRepository {
             r#"
             SELECT id, identity_id, name, credential_type, security_level, url, username,
                    encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials WHERE credential_type = ? ORDER BY created_at DESC
+                   last_accessed, is_active, is_favorite, deleted_at
+            FROM credentials WHERE credential_type = ? AND deleted_at IS NULL ORDER BY created_at DESC
             "#,
         )
         .bind(credential_type.to_string())
@@ -118,9 +118,9 @@ impl CredentialRepository {
             r#"
             SELECT id, identity_id, name, credential_type, security_level, url, username,
                    encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
+                   last_accessed, is_active, is_favorite, deleted_at
             FROM credentials
-            WHERE (name LIKE ? OR username LIKE ? OR url LIKE ?) AND is_active = 1
+            WHERE (name LIKE ? OR username LIKE ? OR url LIKE ?) AND is_active = 1 AND deleted_at IS NULL
             ORDER BY created_at DESC
             "#,
         )
@@ -144,8 +144,8 @@ impl CredentialRepository {
             r#"
             SELECT id, identity_id, name, credential_type, security_level, url, username,
                    encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials WHERE is_favorite = 1 AND is_active = 1 ORDER BY created_at DESC
+                   last_accessed, is_active, is_favorite, deleted_at
+            FROM credentials WHERE is_favorite = 1 AND is_active = 1 AND deleted_at IS NULL ORDER BY created_at DESC
             "#,
         )
         .fetch_all(self.db.pool())
@@ -220,6 +220,15 @@ impl CredentialRepository {
         let encrypted_data: Vec<u8> = row.get("encrypted_data");
 
         let wrapped_item_key: Option<Vec<u8>> = row.get("wrapped_item_key");
+        let deleted_at: Option<chrono::DateTime<chrono::Utc>> =
+            match row.get::<Option<String>, _>("deleted_at") {
+                Some(value) => Some(
+                    chrono::DateTime::parse_from_rfc3339(&value)
+                        .map_err(|e| PersonaError::Database(format!("Invalid deleted_at: {e}")))?
+                        .with_timezone(&chrono::Utc),
+                ),
+                None => None,
+            };
 
         Ok(Credential {
             id,
@@ -239,6 +248,7 @@ impl CredentialRepository {
             last_accessed,
             is_active: row.get("is_active"),
             is_favorite: row.get("is_favorite"),
+            deleted_at,
         })
     }
 }
@@ -257,8 +267,8 @@ impl Repository<Credential> for CredentialRepository {
             INSERT INTO credentials (
                 id, identity_id, name, credential_type, security_level, url, username,
                 encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                last_accessed, is_active, is_favorite
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                last_accessed, is_active, is_favorite, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(credential.id.to_string())
@@ -278,6 +288,7 @@ impl Repository<Credential> for CredentialRepository {
         .bind(credential.last_accessed.map(|dt| dt.to_rfc3339()))
         .bind(credential.is_active)
         .bind(credential.is_favorite)
+        .bind(credential.deleted_at.map(|dt| dt.to_rfc3339()))
         .execute(self.db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
@@ -290,7 +301,7 @@ impl Repository<Credential> for CredentialRepository {
             r#"
             SELECT id, identity_id, name, credential_type, security_level, url, username,
                    encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
+                   last_accessed, is_active, is_favorite, deleted_at
             FROM credentials WHERE id = ?
             "#,
         )
@@ -310,8 +321,8 @@ impl Repository<Credential> for CredentialRepository {
             r#"
             SELECT id, identity_id, name, credential_type, security_level, url, username,
                    encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials ORDER BY created_at DESC
+                   last_accessed, is_active, is_favorite, deleted_at
+            FROM credentials WHERE deleted_at IS NULL ORDER BY created_at DESC
             "#,
         )
         .fetch_all(self.db.pool())
@@ -337,7 +348,7 @@ impl Repository<Credential> for CredentialRepository {
             UPDATE credentials SET
                 identity_id = ?, name = ?, credential_type = ?, security_level = ?, url = ?,
                 username = ?, encrypted_data = ?, wrapped_item_key = ?, notes = ?, tags = ?, metadata = ?,
-                updated_at = ?, last_accessed = ?, is_active = ?, is_favorite = ?
+                updated_at = ?, last_accessed = ?, is_active = ?, is_favorite = ?, deleted_at = ?
             WHERE id = ?
             "#
         )
@@ -356,6 +367,7 @@ impl Repository<Credential> for CredentialRepository {
         .bind(credential.last_accessed.map(|dt| dt.to_rfc3339()))
         .bind(credential.is_active)
         .bind(credential.is_favorite)
+        .bind(credential.deleted_at.map(|dt| dt.to_rfc3339()))
         .bind(credential.id.to_string())
         .execute(self.db.pool())
         .await

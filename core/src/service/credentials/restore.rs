@@ -27,6 +27,11 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::InvalidInput(format!("credential {credential_id} not found"))
             })?;
+        if existing.deleted_at.is_some() {
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
+        }
         let row = self
             .change_history_repo
             .get_version(EntityType::Credential, credential_id, target_version)

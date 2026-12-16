@@ -302,6 +302,17 @@ impl ChangeHistoryRepository {
         Ok(result.rows_affected() as usize)
     }
 
+    /// Permanently remove every metadata-history snapshot for an entity.
+    pub async fn delete_entity_history(&self, entity_type: EntityType, entity_id: &Uuid) -> Result<usize> {
+        let result = sqlx::query("DELETE FROM change_history WHERE entity_type = ? AND entity_id = ?")
+            .bind(entity_type.to_string())
+            .bind(entity_id.to_string())
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| PersonaError::Database(format!("Failed to delete entity history: {e}")))?;
+        Ok(result.rows_affected() as usize)
+    }
+
     /// Convert database row to ChangeHistory
     fn row_to_history(&self, row: sqlx::sqlite::SqliteRow) -> Result<ChangeHistory> {
         let previous_state_str: Option<String> = row.get("previous_state");

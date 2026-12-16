@@ -101,7 +101,9 @@ impl AttachmentRepository {
     /// device-local fact: attachment blobs do not ride the sync oplog (v1),
     /// so a remote device must not claim another's files.
     pub async fn list_credential_ids_with_attachments(&self) -> Result<Vec<Uuid>> {
-        let query = "SELECT DISTINCT credential_id FROM attachments WHERE is_active = 1";
+        let query = "SELECT DISTINCT a.credential_id FROM attachments a \
+                     JOIN credentials c ON c.id = a.credential_id \
+                     WHERE a.is_active = 1 AND c.deleted_at IS NULL";
 
         let rows = sqlx::query(query)
             .fetch_all(self.db.pool())
@@ -130,7 +132,7 @@ impl AttachmentRepository {
     ) -> Result<Vec<Uuid>> {
         let query = "SELECT DISTINCT a.credential_id FROM attachments a \
                      JOIN credentials c ON c.id = a.credential_id \
-                     WHERE a.is_active = 1 AND c.identity_id = ?";
+                     WHERE a.is_active = 1 AND c.deleted_at IS NULL AND c.identity_id = ?";
 
         let rows = sqlx::query(query)
             .bind(identity_id.to_string())
@@ -222,7 +224,8 @@ impl AttachmentRepository {
                 SUM(size) as total_size,
                 SUM(CASE WHEN is_encrypted = 1 THEN 1 ELSE 0 END) as encrypted,
                 SUM(CASE WHEN chunk_count > 1 THEN 1 ELSE 0 END) as chunked
-            FROM attachments WHERE is_active = 1
+            FROM attachments a JOIN credentials c ON c.id = a.credential_id
+            WHERE a.is_active = 1 AND c.deleted_at IS NULL
         "#;
 
         let row = sqlx::query(query)
@@ -241,8 +244,8 @@ impl AttachmentRepository {
         // Get MIME type distribution
         let mime_query = r#"
             SELECT mime_type, COUNT(*) as count
-            FROM attachments
-            WHERE is_active = 1
+            FROM attachments a JOIN credentials c ON c.id = a.credential_id
+            WHERE a.is_active = 1 AND c.deleted_at IS NULL
             GROUP BY mime_type
         "#;
 

@@ -123,6 +123,12 @@ impl PersonaService {
             .ok_or_else(|| PersonaError::Io("Attachment storage not initialized".to_string()))?;
 
         if let Some(parent) = self.credential_repo.find_by_id(credential_id).await? {
+            if parent.deleted_at.is_some() {
+                return Err(PersonaError::NotFound(format!(
+                    "credential {credential_id} not found"
+                ))
+                .into());
+            }
             self.ensure_authorized_as(
                 principal,
                 ctx,
@@ -169,6 +175,9 @@ impl PersonaService {
         let attachment = manager.get(attachment_id).await?;
         if let Some(att) = attachment.as_ref() {
             if let Some(parent) = self.credential_repo.find_by_id(&att.credential_id).await? {
+                if parent.deleted_at.is_some() {
+                    return Ok(None);
+                }
                 self.ensure_authorized_as(
                     principal,
                     ctx,
@@ -225,6 +234,12 @@ impl PersonaService {
         // attachments / dangling rows fall through to the legacy error path.
         if let Some(att) = manager.get(attachment_id).await? {
             if let Some(parent) = self.credential_repo.find_by_id(&att.credential_id).await? {
+                if parent.deleted_at.is_some() {
+                    return Err(PersonaError::NotFound(format!(
+                        "attachment {attachment_id} not found"
+                    ))
+                    .into());
+                }
                 self.ensure_authorized_as(
                     principal,
                     ctx,
@@ -354,6 +369,12 @@ impl PersonaService {
 
         if let Some(att) = manager.get(attachment_id).await? {
             if let Some(parent) = self.credential_repo.find_by_id(&att.credential_id).await? {
+                if parent.deleted_at.is_some() {
+                    return Err(PersonaError::NotFound(format!(
+                        "attachment {attachment_id} not found"
+                    ))
+                    .into());
+                }
                 self.ensure_authorized_as(
                     principal,
                     ctx,

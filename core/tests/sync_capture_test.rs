@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 
 use persona_core::crypto::EncryptionService;
 use persona_core::sync::capture::SyncCapture;
-use persona_core::sync::keys::{wrap_item_key_with_group, GroupKey};
+use persona_core::sync::keys::{GroupKey, wrap_item_key_with_group};
 use persona_core::sync::oplog::{ItemKind, OpType};
 use persona_core::sync::snapshot::{SyncItemSnapshot, SyncPasskeySnapshot};
 use persona_core::*;
@@ -212,7 +212,7 @@ async fn update_credential_data_captures_put_reusing_the_item_key() {
 }
 
 #[tokio::test]
-async fn delete_credential_captures_tombstone_without_payload() {
+async fn delete_credential_captures_soft_delete_snapshot() {
     let service = unlocked_service().await;
     let capture = RecordingCapture::default();
     service
@@ -241,9 +241,12 @@ async fn delete_credential_captures_tombstone_without_payload() {
     assert_eq!(events.len(), 2);
     let ev = &events[1];
     assert_eq!(ev.item_id, created.id);
-    assert_eq!(ev.op, OpType::Delete);
-    assert!(ev.ciphertext.is_none(), "tombstone 不携带密文");
-    assert!(ev.item_key.is_none(), "tombstone 不携带 item key");
+    assert_eq!(ev.op, OpType::Put);
+    let ciphertext = ev.ciphertext.as_ref().expect("soft-delete snapshot");
+    let item_key = ev.item_key.as_ref().expect("soft-delete item key");
+    let snapshot = SyncItemSnapshot::open(ciphertext, item_key).unwrap();
+    assert!(!snapshot.is_active);
+    assert!(snapshot.metadata.contains_key("__persona_trash_deleted_at"));
 
     // Deleting a nonexistent credential returns false and produces no capture.
     let missing = service.delete_credential(&Uuid::new_v4()).await.unwrap();

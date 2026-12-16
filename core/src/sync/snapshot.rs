@@ -25,6 +25,12 @@ use crate::models::{Credential, CredentialData, CredentialType, SecurityLevel};
 use crate::sync::oplog::SyncOp;
 use crate::{PersonaError, Result};
 
+/// Reserved sync metadata keeps recycle-bin state compatible with existing
+/// bincode snapshot layouts. Older clients preserve the metadata map and the
+/// inactive bit even when they do not expose the recycle bin.
+const TRASH_DELETED_AT_KEY: &str = "__persona_trash_deleted_at";
+const TRASH_ORIGINAL_ACTIVE_KEY: &str = "__persona_trash_original_active";
+
 /// Sync snapshot of a credential entry: every semantic field a remote needs to
 /// materialize one credential row.
 ///
@@ -52,6 +58,19 @@ impl SyncItemSnapshot {
     /// Assemble a snapshot from a local credential row plus decrypted
     /// `CredentialData`.
     pub fn from_credential(credential: &Credential, data: &CredentialData) -> Self {
+        let mut metadata = credential.metadata.clone();
+        let is_active = if let Some(deleted_at) = credential.deleted_at {
+            metadata.insert(TRASH_DELETED_AT_KEY.to_string(), deleted_at.to_rfc3339());
+            metadata.insert(
+                TRASH_ORIGINAL_ACTIVE_KEY.to_string(),
+                credential.is_active.to_string(),
+            );
+            false
+        } else {
+            metadata.remove(TRASH_DELETED_AT_KEY);
+            metadata.remove(TRASH_ORIGINAL_ACTIVE_KEY);
+            credential.is_active
+        };
         Self {
             identity_id: credential.identity_id,
             name: credential.name.clone(),
@@ -61,9 +80,9 @@ impl SyncItemSnapshot {
             username: credential.username.clone(),
             notes: credential.notes.clone(),
             tags: credential.tags.clone(),
-            metadata: credential.metadata.clone(),
+            metadata,
             is_favorite: credential.is_favorite,
-            is_active: credential.is_active,
+            is_active,
             data: data.clone(),
         }
     }

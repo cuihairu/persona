@@ -7,9 +7,9 @@ use crate::storage::sync_repository::SyncRepository;
 use crate::storage::{
     AuditLogRepository, CredentialRepository, IdentityRepository, PasskeyRepository, Repository,
 };
-use crate::sync::keys::unwrap_item_key_with_group;
 use crate::sync::keys::GroupKey;
-use crate::sync::oplog::{item_view, ItemKind, OpType};
+use crate::sync::keys::unwrap_item_key_with_group;
+use crate::sync::oplog::{ItemKind, OpType, item_view};
 use std::sync::Arc;
 
 use crate::models::PasskeyItem;
@@ -163,6 +163,22 @@ impl Materializer {
     ) -> Result<MaterializeOutcome> {
         let item_key = unwrap_item_key_with_group(wrapped_item_key, group)?;
         let snapshot = SyncItemSnapshot::open(ciphertext, &item_key)?;
+        let mut metadata = snapshot.metadata.clone();
+        let trashed_at = metadata.remove("__persona_trash_deleted_at");
+        let original_active = metadata
+            .remove("__persona_trash_original_active")
+            .map(|value| value.parse::<bool>())
+            .transpose()
+            .map_err(|e| crate::PersonaError::InvalidInput(format!("invalid trash state: {e}")))?;
+        let deleted_at = trashed_at
+            .as_deref()
+            .map(chrono::DateTime::parse_from_rfc3339)
+            .transpose()
+            .map_err(|e| {
+                crate::PersonaError::InvalidInput(format!("invalid trash timestamp: {e}"))
+            })?
+            .map(|value| value.with_timezone(&chrono::Utc));
+        let is_active = original_active.unwrap_or(snapshot.is_active);
 
         if self
             .identity_repo
@@ -194,9 +210,10 @@ impl Materializer {
                 row.username = snapshot.username;
                 row.notes = snapshot.notes;
                 row.tags = snapshot.tags;
-                row.metadata = snapshot.metadata;
+                row.metadata = metadata.clone();
                 row.is_favorite = snapshot.is_favorite;
-                row.is_active = snapshot.is_active;
+                row.is_active = is_active;
+                row.deleted_at = deleted_at;
                 row.encrypted_data = encrypted_data;
                 row.wrapped_item_key = Some(wrapped_local);
                 row.touch();
@@ -216,9 +233,10 @@ impl Materializer {
                 credential.username = snapshot.username;
                 credential.notes = snapshot.notes;
                 credential.tags = snapshot.tags;
-                credential.metadata = snapshot.metadata;
+                credential.metadata = metadata;
                 credential.is_favorite = snapshot.is_favorite;
-                credential.is_active = snapshot.is_active;
+                credential.is_active = is_active;
+                credential.deleted_at = deleted_at;
                 self.credential_repo.create(&credential).await?;
             }
         }
