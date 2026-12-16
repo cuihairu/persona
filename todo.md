@@ -521,7 +521,7 @@ iOS 审查修复已更新到 Swift 和 XcodeGen 配置。macOS 构建、XCTest�
 
 ### 后续方向与旧工单复验
 
-- [ ] **V1-AUTHZ-014** 评审受限 Agent 委托的产品边界（后续，依赖 V1-AUTHZ-002、V1-AUTHZ-008 和 V1-SESSION-014）。验收时，若启动开发，明确授权资源、动作、有效期和撤销语义，形成签名放行与越权拒绝的用例。当前范围沿用 [Principal 与 Action 设计 P3](docs/src/zh/design/principal-action.md)。
+- [x] **V1-AUTHZ-014** 评审受限 Agent 委托的产品边界（依赖 V1-AUTHZ-002、V1-AUTHZ-008 和 V1-SESSION-014；三项前置均已完成）。2026-12-16 评审完成，结论写入 [Principal 与 Action 设计 P3](docs/src/zh/design/principal-action.md)：密码箱继续作为身份、凭据和私钥材料的唯一权威存储；Agent Grant 只能引用单一身份/SSH 凭据/目标，并仅授予 `ssh.sign`，不授予秘密读取导出或通用 Core 调用；有效期受 Agent 进程和解锁会话约束，停用凭据、锁库或移除绑定后下一次签名即拒绝，策略异常 fail closed。明确 Git 远端命令不属于 SSH Agent 的授权粒度，并补充通过/拒绝/撤销/过期/非交互验收矩阵。该项是边界评审，不代表已实现持久 Grant 或 Git 命令沙箱。
 - `EXT-1P-057` 的 Linux 对照结果见[审计证据](docs/review/2026-12-02-product-completion-audit.md#审计证据)。原工单的下一步是在原 Windows 环境记录二进制版本、TTY/主密码配置、退出码与 DB 状态，再按结果决定修复或关闭。
 - Web Vault、家庭/团队共享、SCIM/SSO、扩展泄露监测和钱包毕业沿用各自原工单或[路线图](docs/ROADMAP.zh.md)的启动条件。
 
