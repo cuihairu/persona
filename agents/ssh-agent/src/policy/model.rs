@@ -17,6 +17,18 @@ pub struct SigningPolicy {
     /// Per-host policies (key: hostname pattern)
     #[serde(default)]
     pub host_policies: HashMap<String, HostPolicy>,
+
+    /// Explicit vault-key to SSH-target bindings. The map key is a
+    /// credential UUID; the value keeps only vault references and target.
+    #[serde(default)]
+    pub key_bindings: HashMap<String, SshKeyBinding>,
+}
+
+/// Automation-side binding for one vault SSH key and one target host.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SshKeyBinding {
+    pub identity_id: String,
+    pub target_host: String,
 }
 
 /// Global agent policy settings

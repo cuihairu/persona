@@ -1,6 +1,18 @@
 use super::*;
 
 #[test]
+fn example_config_parses_reference_only_key_binding() {
+    let policy: SigningPolicy = toml::from_str(include_str!("../../../agent-policy.example.toml"))
+        .unwrap();
+    let binding = policy
+        .key_bindings
+        .get("12345678-1234-5678-1234-567812345678")
+        .unwrap();
+    assert_eq!(binding.identity_id, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    assert_eq!(binding.target_host, "github.com");
+}
+
+#[test]
 fn test_from_file_loads_toml_policy() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("agent-policy.toml");

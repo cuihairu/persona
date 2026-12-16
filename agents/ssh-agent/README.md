@@ -95,7 +95,19 @@ enabled = true
 allowed_keys = []
 require_confirm = true
 max_connections_per_hour = 20
+
+# Optional binding: credential UUID is the table key; only identity and
+# target references are stored here, never key material.
+[key_bindings."<credential-uuid>"]
+identity_id = "<identity-uuid>"
+target_host = "git.example.com"
 ```
+
+The agent re-reads these bindings before advertising a public key and before
+each signature. A signature requires the bound identity and exact target host
+to match; a changed or missing policy file fails closed. The vault is checked
+on each request to ensure the credential still belongs to the identity and
+both records remain active.
 
 ## Environment Variables
 

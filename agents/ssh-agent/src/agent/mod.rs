@@ -213,8 +213,31 @@ impl Agent {
     pub(super) async fn identities_answer(&self) -> Result<Vec<u8>> {
         use byteorder::{BigEndian, WriteBytesExt};
         // packet: len(4) type(1)=12 count(u32) repeated [string key_blob, string comment]
+        let identity_bindings = {
+            let mut policy = self
+                .policy
+                .lock()
+                .map_err(|_| anyhow!("Policy lock poisoned"))?;
+            if let Err(err) = policy.refresh_key_bindings() {
+                warn!("SSH key bindings could not be revalidated: {err}");
+                vec![false; self.keys.len()]
+            } else {
+                self.keys
+                    .iter()
+                    .map(|key| {
+                        policy.key_identity_binding_matches(
+                            &key.credential_id,
+                            &key.identity_id,
+                        )
+                    })
+                    .collect()
+            }
+        };
         let mut active_keys = Vec::with_capacity(self.keys.len());
-        for key in &self.keys {
+        for (key, binding_matches) in self.keys.iter().zip(identity_bindings) {
+            if !binding_matches {
+                continue;
+            }
             let active = match self.audit_db.as_ref().as_ref() {
                 Some(db) => persona_core::PersonaService::ssh_key_reference_is_active_on(
                     db,
@@ -274,6 +297,27 @@ impl Agent {
 
         // Get target hostname
         let hostname = current_target_host();
+
+        let target_binding_matches = {
+            let mut policy_enforcer = self
+                .policy
+                .lock()
+                .map_err(|_| anyhow!("Policy lock poisoned"))?;
+            policy_enforcer.refresh_key_bindings().is_ok()
+                && policy_enforcer.key_target_binding_matches(
+                    &key.credential_id,
+                    &key.identity_id,
+                    hostname.as_deref(),
+                )
+        };
+        if !target_binding_matches {
+            warn!(
+                credential_id = %key.credential_id,
+                target = ?hostname,
+                "Signature refused because the SSH key target binding changed or did not match"
+            );
+            return Ok(failure_packet());
+        }
 
         // Unified authorization entry (architecture-correction batch 1): the
         // only action an agent key may take is signing, and only its own key

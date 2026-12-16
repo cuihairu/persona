@@ -172,6 +172,52 @@ async fn cached_ssh_key_is_hidden_and_signing_refused_after_credential_deactivat
 }
 
 #[tokio::test]
+async fn ssh_agent_enforces_bound_identity_and_target() {
+    let _guard = env_lock();
+    clear_test_key_env();
+    std::env::remove_var("PERSONA_AGENT_TARGET_HOST_HINT");
+    std::env::remove_var("SSH_CONNECTION");
+    let (key, _) = make_ed25519_key("bound key");
+    let mut policy = policy::SigningPolicy::default();
+    policy.key_bindings.insert(
+        key.credential_id.to_string(),
+        policy::SshKeyBinding {
+            identity_id: key.identity_id.to_string(),
+            target_host: "github.com".to_string(),
+        },
+    );
+    let mut agent = make_test_agent(vec![key.clone()]);
+    agent.policy = Arc::new(Mutex::new(PolicyEnforcer::new(policy)));
+
+    let identities = agent.identities_answer().await.unwrap();
+    assert_eq!(u32::from_be_bytes(identities[5..9].try_into().unwrap()), 1);
+
+    let payload = sign_payload_for(&key, b"target-bound payload");
+    std::env::set_var("PERSONA_AGENT_TARGET_HOST", "gitlab.com");
+    assert_eq!(agent.sign_response(&payload).await.unwrap()[4], 5);
+    std::env::set_var("PERSONA_AGENT_TARGET_HOST", "github.com");
+    assert_ne!(agent.sign_response(&payload).await.unwrap()[4], 5);
+
+    let mut changed_binding = policy::SigningPolicy::default();
+    changed_binding.key_bindings.insert(
+        key.credential_id.to_string(),
+        policy::SshKeyBinding {
+            identity_id: uuid::Uuid::new_v4().to_string(),
+            target_host: "github.com".to_string(),
+        },
+    );
+    agent.policy = Arc::new(Mutex::new(PolicyEnforcer::new(changed_binding)));
+    let identities = agent.identities_answer().await.unwrap();
+    assert_eq!(
+        u32::from_be_bytes(identities[5..9].try_into().unwrap()),
+        0,
+        "the public key must not be advertised for a different identity binding"
+    );
+
+    std::env::remove_var("PERSONA_AGENT_TARGET_HOST");
+}
+
+#[tokio::test]
 async fn load_keys_from_persona_identity_filter_loads_only_matching_identity() {
     let _guard = env_lock();
     clear_test_key_env();
