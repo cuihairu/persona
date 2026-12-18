@@ -1,3 +1,4 @@
+import { fieldsFor, templateTypes, templateValues } from './templates';
 import type { CredentialDataRequest, CredentialType, SecurityLevel } from '@/types';
 
 // Encodes the payload by type on submit; option constants for the type/grade dropdowns (matching the CLI-side
@@ -7,14 +8,12 @@ import type { CredentialDataRequest, CredentialType, SecurityLevel } from '@/typ
     'CryptoWallet',
     'SshKey',
     'ApiKey',
-    'BankCard',
-    'ServerConfig',
-    'Certificate',
     'TwoFactor',
     'GameToken',
     'SecureNote',
     'Identity',
     'SoftwareLicense',
+    ...templateTypes,
   ];
 
   export const SECURITY_LEVEL_OPTIONS: SecurityLevel[] = ['Critical', 'High', 'Medium', 'Low'];
@@ -54,6 +53,8 @@ export const buildCredentialDataRequest = (
   credentialData: any,
   url: string,
 ): CredentialDataRequest => {
+  const fields = fieldsFor(credentialType);
+  if (fields) return { type: 'Template', category: credentialType, values: templateValues(fields, credentialData) };
   let credentialDataRequest: CredentialDataRequest;
 
   switch (credentialType) {

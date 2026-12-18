@@ -224,15 +224,15 @@ describe('components/CreateCredentialModal', () => {
     });
   });
 
-  it('submits raw bytes for uncategorized types', async () => {
+  it('submits a structured bank card', async () => {
     renderModal();
     selectType('BankCard');
 
     fireEvent.change(screen.getByPlaceholderText(/Gmail 账户/), {
       target: { value: 'Misc' },
     });
-    fireEvent.change(screen.getByPlaceholderText('输入凭据数据'), {
-      target: { value: 'héllo' },
+    fireEvent.change(screen.getByLabelText('卡号'), {
+      target: { value: '4242424242424242' },
     });
     fireEvent.click(screen.getByRole('button', { name: '创建凭据' }));
 
@@ -241,9 +241,9 @@ describe('components/CreateCredentialModal', () => {
         expect.objectContaining({
           credential_type: 'BankCard',
           credential_data: {
-            type: 'Raw',
-            // TextEncoder byte array ('é' is two UTF-8 bytes)
-            data: Array.from(new TextEncoder().encode('héllo')),
+            type: 'Template',
+            category: 'BankCard',
+            values: expect.objectContaining({card_number: '4242424242424242'}),
           },
         }),
       );

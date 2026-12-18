@@ -469,3 +469,39 @@ async fn scan_health_flags_two_factor_available_until_covered() {
         "covering TOTP must quiet the 2FA-available issue"
     );
 }
+
+#[tokio::test]
+async fn certificate_expiry_uses_the_encrypted_leaf_timestamp() {
+    let (_, service) = unlocked_service().await;
+    let owner = service
+        .create_identity("Certificate owner".to_owned(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let end = (chrono::Utc::now() + chrono::Duration::days(8)).timestamp();
+    let data = crate::credential_templates::build_with_expiry(
+        "Certificate",
+        [("pem".into(), "fixture".into())].into(),
+        None,
+        Some(end),
+    )
+    .unwrap();
+    let cert = service
+        .create_credential(
+            owner.id,
+            "gateway".into(),
+            CredentialType::Certificate,
+            SecurityLevel::High,
+            &data,
+        )
+        .await
+        .unwrap();
+    let report = service
+        .scan_health(HealthScanConfig::default())
+        .await
+        .unwrap();
+    assert!(report
+        .issues
+        .iter()
+        .any(|i| i.credential_id == cert.id
+            && matches!(i.kind, HealthIssueKind::ExpiringSoon { .. })));
+}

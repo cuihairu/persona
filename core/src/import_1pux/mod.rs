@@ -7,9 +7,9 @@
 //! later the desktop app) can preview, confirm, and apply.
 //!
 //! Mapping policy: every 1Password vault becomes one persona identity; only
-//! categories with a clean persona equivalent are imported (Login → password
-//! credential with the TOTP split out, API Credential, SSH Key); everything
-//! else is reported as skipped instead of being forced into a lossy shape.
+//! categories with a clean persona equivalent are imported, including typed
+//! cards, servers and template-backed items. Unsupported content
+//! is reported as skipped instead of being forced into a lossy shape.
 //!
 //! # Module layout
 //!
@@ -111,6 +111,8 @@ struct UrlEntry {
 #[serde(rename_all = "camelCase")]
 struct ItemDetails {
     #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
     login_fields: Vec<LoginField>,
     #[serde(default)]
     notes_plain: Option<String>,
@@ -158,6 +160,8 @@ enum FieldValue {
     Plain(String),
     #[allow(dead_code)] // keeps untagged deserialization from failing on numeric values
     Number(f64),
+    // 1PUX also wraps strings, credit card numbers, months and menu choices.
+    Tagged(serde_json::Value),
 }
 
 impl FieldValue {
@@ -166,6 +170,11 @@ impl FieldValue {
             FieldValue::Concealed { concealed } => concealed,
             FieldValue::Plain(s) => s,
             FieldValue::Number(_) => "",
+            FieldValue::Tagged(value) => value
+                .as_object()
+                .and_then(|o| o.values().next())
+                .and_then(|v| v.as_str())
+                .unwrap_or(""),
         }
     }
 }

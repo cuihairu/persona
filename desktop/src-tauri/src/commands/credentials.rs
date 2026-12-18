@@ -56,7 +56,15 @@ pub async fn create_credential(
                     _ => SecurityLevel::Medium,
                 };
 
-                let credential_data = request.credential_data.to_credential_data();
+                if let CredentialDataRequest::Template { category, .. } = &request.credential_data {
+                    if category != &request.credential_type {
+                        return Ok(ApiResponse::error("Template type mismatch".into()));
+                    }
+                }
+                let credential_data = match request.credential_data.to_credential_data(None) {
+                    Ok(data) => data,
+                    Err(e) => return Ok(ApiResponse::error(e)),
+                };
 
                 let metadata = persona_core::NewCredentialMetadata {
                     url: request.url,
@@ -203,11 +211,43 @@ pub async fn update_credential_data(
     match service_guard.as_ref() {
         Some(service) => match Uuid::from_str(&request.credential_id) {
             Ok(uuid) => {
-                let credential_data = request.credential_data.to_credential_data();
-                match service
-                    .update_credential_data(&uuid, &credential_data)
-                    .await
+                let previous = if let CredentialDataRequest::Template { category, .. } =
+                    &request.credential_data
                 {
+                    let row = service
+                        .get_credential(&uuid)
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .ok_or("Missing credential")?;
+                    if &row.credential_type.to_string() != category {
+                        return Ok(ApiResponse::error("Template type mismatch".into()));
+                    }
+                    let data = service
+                        .get_credential_data(&uuid)
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .ok_or("Missing payload")?;
+                    Some((row.updated_at, data))
+                } else {
+                    None
+                };
+                let credential_data = match request
+                    .credential_data
+                    .to_credential_data(previous.as_ref().map(|p| &p.1))
+                {
+                    Ok(data) => data,
+                    Err(e) => return Ok(ApiResponse::error(e)),
+                };
+                let result = if let Some((version, _)) = previous {
+                    service
+                        .update_credential_data_if_version(&uuid, &version, &credential_data)
+                        .await
+                } else {
+                    service
+                        .update_credential_data(&uuid, &credential_data)
+                        .await
+                };
+                match result {
                     Ok(updated) => Ok(ApiResponse::success(updated.into())),
                     Err(e) => {
                         let (code, msg) = map_persona_error(&e);
@@ -273,7 +313,11 @@ pub async fn get_credential_data(
                             CredentialData::BankCard(_) => "BankCard".to_string(),
                             CredentialData::ServerConfig(_) => "ServerConfig".to_string(),
                             CredentialData::TwoFactor(_) => "TwoFactor".to_string(),
-                            CredentialData::Raw(_) => "Raw".to_string(),
+                            CredentialData::Raw(bytes) => {
+                                persona_core::credential_templates::Template::decode(bytes)
+                                    .map(|v| v.category)
+                                    .unwrap_or_else(|| "Raw".into())
+                            }
                             CredentialData::GameToken(_) => "GameToken".to_string(),
                             CredentialData::SecureNote(_) => "SecureNote".to_string(),
                             CredentialData::Identity(_) => "Identity".to_string(),
