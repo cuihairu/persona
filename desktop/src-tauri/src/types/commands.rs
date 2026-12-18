@@ -152,6 +152,10 @@ pub struct UpdateCredentialDataRequest {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum CredentialDataRequest {
+    Template {
+        category: String,
+        values: persona_core::credential_templates::Values,
+    },
     Password {
         password: String,
         email: Option<String>,
@@ -286,8 +290,27 @@ pub struct TotpCodeResponse {
 // Wallet types for Tauri commands
 
 impl CredentialDataRequest {
-    pub fn to_credential_data(&self) -> CredentialData {
-        match self {
+    pub fn to_credential_data(
+        &self,
+        old: Option<&CredentialData>,
+    ) -> std::result::Result<CredentialData, String> {
+        Ok(match self {
+            Self::Template { category, values } => {
+                if category == "Certificate" {
+                    let chain = crate::commands::certificates::certificates(
+                        values.get("pem").map(String::as_str).unwrap_or(""),
+                    )?;
+                    let (_, leaf) = x509_parser::parse_x509_certificate(&chain[0])
+                        .map_err(|_| "Invalid X.509 certificate")?;
+                    return persona_core::credential_templates::build_with_expiry(
+                        category,
+                        values.clone(),
+                        old,
+                        Some(leaf.validity().not_after.timestamp()),
+                    );
+                }
+                return persona_core::credential_templates::build(category, values.clone(), old);
+            }
             CredentialDataRequest::Password {
                 password,
                 email,
@@ -441,7 +464,7 @@ impl CredentialDataRequest {
                 valid_until: valid_until.clone(),
             }),
             CredentialDataRequest::Raw { data } => CredentialData::Raw(data.clone()),
-        }
+        })
     }
 }
 

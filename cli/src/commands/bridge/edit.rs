@@ -256,7 +256,10 @@ fn data_matches_type(t: &CredentialType, d: &CredentialData) -> bool {
             | (CredentialType::SshKey, CredentialData::SshKey(_))
             | (CredentialType::ApiKey, CredentialData::ApiKey(_))
             | (CredentialType::BankCard, CredentialData::BankCard(_))
-            | (CredentialType::GameAccount, CredentialData::GameToken(_))
+            | (
+                CredentialType::GameAccount | CredentialType::TwoFactor,
+                CredentialData::GameToken(_)
+            )
             | (
                 CredentialType::ServerConfig,
                 CredentialData::ServerConfig(_)

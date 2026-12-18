@@ -192,10 +192,16 @@ pub fn credential_data_to_json(data: &CredentialData) -> serde_json::Value {
             "digits": tf_data.digits,
             "period": tf_data.period
         }),
-        CredentialData::Raw(_) => serde_json::json!({
-            "type": "Raw",
-            "message": "Binary data"
-        }),
+        CredentialData::Raw(raw) => {
+            if let Some(template) = persona_core::credential_templates::Template::decode(raw) {
+                serde_json::json!(template.public_values())
+            } else {
+                serde_json::json!({
+                    "type": "Raw",
+                    "message": "Binary data"
+                })
+            }
+        }
         // secret_key is not sent back to the frontend (same reason TwoFactor does
         // not return secret_key)
         CredentialData::GameToken(gt_data) => serde_json::json!({

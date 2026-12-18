@@ -106,9 +106,13 @@ describe('components/CreateCredentialModal', () => {
     expect(screen.getByPlaceholderText(/otpauth:\/\//)).toBeInTheDocument();
     expect(screen.getByPlaceholderText('JBSWY3DPEHPK3PXP')).toBeInTheDocument();
 
-    // The remaining types (BankCard/ServerConfig/Certificate) take the Raw branch
+    // Structured card fields replace the old generic text area.
     selectType('BankCard');
-    expect(screen.getByPlaceholderText('输入凭据数据')).toBeInTheDocument();
+    expect(screen.getByLabelText('卡号')).toHaveAttribute('type','password');
+    selectType('Database');
+    expect(screen.getByLabelText('数据库引擎')).toBeRequired();
+    selectType('Certificate');
+    expect(screen.getByLabelText('证书链（PEM）')).toBeRequired();
   });
 
   it('switching type resets previously entered credential data', () => {
