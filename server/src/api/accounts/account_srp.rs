@@ -27,20 +27,18 @@ pub async fn account_srp_register(
     let verifier = decode_field("verifier", &req.verifier, 544)?;
 
     let id = Uuid::new_v4().to_string();
-    let inserted = sqlx::query(
-        "INSERT OR IGNORE INTO account_srp_credentials (id, account_id, device_name, salt, verifier)
-         VALUES (?, ?, ?, ?, ?)",
+    let inserted = AuthRepository::insert_account_srp_ignore(
+        &state.db,
+        &id,
+        &account_id,
+        &name,
+        &salt,
+        &verifier,
     )
-    .bind(&id)
-    .bind(&account_id)
-    .bind(&name)
-    .bind(&salt)
-    .bind(&verifier)
-    .execute(&state.pool)
     .await
     .map_err(ApiError::internal)?;
 
-    if inserted.rows_affected() == 0 {
+    if inserted == 0 {
         return Err(ApiError::rejection(
             StatusCode::CONFLICT,
             format!("SRP credential for device {name:?} already exists for this account"),
@@ -82,7 +80,7 @@ pub async fn account_srp_challenge(
     )
     .bind(&account_id)
     .bind(&name)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .map_err(ApiError::internal)?
     // A missing credential has the same shape as any other failure (401, no differential
@@ -194,7 +192,7 @@ pub async fn account_srp_verify(
             .bind(expires_at.to_rfc3339())
             .bind(&now)
             .bind(&now)
-            .execute(&state.pool)
+            .execute(state.db.pool())
             .await
             .map_err(ApiError::internal)?;
 

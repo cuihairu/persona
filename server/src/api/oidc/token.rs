@@ -139,7 +139,7 @@ pub async fn token(
          FROM oidc_clients WHERE client_id = ?",
     )
     .bind(&client_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .ok()
     .flatten();
@@ -215,13 +215,13 @@ pub async fn token(
     // ---- code validation ----
     let now = now_rfc3339();
     let code_hash = proto::hash_secret(&req.code);
-    let row: Option<sqlx::sqlite::SqliteRow> = sqlx::query(
+    let row: Option<sqlx::any::AnyRow> = sqlx::query(
         "SELECT id, account_id, client_id, redirect_uri, nonce, code_challenge,
                 status, code_expires_at, decided_at
          FROM oidc_authorizations WHERE code_hash = ?",
     )
     .bind(&code_hash)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .ok()
     .flatten();
@@ -307,7 +307,7 @@ pub async fn token(
     )
     .bind(&code_hash)
     .bind(&now)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
     if consumed.map(|r| r.rows_affected()).unwrap_or(0) != 1 {
         return rejected(
@@ -353,7 +353,7 @@ pub async fn token(
     .bind(&account_id)
     .bind(&client_id)
     .bind(&access_expires_at)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
     if stored.is_err() {
         return RfcError::server("access token store failed").into_response_basic();
@@ -459,7 +459,7 @@ pub async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Resp
         "SELECT account_id, expires_at FROM oidc_access_tokens WHERE token_hash = ?",
     )
     .bind(&token_hash)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .ok()
     .flatten();

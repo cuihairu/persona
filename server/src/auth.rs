@@ -420,7 +420,7 @@ async fn live_account_session_owner(state: &AppState, token: &str) -> Option<Str
     )
     .bind(token)
     .bind(chrono::Utc::now().to_rfc3339())
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .ok()
     .flatten()
@@ -433,7 +433,7 @@ async fn touch_session_activity(state: &AppState, token: &str) {
     let _ = sqlx::query("UPDATE account_sessions SET last_activity_at = ? WHERE session_token = ?")
         .bind(chrono::Utc::now().to_rfc3339())
         .bind(token)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await;
 }
 

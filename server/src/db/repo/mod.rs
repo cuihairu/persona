@@ -1,0 +1,19 @@
+//! Server repositories: centralized SQL access with engine-aware dialects (MT-DB-001).
+
+mod auth;
+mod backups;
+mod events;
+mod nm;
+mod oidc;
+mod oplog;
+mod pairing;
+mod sync;
+
+pub use auth::AuthRepository;
+pub use backups::{BackupInsert, BackupRow, BackupsRepository};
+pub use events::{EventFilters, EventsRepository, NewAuditEvent};
+pub use nm::{NmAlertRow, NmRepository};
+pub use oidc::OidcRepository;
+pub use oplog::{NewOp, OplogRepository};
+pub use pairing::{PairingMessageRow, PairingRepository};
+pub use sync::{PutSnapshotOutcome, SyncRepository};

@@ -21,3 +21,9 @@ chrono.workspace = true
 
 # Environment variables (.env)
 dotenvy = "0.15"
+
+[features]
+default = ["db-sqlite", "db-postgres", "db-mysql"]
+db-sqlite = ["persona-server/db-sqlite"]
+db-postgres = ["persona-server/db-postgres"]
+db-mysql = ["persona-server/db-mysql"]

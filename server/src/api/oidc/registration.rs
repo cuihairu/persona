@@ -60,7 +60,7 @@ pub async fn register(
     .bind(proto::hash_secret(&secret))
     .bind(status)
     .bind(&now)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
 
     match result {
@@ -108,7 +108,7 @@ pub async fn register(
 }
 
 /// One row of the operator's client list.
-fn client_row_to_json(row: &sqlx::sqlite::SqliteRow) -> serde_json::Value {
+fn client_row_to_json(row: &sqlx::any::AnyRow) -> serde_json::Value {
     let uris: String = row.get("redirect_uris");
     serde_json::json!({
         "client_id": row.get::<String, _>("client_id"),
@@ -134,7 +134,7 @@ pub async fn list_clients(
              FROM oidc_clients WHERE status = ? ORDER BY created_at",
         )
         .bind(status)
-        .fetch_all(&state.pool)
+        .fetch_all(state.db.pool())
         .await
         .unwrap_or_default()
         .iter()
@@ -146,7 +146,7 @@ pub async fn list_clients(
                     status, created_at, reviewed_at
              FROM oidc_clients ORDER BY created_at",
         )
-        .fetch_all(&state.pool)
+        .fetch_all(state.db.pool())
         .await
         .unwrap_or_default()
         .iter()
@@ -190,7 +190,7 @@ pub async fn set_client_status(
             .bind(&req.status)
             .bind(now_rfc3339())
             .bind(&client_id)
-            .execute(&state.pool)
+            .execute(state.db.pool())
             .await;
     match result {
         Ok(result) if result.rows_affected() == 1 => {

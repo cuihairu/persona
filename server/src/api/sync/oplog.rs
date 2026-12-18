@@ -94,13 +94,9 @@ pub(super) async fn enforce_oplog_retention(state: &AppState) {
     let cutoff = (Utc::now()
         - chrono::Duration::try_days(i64::from(days)).expect("retention days always fits"))
     .to_rfc3339_opts(SecondsFormat::Millis, true);
-    match sqlx::query("DELETE FROM sync_oplog WHERE received_at < ?")
-        .bind(&cutoff)
-        .execute(&state.pool)
-        .await
-    {
+    match OplogRepository::prune_before(&state.db, &cutoff).await {
         Ok(done) => {
-            let removed = done.rows_affected();
+            let removed = done;
             if removed > 0 {
                 state.metrics.add_sync_ops_pruned(removed);
                 tracing::info!(

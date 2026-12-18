@@ -46,25 +46,19 @@ pub async fn push(
         } else {
             (Some(ciphertext), Some(wrapped_item_key))
         };
-        let result = sqlx::query(
-            "INSERT OR IGNORE INTO sync_oplog
-                (op_id, item_id, kind, op, lamport, device_id, timestamp,
-                 ciphertext, wrapped_item_key)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&op.op_id)
-        .bind(&op.item_id)
-        .bind(&op.kind)
-        .bind(&op.op)
-        .bind(op.lamport as i64)
-        .bind(&op.device_id)
-        .bind(op.timestamp.as_deref())
-        .bind(ciphertext)
-        .bind(wrapped_item_key)
-        .execute(&state.pool)
-        .await;
-        match result {
-            Ok(done) => accepted += done.rows_affected(),
+        let op_row = NewOp {
+            op_id: &op.op_id,
+            item_id: &op.item_id,
+            kind: &op.kind,
+            op: &op.op,
+            lamport: op.lamport as i64,
+            device_id: &op.device_id,
+            timestamp: op.timestamp.as_deref(),
+            ciphertext,
+            wrapped_item_key,
+        };
+        match OplogRepository::insert_op(&state.db, &op_row).await {
+            Ok(done) => accepted += done,
             Err(error) => return ApiError::internal(error).into_response(),
         }
     }
@@ -107,17 +101,12 @@ pub async fn pull(State(state): State<AppState>, Query(params): Query<PullQuery>
             Err(error) => return error.into_response(),
         },
     };
-    const SELECT: &str = "SELECT seq, op_id, item_id, kind, op, lamport, device_id, timestamp, ciphertext, wrapped_item_key \
-        FROM sync_oplog \
-        WHERE (?1 IS NULL OR (seq, op_id) > (?1, ?2)) \
-        ORDER BY seq ASC, op_id ASC \
-        LIMIT ?3";
-    let rows = match sqlx::query(SELECT)
-        .bind(cursor.as_ref().map(|(seq, _)| *seq))
-        .bind(cursor.as_ref().map(|(_, id)| id.as_str()))
-        .bind(i64::from(limit) + 1)
-        .fetch_all(&state.pool)
-        .await
+    let rows = match OplogRepository::pull_page(
+        &state.db,
+        cursor.as_ref().map(|(seq, id)| (*seq, id.as_str())),
+        limit,
+    )
+    .await
     {
         Ok(rows) => rows,
         Err(error) => return ApiError::internal(error).into_response(),

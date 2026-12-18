@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use super::ApiError;
 use crate::auth::{DeviceName, SrpChallengeEntry, SRP_CHALLENGE_TTL};
+use crate::db::repo::AuthRepository;
 use crate::state::AppState;
 
 /// SRP salt byte limit (in practice 32B; headroom is kept to reject abnormally large
@@ -67,17 +68,10 @@ pub async fn register(
     let verifier = decode_field("verifier", &req.verifier, MAX_VERIFIER_BYTES)?;
 
     let id = Uuid::new_v4().to_string();
-    let inserted = sqlx::query(
-        "INSERT OR IGNORE INTO auth_devices (id, device_name, salt, verifier) VALUES (?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(&name)
-    .bind(&salt)
-    .bind(&verifier)
-    .execute(&state.pool)
-    .await
-    .map_err(ApiError::internal)?;
-    if inserted.rows_affected() == 0 {
+    let inserted = AuthRepository::insert_device_ignore(&state.db, &id, &name, &salt, &verifier)
+        .await
+        .map_err(ApiError::internal)?;
+    if inserted == 0 {
         return Err(ApiError::rejection(
             StatusCode::CONFLICT,
             format!("device {name:?} is already registered"),
@@ -117,7 +111,7 @@ pub async fn challenge(
         "SELECT salt, verifier FROM auth_devices WHERE device_name = ?",
     )
     .bind(&name)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .map_err(ApiError::internal)?
     // A missing device is shaped like any other failure (401 with no distinguishing

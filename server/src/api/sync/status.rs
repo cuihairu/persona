@@ -9,16 +9,7 @@ use persona_shared::sync::StatusResponse;
 /// group version regress (the §5.5 "monotonic version" hard requirement) — the snapshot
 /// point is already the covered position of the facts.
 pub async fn status(State(state): State<AppState>) -> Response {
-    let head_seq: i64 = match sqlx::query_scalar(
-        "SELECT MAX(m) FROM (
-         SELECT COALESCE(MAX(seq), 0) AS m FROM sync_oplog
-         UNION ALL
-         SELECT seq FROM sync_snapshots WHERE id = 1
-     )",
-    )
-    .fetch_one(&state.pool)
-    .await
-    {
+    let head_seq: i64 = match SyncRepository::status_head_seq(&state.db).await {
         Ok(seq) => seq,
         Err(error) => return ApiError::internal(error).into_response(),
     };

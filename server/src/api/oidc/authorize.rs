@@ -129,7 +129,7 @@ async fn authorize_inner(
         "SELECT client_id, client_name, redirect_uris, status FROM oidc_clients WHERE client_id = ?",
     )
     .bind(&query.client_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .map_err(|_| RfcError::server("client lookup failed"))?
     .ok_or_else(|| RfcError::invalid("unknown client"))?;
@@ -180,7 +180,7 @@ async fn authorize_inner(
     let account_name = query.login_hint.as_deref().unwrap_or_default();
     let account: Option<(String,)> = sqlx::query_as("SELECT id FROM accounts WHERE username = ?")
         .bind(account_name)
-        .fetch_optional(&state.pool)
+        .fetch_optional(state.db.pool())
         .await
         .map_err(|_| RfcError::server("account lookup failed"))?;
     let Some((account_id,)) = account else {
@@ -215,7 +215,7 @@ async fn authorize_inner(
     .bind(ip)
     .bind(&now)
     .bind(&expires_at)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
     if result.is_err() {
         return Err(RfcError::server("authorization insert failed"));
@@ -339,10 +339,7 @@ fn percent_encode(value: &str) -> String {
     out
 }
 
-pub(super) async fn fetch_authorization(
-    state: &AppState,
-    id: &str,
-) -> Option<sqlx::sqlite::SqliteRow> {
+pub(super) async fn fetch_authorization(state: &AppState, id: &str) -> Option<sqlx::any::AnyRow> {
     sqlx::query(
         "SELECT id, account_id, client_id, client_name, redirect_uri, state_param, nonce,
                 code_challenge, requesting_ip, status, nm_txid, created_at, expires_at,
@@ -350,7 +347,7 @@ pub(super) async fn fetch_authorization(
          FROM oidc_authorizations WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .ok()
     .flatten()
@@ -366,7 +363,7 @@ async fn expire_if_due(state: &AppState, id: &str) {
     )
     .bind(id)
     .bind(now_rfc3339())
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
 }
 
@@ -419,7 +416,7 @@ pub async fn pending_authorizations(
                  WHERE account_id = ? AND status = 'pending' ORDER BY created_at",
             )
             .bind(account_id)
-            .fetch_all(&state.pool)
+            .fetch_all(state.db.pool())
             .await
         }
         None => {
@@ -428,7 +425,7 @@ pub async fn pending_authorizations(
                  FROM oidc_authorizations
                  WHERE status = 'pending' ORDER BY created_at",
             )
-            .fetch_all(&state.pool)
+            .fetch_all(state.db.pool())
             .await
         }
     }
@@ -459,7 +456,7 @@ async fn expire_all_due(state: &AppState) {
          WHERE status = 'pending' AND expires_at <= ?",
     )
     .bind(now_rfc3339())
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
 }
 
@@ -518,7 +515,7 @@ pub async fn authorization_decision(
     if expires_at.as_str() <= now_rfc3339().as_str() {
         let _ = sqlx::query("UPDATE oidc_authorizations SET status = 'expired' WHERE id = ?")
             .bind(&id)
-            .execute(&state.pool)
+            .execute(state.db.pool())
             .await;
         return RfcError::grant("authorization expired").into_response_basic();
     }
@@ -530,7 +527,7 @@ pub async fn authorization_decision(
         )
         .bind(now_rfc3339())
         .bind(&id)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await;
         if result.map(|r| r.rows_affected()).unwrap_or(0) == 1 {
             audit(
@@ -557,7 +554,7 @@ pub async fn authorization_decision(
         "SELECT requesting_device, status FROM nm_challenges WHERE txid = ?",
     )
     .bind(txid)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await;
     let (nm_requester, nm_status) = match nm {
         Ok(Some(pair)) => pair,
@@ -599,7 +596,7 @@ pub async fn authorization_decision(
     .bind(&code_hash)
     .bind(&code_expires_at)
     .bind(&id)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
     if result.map(|r| r.rows_affected()).unwrap_or(0) != 1 {
         return RfcError::grant("authorization is no longer pending").into_response_basic();

@@ -49,7 +49,7 @@ pub async fn register_account(
     .bind(&display_name)
     .bind(&now)
     .bind(&now)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
 
     match result {

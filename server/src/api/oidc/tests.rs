@@ -47,7 +47,7 @@ async fn setup_with_auto_approve(auto: bool) -> (axum::Router, AppState) {
     sqlx::query("INSERT INTO accounts (id, username) VALUES (?, ?)")
         .bind(ACCOUNT_ID)
         .bind(ACCOUNT_NAME)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .unwrap();
     (crate::build_router(state.clone()), state)
@@ -417,7 +417,7 @@ async fn full_oidc_login_flow_with_number_matching() {
 
     // 12. the audit trail holds the whole chain.
     let events: Vec<(String,)> = sqlx::query_as("SELECT event FROM oidc_audit ORDER BY at")
-        .fetch_all(&state.pool)
+        .fetch_all(state.db.pool())
         .await
         .unwrap();
     let events: Vec<String> = events.into_iter().map(|(e,)| e).collect();

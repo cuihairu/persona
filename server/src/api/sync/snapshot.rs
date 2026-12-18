@@ -94,87 +94,38 @@ pub async fn put_snapshot(
         return ApiError::payload_too_large_with(MAX_SNAPSHOT_BYTES).into_response();
     }
 
-    // Transaction: write the snapshot (single-row upsert with a monotonic seq gate) + compact
-    // the ops in the covered range. If either step fails, roll the whole thing back — no
-    // intermediate state of "the snapshot was replaced but the old ops are still there"
-    // (that would make bootstrap take the old snapshot and replay ops already inside it,
-    // idempotent and harmless but wasteful; the real danger runs the other way: the ops are
-    // deleted but the snapshot was never written, so the covered range has neither snapshot
-    // nor ops = a data hole).
-    // The monotonic gate sits in the upsert's WHERE clause (decided inside the same write
-    // lock, so there is no check-then-write race): the loser has 0 rows affected -> 409
-    // rollback, and the ops are never deleted.
-    let mut tx = match state.pool.begin().await {
-        Ok(tx) => tx,
-        Err(error) => return ApiError::internal(error).into_response(),
-    };
-    let upsert = sqlx::query(
-        "INSERT INTO sync_snapshots (id, seq, device_id, ciphertext, size)
-     VALUES (1, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-        seq = excluded.seq,
-        device_id = excluded.device_id,
-        ciphertext = excluded.ciphertext,
-        size = excluded.size,
-        created_at = excluded.created_at
-     WHERE excluded.seq >= sync_snapshots.seq",
+    match SyncRepository::put_snapshot(
+        &state.db,
+        request.seq,
+        request.device_id.trim(),
+        &ciphertext,
     )
-    .bind(request.seq)
-    .bind(request.device_id.trim())
-    .bind(&ciphertext)
-    .bind(ciphertext.len() as i64)
-    .execute(&mut *tx)
-    .await;
-    let won = match upsert {
-        Ok(done) => done.rows_affected() == 1,
-        Err(error) => return ApiError::internal(error).into_response(),
-    };
-    if !won {
-        // Behind the water level: the stored snapshot is more ahead, so this upload can
-        // neither overwrite nor compact — fail-visible 409 so the lagging end pulls the
-        // incremental and re-packages first.
-        return ApiError::conflict(
-            "snapshot seq is behind the stored snapshot; pull and re-package",
-        )
-        .into_response();
+    .await
+    {
+        Ok(PutSnapshotOutcome::Stored { pruned_ops }) => (Json(PutSnapshotResponse {
+            seq: request.seq,
+            pruned_ops,
+        }))
+        .into_response(),
+        Ok(PutSnapshotOutcome::BehindWaterLevel) => {
+            ApiError::conflict("snapshot seq is behind the stored snapshot; pull and re-package")
+                .into_response()
+        }
+        Err(error) => ApiError::internal(error).into_response(),
     }
-    let pruned = sqlx::query("DELETE FROM sync_oplog WHERE seq <= ?")
-        .bind(request.seq)
-        .execute(&mut *tx)
-        .await;
-    let pruned_ops = match pruned {
-        Ok(done) => done.rows_affected(),
-        Err(error) => return ApiError::internal(error).into_response(),
-    };
-    if let Err(error) = tx.commit().await {
-        return ApiError::internal(error).into_response();
-    }
-    (Json(PutSnapshotResponse {
-        seq: request.seq,
-        pruned_ops,
-    }))
-    .into_response()
 }
 
 /// GET /sync/snapshot: the latest snapshot (the bootstrap starter package); 404 absent if
 /// none has been uploaded yet.
 pub async fn get_snapshot(State(state): State<AppState>) -> Response {
-    let row = sqlx::query(
-        "SELECT seq, device_id, ciphertext, created_at FROM sync_snapshots WHERE id = 1",
-    )
-    .fetch_optional(&state.pool)
-    .await;
-    match row {
-        Ok(Some(row)) => {
-            let ciphertext: Vec<u8> = row.get("ciphertext");
-            (Json(SnapshotResponse {
-                seq: row.get("seq"),
-                device_id: row.get("device_id"),
-                ciphertext: B64.encode(ciphertext),
-                created_at: row.get("created_at"),
-            }),)
-                .into_response()
-        }
+    match SyncRepository::get_snapshot_row(&state.db).await {
+        Ok(Some((seq, device_id, ciphertext, created_at))) => (Json(SnapshotResponse {
+            seq,
+            device_id,
+            ciphertext: B64.encode(ciphertext),
+            created_at,
+        }),)
+            .into_response(),
         Ok(None) => ApiError::absent("no snapshot uploaded yet").into_response(),
         Err(error) => ApiError::internal(error).into_response(),
     }

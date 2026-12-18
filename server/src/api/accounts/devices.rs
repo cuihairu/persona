@@ -23,7 +23,7 @@ pub async fn authorize_device(
     // Verify account exists
     let _ = sqlx::query("SELECT id FROM accounts WHERE id = ?")
         .bind(&account_id)
-        .fetch_optional(&state.pool)
+        .fetch_optional(state.db.pool())
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(ApiError::not_found)?;
@@ -32,7 +32,7 @@ pub async fn authorize_device(
     let sync_device =
         sqlx::query("SELECT id, device_name, public_key FROM sync_devices WHERE id = ?")
             .bind(&req.device_id)
-            .fetch_optional(&state.pool)
+            .fetch_optional(state.db.pool())
             .await
             .map_err(ApiError::internal)?
             .ok_or_else(|| {
@@ -83,7 +83,7 @@ pub async fn authorize_device(
     .bind(&device.0)
     .bind(&now)
     .bind(&now)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
 
@@ -108,7 +108,7 @@ pub async fn list_account_devices(
          FROM account_devices WHERE account_id = ? ORDER BY created_at",
     )
     .bind(&account_id)
-    .fetch_all(&state.pool)
+    .fetch_all(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
 
@@ -162,7 +162,7 @@ pub async fn revoke_account_device(
     .bind(&now)
     .bind(&account_id)
     .bind(&device_id)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
 

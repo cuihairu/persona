@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use super::{decode_cursor, encode_cursor, ApiError, ErrorItem};
 use crate::auth::DeviceName;
+use crate::db::repo::{BackupInsert, BackupsRepository};
 use crate::state::AppState;
 
 /// Listing pagination: default / upper bound.
@@ -129,24 +130,17 @@ pub async fn upload(
 
     // Per-device deduplication: if the sha256 matches the device's newest version,
     // nothing lands in the official store.
-    const LATEST: &str = "SELECT id, device_name, size_bytes, sha256, created_at \
-        FROM backups WHERE device_name = ?1 ORDER BY created_at_ms DESC, id DESC LIMIT 1";
-    if let Ok(row) = sqlx::query(LATEST)
-        .bind(&device.0)
-        .fetch_one(&state.pool)
-        .await
-    {
-        let existing_sha: String = row.try_get("sha256").unwrap_or_default();
-        if existing_sha == sha256 {
+    if let Ok(Some(existing)) = BackupsRepository::latest_for_device(&state.db, &device.0).await {
+        if existing.sha256 == sha256 {
             discard_file(&part_path).await;
             return (
                 StatusCode::OK,
                 axum::Json(UploadResult {
-                    id: row.try_get("id").unwrap_or_default(),
-                    device_name: row.try_get("device_name").unwrap_or_default(),
-                    size_bytes: row.try_get("size_bytes").unwrap_or_default(),
-                    sha256: existing_sha,
-                    created_at: row.try_get("created_at").unwrap_or_default(),
+                    id: existing.id,
+                    device_name: existing.device_name,
+                    size_bytes: existing.size_bytes,
+                    sha256: existing.sha256,
+                    created_at: existing.created_at,
                     deduplicated: true,
                 }),
             )
@@ -160,19 +154,20 @@ pub async fn upload(
         discard_file(&part_path).await;
         return ApiError::internal(error).into_response();
     }
-    const INSERT: &str = "INSERT INTO backups \
-        (id, device_name, size_bytes, sha256, content_path, created_at, created_at_ms) \
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
-    if let Err(error) = sqlx::query(INSERT)
-        .bind(&id)
-        .bind(&device.0)
-        .bind(size as i64)
-        .bind(&sha256)
-        .bind(format!("{id}.persenc"))
-        .bind(&created_at)
-        .bind(created_at_ms)
-        .execute(&state.pool)
-        .await
+    let content_path = format!("{id}.persenc");
+    if let Err(error) = BackupsRepository::insert(
+        &state.db,
+        &BackupInsert {
+            id: &id,
+            device_name: &device.0,
+            size_bytes: size as i64,
+            sha256: &sha256,
+            content_path: &content_path,
+            created_at: &created_at,
+            created_at_ms,
+        },
+    )
+    .await
     {
         discard_file(&final_path).await;
         return ApiError::internal(error).into_response();
@@ -206,26 +201,14 @@ async fn enforce_retention(state: &AppState) -> Result<(), sqlx::Error> {
     if max_versions == 0 {
         return Ok(());
     }
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM backups")
-        .fetch_one(&state.pool)
-        .await?;
+    let count: i64 = BackupsRepository::count(&state.db).await?;
     if count <= max_versions {
         return Ok(());
     }
-    const STALE: &str = "SELECT id, content_path FROM backups \
-        ORDER BY created_at_ms ASC, id ASC LIMIT ?1";
-    let stale = sqlx::query(STALE)
-        .bind(count - max_versions)
-        .fetch_all(&state.pool)
-        .await?;
-    for row in stale {
-        let id: String = row.try_get("id")?;
-        let content_path: String = row.try_get("content_path")?;
-        discard_file(&state.backup_dir.join(content_path)).await;
-        sqlx::query("DELETE FROM backups WHERE id = ?1")
-            .bind(&id)
-            .execute(&state.pool)
-            .await?;
+    let stale = BackupsRepository::oldest(&state.db, count - max_versions).await?;
+    for (id, content_path) in stale {
+        discard_file(&state.backup_dir.join(&content_path)).await;
+        BackupsRepository::delete_by_id(&state.db, &id).await?;
         state.metrics.add_backups_deleted(1);
     }
     Ok(())
@@ -284,19 +267,12 @@ pub async fn list(State(state): State<AppState>, Query(params): Query<ListQuery>
         },
     };
 
-    // Reverse order (new -> old): the cursor (created_at_ms, id) is strictly below the
-    // current position.
-    const SELECT: &str = "SELECT id, device_name, size_bytes, sha256, created_at, created_at_ms \
-        FROM backups \
-        WHERE (?1 IS NULL OR (created_at_ms, id) < (?1, ?2)) \
-        ORDER BY created_at_ms DESC, id DESC \
-        LIMIT ?3";
-    let rows = match sqlx::query(SELECT)
-        .bind(cursor.as_ref().map(|(ms, _)| *ms))
-        .bind(cursor.as_ref().map(|(_, id)| id.as_str()))
-        .bind(i64::from(limit) + 1)
-        .fetch_all(&state.pool)
-        .await
+    let rows = match BackupsRepository::list_page(
+        &state.db,
+        cursor.as_ref().map(|(ms, id)| (*ms, id.as_str())),
+        limit,
+    )
+    .await
     {
         Ok(rows) => rows,
         Err(error) => return ApiError::internal(error).into_response(),
@@ -338,8 +314,7 @@ pub async fn list(State(state): State<AppState>, Query(params): Query<ListQuery>
 // ---- GET /api/v1/backups/:id ----
 
 pub async fn download(State(state): State<AppState>, Path(id): Path<String>) -> Response {
-    const SELECT: &str = "SELECT size_bytes, sha256, content_path FROM backups WHERE id = ?1";
-    let Ok(row) = sqlx::query(SELECT).bind(&id).fetch_one(&state.pool).await else {
+    let Ok(Some(row)) = BackupsRepository::find_by_id(&state.db, &id).await else {
         return ApiError::not_found().into_response();
     };
     let size_bytes: i64 = row.try_get("size_bytes").unwrap_or_default();
@@ -376,8 +351,7 @@ pub async fn download(State(state): State<AppState>, Path(id): Path<String>) -> 
 // ---- DELETE /api/v1/backups/:id ----
 
 pub async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Response {
-    const SELECT: &str = "SELECT content_path FROM backups WHERE id = ?1";
-    let Ok(row) = sqlx::query(SELECT).bind(&id).fetch_one(&state.pool).await else {
+    let Ok(Some(row)) = BackupsRepository::find_by_id(&state.db, &id).await else {
         return ApiError::not_found().into_response();
     };
     let content_path: String = row.try_get("content_path").unwrap_or_default();
@@ -389,11 +363,7 @@ pub async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Re
             return ApiError::internal(error).into_response();
         }
     }
-    if let Err(error) = sqlx::query("DELETE FROM backups WHERE id = ?1")
-        .bind(&id)
-        .execute(&state.pool)
-        .await
-    {
+    if let Err(error) = BackupsRepository::delete_by_id(&state.db, &id).await {
         return ApiError::internal(error).into_response();
     }
     state.metrics.add_backups_deleted(1);

@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 
 use super::{now_rfc3339, oidc_disabled, require_issuer, RfcError};
+use crate::db::repo::OidcRepository;
 use crate::state::AppState;
 
 use persona_core::auth::oidc as proto;
@@ -24,7 +25,7 @@ pub(super) async fn ensure_key(state: &AppState) -> Result<(String, [u8; 32]), R
         "SELECT kid, secret_seed FROM oidc_keys WHERE retired_at IS NULL
          ORDER BY created_at DESC LIMIT 1",
     )
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .map_err(|error| {
         tracing::error!(%error, "oidc key read failed");
@@ -37,20 +38,14 @@ pub(super) async fn ensure_key(state: &AppState) -> Result<(String, [u8; 32]), R
 
     let seed: [u8; 32] = rand::random();
     let kid = proto::kid_from_seed(&seed);
-    let _ = sqlx::query(
-        "INSERT OR IGNORE INTO oidc_keys (kid, secret_seed, created_at) VALUES (?, ?, ?)",
-    )
-    .bind(&kid)
-    .bind(seed.as_slice())
-    .bind(now_rfc3339())
-    .execute(&state.pool)
-    .await;
+    let _ =
+        OidcRepository::insert_key_ignore(&state.db, &kid, seed.as_slice(), &now_rfc3339()).await;
     // Re-read: on a concurrent-insert race the winner's row is what sticks.
     let row: (String, Vec<u8>) = sqlx::query_as(
         "SELECT kid, secret_seed FROM oidc_keys WHERE kid = ? AND retired_at IS NULL",
     )
     .bind(&kid)
-    .fetch_one(&state.pool)
+    .fetch_one(state.db.pool())
     .await
     .map_err(|error| {
         tracing::error!(%error, "oidc key write/read race failed");

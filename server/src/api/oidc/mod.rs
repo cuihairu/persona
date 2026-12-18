@@ -200,7 +200,7 @@ pub(crate) async fn audit(
     .bind(authorization_id)
     .bind(ip)
     .bind(detail.to_string())
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
     if let Err(error) = result {
         tracing::error!(%error, event, "oidc audit write failed");
@@ -224,7 +224,7 @@ pub(crate) async fn check_authorize_rate(
     )
     .bind(client_id)
     .bind(&window_start)
-    .fetch_one(&state.pool)
+    .fetch_one(state.db.pool())
     .await
     .map_err(|error| {
         tracing::error!(%error, "oidc rate ledger read failed");

@@ -11,6 +11,7 @@
 
 use persona_server::auth::AuthTokens;
 use persona_server::build_relay_router;
+use persona_server::db::DbConfig;
 use persona_server::metrics::Metrics;
 use persona_server::state::{self, AppState};
 use persona_shared::logging::RedactedLoggerBuilder;
@@ -31,9 +32,13 @@ async fn main() {
     // Relay-side database (independent of the core identity store): migrate
     // at startup — create only the tables the sync/pairing surface needs;
     // never create tables for the events/backups/auth/accounts surfaces.
-    let db_path =
-        std::env::var("PERSONA_SERVER_DB").unwrap_or_else(|_| "./persona-relay.db".into());
-    let pool = state::init_pool(&db_path)
+    let db_config =
+        DbConfig::from_env("./persona-relay.db").expect("invalid relay database configuration");
+    db_config
+        .ensure_backend_compiled()
+        .expect("requested database backend is not compiled into this binary");
+    info!(url = %db_config.redacted_url(), "connecting to relay database");
+    let pool = state::connect_db(&db_config)
         .await
         .expect("failed to open relay database");
     state::run_relay_migrations(&pool)

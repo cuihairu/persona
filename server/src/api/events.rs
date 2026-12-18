@@ -15,11 +15,12 @@ use axum::Json;
 use chrono::{DateTime, Utc};
 use persona_core::ResourceType;
 use serde::{Deserialize, Serialize};
-use sqlx::sqlite::SqliteRow;
-use sqlx::{Pool, Row, Sqlite};
+use sqlx::any::AnyRow;
+use sqlx::Row;
 use uuid::Uuid;
 
 use super::{decode_cursor, encode_cursor, ApiError, ErrorItem};
+use crate::db::repo::{EventFilters, EventsRepository, NewAuditEvent};
 use crate::state::AppState;
 
 /// Per-batch event limit.
@@ -93,7 +94,7 @@ pub async fn ingest(
     // One shared received_at for the whole batch: the in-batch cursor key is monotonic,
     // so paging order matches return order.
     let received_at = Utc::now();
-    match insert_batch(&state.pool, request.events, received_at).await {
+    match insert_batch(&state.db, request.events, received_at).await {
         Ok((accepted, duplicates)) => {
             state.metrics.add_events_ingested(accepted);
             state.metrics.add_events_duplicates(duplicates);
@@ -125,13 +126,9 @@ async fn enforce_events_retention(state: &AppState) {
     let cutoff_ms = (Utc::now()
         - chrono::Duration::try_days(i64::from(days)).expect("retention days always fits"))
     .timestamp_millis();
-    match sqlx::query("DELETE FROM audit_events WHERE received_at_ms < ?")
-        .bind(cutoff_ms)
-        .execute(&state.pool)
-        .await
-    {
+    match EventsRepository::prune_before(&state.db, cutoff_ms).await {
         Ok(done) => {
-            let removed = done.rows_affected();
+            let removed = done;
             if removed > 0 {
                 state.metrics.add_events_pruned(removed);
                 tracing::info!(
@@ -253,59 +250,34 @@ fn check_opt_len(
 }
 
 async fn insert_batch(
-    pool: &Pool<Sqlite>,
+    db: &crate::db::ServerDb,
     events: Vec<IngestEvent>,
     received_at: DateTime<Utc>,
 ) -> Result<(u64, u64), sqlx::Error> {
-    // Not INSERT OR IGNORE: that would also swallow CHECK/NOT NULL violations as
-    // "duplicates". A DO NOTHING with a WHERE-qualified conflict target matches only the
-    // partial unique index.
-    const INSERT: &str = "INSERT INTO audit_events \
-        (id, client_event_id, user_id, identity_id, credential_id, session_id, \
-         action, resource_type, resource_id, ip_address, user_agent, \
-         success, error_message, metadata, client_timestamp, received_at, received_at_ms) \
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
-        ON CONFLICT(client_event_id) WHERE client_event_id IS NOT NULL DO NOTHING";
-
-    let received_at = received_at.to_rfc3339();
-    let received_at_ms = DateTime::parse_from_rfc3339(&received_at)
-        .expect("to_rfc3339 output re-parses")
-        .timestamp_millis();
-
-    let mut transaction = pool.begin().await?;
-    let mut accepted = 0u64;
-    let mut duplicates = 0u64;
-    for event in events {
-        let metadata = event.metadata.unwrap_or_default();
-        let metadata = serde_json::to_string(&metadata).unwrap_or_else(|_| "{}".into());
-        let result = sqlx::query(INSERT)
-            .bind(Uuid::new_v4().to_string())
-            .bind(event.id)
-            .bind(event.user_id)
-            .bind(event.identity_id.map(|id| id.to_string()))
-            .bind(event.credential_id.map(|id| id.to_string()))
-            .bind(event.session_id)
-            .bind(event.action)
-            .bind(event.resource_type)
-            .bind(event.resource_id)
-            .bind(event.ip_address)
-            .bind(event.user_agent)
-            .bind(event.success)
-            .bind(event.error_message)
-            .bind(metadata)
-            .bind(event.timestamp.to_rfc3339())
-            .bind(&received_at)
-            .bind(received_at_ms)
-            .execute(&mut *transaction)
-            .await?;
-        if result.rows_affected() == 1 {
-            accepted += 1;
-        } else {
-            duplicates += 1;
-        }
-    }
-    transaction.commit().await?;
-    Ok((accepted, duplicates))
+    let rows = events
+        .into_iter()
+        .map(|event| {
+            let metadata = event.metadata.unwrap_or_default();
+            let metadata = serde_json::to_string(&metadata).unwrap_or_else(|_| "{}".into());
+            NewAuditEvent {
+                client_event_id: event.id,
+                user_id: event.user_id,
+                identity_id: event.identity_id.map(|id| id.to_string()),
+                credential_id: event.credential_id.map(|id| id.to_string()),
+                session_id: event.session_id,
+                action: event.action,
+                resource_type: event.resource_type,
+                resource_id: event.resource_id,
+                ip_address: event.ip_address,
+                user_agent: event.user_agent,
+                success: event.success,
+                error_message: event.error_message,
+                metadata,
+                client_timestamp: event.timestamp.to_rfc3339(),
+            }
+        })
+        .collect();
+    EventsRepository::insert_batch(db, rows, received_at).await
 }
 
 // ---- GET /api/v1/events ----
@@ -377,28 +349,18 @@ pub async fn query(State(state): State<AppState>, Query(params): Query<EventQuer
     };
 
     // Bind every positional parameter in one go, avoiding dynamic SQL string building.
-    const SELECT: &str =
-        "SELECT id, client_event_id, user_id, identity_id, credential_id, session_id, \
-        action, resource_type, resource_id, ip_address, user_agent, \
-        success, error_message, metadata, client_timestamp, received_at, received_at_ms \
-        FROM audit_events \
-        WHERE (?1 IS NULL OR action = ?1) \
-          AND (?2 IS NULL OR success = ?2) \
-          AND (?3 IS NULL OR received_at >= ?3) \
-          AND (?4 IS NULL OR (received_at_ms, id) > (?4, ?5)) \
-        ORDER BY received_at_ms ASC, id ASC \
-        LIMIT ?6";
-
     let since = params.since.map(|since| since.to_rfc3339());
-    let rows = match sqlx::query(SELECT)
-        .bind(params.action.as_deref())
-        .bind(params.success)
-        .bind(since.as_deref())
-        .bind(cursor.as_ref().map(|(ms, _)| *ms))
-        .bind(cursor.as_ref().map(|(_, id)| id.as_str()))
-        .bind(i64::from(limit) + 1)
-        .fetch_all(&state.pool)
-        .await
+    let rows = match EventsRepository::query_page(
+        &state.db,
+        EventFilters {
+            action: params.action.as_deref(),
+            success: params.success,
+            since: since.as_deref(),
+            cursor: cursor.as_ref().map(|(ms, id)| (*ms, id.as_str())),
+            limit,
+        },
+    )
+    .await
     {
         Ok(rows) => rows,
         Err(error) => return ApiError::internal(error).into_response(),
@@ -436,11 +398,11 @@ pub async fn query(State(state): State<AppState>, Query(params): Query<EventQuer
     .into_response()
 }
 
-fn row_to_event(row: &SqliteRow) -> Result<StoredEvent, ApiError> {
+fn row_to_event(row: &AnyRow) -> Result<StoredEvent, ApiError> {
     let metadata_raw: String = row.try_get("metadata").map_err(internal_from)?;
     let metadata: HashMap<String, String> =
         serde_json::from_str(&metadata_raw).map_err(ApiError::internal)?;
-    let success: i64 = row.try_get("success").map_err(internal_from)?;
+    let success = EventsRepository::success_from_row(row).map_err(internal_from)?;
     Ok(StoredEvent {
         id: row.try_get("id").map_err(internal_from)?,
         client_event_id: row.try_get("client_event_id").map_err(internal_from)?,
@@ -453,7 +415,7 @@ fn row_to_event(row: &SqliteRow) -> Result<StoredEvent, ApiError> {
         resource_id: row.try_get("resource_id").map_err(internal_from)?,
         ip_address: row.try_get("ip_address").map_err(internal_from)?,
         user_agent: row.try_get("user_agent").map_err(internal_from)?,
-        success: success != 0,
+        success,
         error_message: row.try_get("error_message").map_err(internal_from)?,
         metadata,
         client_timestamp: row.try_get("client_timestamp").map_err(internal_from)?,
@@ -467,15 +429,16 @@ fn internal_from(error: sqlx::Error) -> ApiError {
 
 #[cfg(test)]
 mod endpoint_tests {
+    use crate::db::repo::EventsRepository;
     use crate::test_support::*;
 
     use chrono::{DateTime, Utc};
-    use sqlx::Row;
+    use sqlx::{AnyPool, Row};
     use tower::ServiceExt as _;
 
     const TOKEN: &str = "test-token";
 
-    async fn seed(pool: &sqlx::SqlitePool, ms: i64, id: &str, action: &str, success: bool) {
+    async fn seed(pool: &AnyPool, ms: i64, id: &str, action: &str, success: bool) {
         // received_at baseline 2026-01-01T00:00:00Z; ms is the offset in milliseconds after it
         const BASE_MS: i64 = 1_767_225_600_000;
         let received_at = DateTime::from_timestamp_millis(BASE_MS + ms)
@@ -488,7 +451,7 @@ mod endpoint_tests {
         .bind(id)
         .bind(id)
         .bind(action)
-        .bind(success)
+        .bind(success as i64)
         .bind(received_at)
         .bind(BASE_MS + ms)
         .execute(pool)
@@ -496,11 +459,8 @@ mod endpoint_tests {
         .unwrap();
     }
 
-    async fn count(pool: &sqlx::SqlitePool) -> i64 {
-        sqlx::query_scalar("SELECT COUNT(*) FROM audit_events")
-            .fetch_one(pool)
-            .await
-            .unwrap()
+    async fn count(pool: &AnyPool) -> i64 {
+        EventsRepository::count(pool).await.unwrap()
     }
 
     // ---- ingest ----
@@ -516,7 +476,7 @@ mod endpoint_tests {
         let stale_ms = (Utc::now() - chrono::Duration::try_days(91).unwrap()).timestamp_millis();
         sqlx::query("UPDATE audit_events SET received_at_ms = ?")
             .bind(stale_ms)
-            .execute(&app_state.pool)
+            .execute(app_state.db.pool())
             .await
             .unwrap();
 
@@ -527,7 +487,7 @@ mod endpoint_tests {
         assert_eq!(status, axum::http::StatusCode::ACCEPTED);
         assert_eq!(json["accepted"], 1);
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_events")
-            .fetch_one(&app_state.pool)
+            .fetch_one(app_state.db.pool())
             .await
             .unwrap();
         assert_eq!(count, 1);
@@ -544,14 +504,14 @@ mod endpoint_tests {
         let (status, _) = send(router.clone(), post_events(&body, Some(TOKEN))).await;
         assert_eq!(status, axum::http::StatusCode::ACCEPTED);
         sqlx::query("UPDATE audit_events SET received_at_ms = 946684800000")
-            .execute(&app_state.pool)
+            .execute(app_state.db.pool())
             .await
             .unwrap();
         let body = format!(r#"{{"events":[{}]}}"#, event_json("e-new", "logout"));
         let (status, _) = send(router.clone(), post_events(&body, Some(TOKEN))).await;
         assert_eq!(status, axum::http::StatusCode::ACCEPTED);
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_events")
-            .fetch_one(&app_state.pool)
+            .fetch_one(app_state.db.pool())
             .await
             .unwrap();
         assert_eq!(count, 2);
@@ -585,7 +545,7 @@ mod endpoint_tests {
         let row = sqlx::query(
             "SELECT id, client_event_id, action, resource_type, success, received_at FROM audit_events",
         )
-        .fetch_one(&app_state.pool)
+        .fetch_one(app_state.db.pool())
         .await
         .unwrap();
         let server_id: String = row.try_get("id").unwrap();
@@ -635,7 +595,7 @@ mod endpoint_tests {
         assert_eq!(items[0]["index"], 1);
         assert_eq!(items[0]["field"], "resource_type");
         // All or nothing: the legitimate entry must not be stored either
-        assert_eq!(count(&app_state.pool).await, 0);
+        assert_eq!(count(app_state.db.pool()).await, 0);
     }
 
     #[tokio::test]
@@ -772,7 +732,7 @@ mod endpoint_tests {
 
         let action: String =
             sqlx::query_scalar("SELECT action FROM audit_events WHERE client_event_id = 'e1'")
-                .fetch_one(&app_state.pool)
+                .fetch_one(app_state.db.pool())
                 .await
                 .unwrap();
         assert_eq!(action, "totally_new");
@@ -820,9 +780,9 @@ mod endpoint_tests {
     #[tokio::test]
     async fn query_returns_events_ordered_by_received_at() {
         let (router, app_state) = setup(Some(TOKEN)).await;
-        seed(&app_state.pool, 3000, "c", "login", true).await;
-        seed(&app_state.pool, 1000, "a", "login", true).await;
-        seed(&app_state.pool, 2000, "b", "login", true).await;
+        seed(app_state.db.pool(), 3000, "c", "login", true).await;
+        seed(app_state.db.pool(), 1000, "a", "login", true).await;
+        seed(app_state.db.pool(), 2000, "b", "login", true).await;
 
         let (status, json) = send(router, get_events("/api/v1/events", TOKEN)).await;
         assert!(status.is_success());
@@ -839,7 +799,14 @@ mod endpoint_tests {
     async fn query_default_limit_is_100() {
         let (router, app_state) = setup(Some(TOKEN)).await;
         for i in 0..150 {
-            seed(&app_state.pool, i as i64, &format!("e{i}"), "login", true).await;
+            seed(
+                app_state.db.pool(),
+                i as i64,
+                &format!("e{i}"),
+                "login",
+                true,
+            )
+            .await;
         }
         let (status, json) = send(router, get_events("/api/v1/events", TOKEN)).await;
         assert!(status.is_success());
@@ -863,7 +830,14 @@ mod endpoint_tests {
     async fn query_next_cursor_resumes_without_overlap() {
         let (router, app_state) = setup(Some(TOKEN)).await;
         for i in 1..=5 {
-            seed(&app_state.pool, i * 1000, &format!("p{i}"), "login", true).await;
+            seed(
+                app_state.db.pool(),
+                i * 1000,
+                &format!("p{i}"),
+                "login",
+                true,
+            )
+            .await;
         }
 
         let mut seen = Vec::new();
@@ -885,8 +859,8 @@ mod endpoint_tests {
     #[tokio::test]
     async fn query_cursor_is_stable_against_new_inserts() {
         let (router, app_state) = setup(Some(TOKEN)).await;
-        seed(&app_state.pool, 1000, "p1", "login", true).await;
-        seed(&app_state.pool, 2000, "p2", "login", true).await;
+        seed(app_state.db.pool(), 1000, "p1", "login", true).await;
+        seed(app_state.db.pool(), 2000, "p2", "login", true).await;
 
         let (status, json) =
             send(router.clone(), get_events("/api/v1/events?limit=1", TOKEN)).await;
@@ -895,7 +869,7 @@ mod endpoint_tests {
 
         // New events inserted after the cursor appear in order on later pages too — no
         // going backwards and no overlap
-        seed(&app_state.pool, 3000, "p3", "login", true).await;
+        seed(app_state.db.pool(), 3000, "p3", "login", true).await;
         let (status, json) = send(
             router,
             get_events(&format!("/api/v1/events?limit=10&cursor={cursor}"), TOKEN),
@@ -914,9 +888,9 @@ mod endpoint_tests {
     #[tokio::test]
     async fn query_filters_by_action_success_and_since() {
         let (router, app_state) = setup(Some(TOKEN)).await;
-        seed(&app_state.pool, 1000, "f1", "login", true).await;
-        seed(&app_state.pool, 2000, "f2", "login", false).await;
-        seed(&app_state.pool, 3000, "f3", "logout", true).await;
+        seed(app_state.db.pool(), 1000, "f1", "login", true).await;
+        seed(app_state.db.pool(), 2000, "f2", "login", false).await;
+        seed(app_state.db.pool(), 3000, "f3", "logout", true).await;
 
         let (status, json) = send(
             router.clone(),

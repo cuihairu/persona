@@ -27,14 +27,14 @@ async fn create_session_with_passkey_assertion_round_trip() {
     )
     .bind(&account_id)
     .bind(token)
-    .fetch_one(&state.pool)
+    .fetch_one(state.db.pool())
     .await
     .unwrap();
     assert_eq!(count, 1);
     let last_used: String =
         sqlx::query_scalar("SELECT last_used_at FROM account_passkeys WHERE id = ?")
             .bind(&passkey_id)
-            .fetch_one(&state.pool)
+            .fetch_one(state.db.pool())
             .await
             .unwrap();
     assert!(!last_used.is_empty());
@@ -101,7 +101,7 @@ async fn create_session_rejects_sign_count_regression() {
     // -> regression -> 401 (clone detection)
     sqlx::query("UPDATE account_passkeys SET sign_count = 5 WHERE id = ?")
         .bind(&passkey_id)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .unwrap();
 
@@ -263,7 +263,7 @@ async fn account_session_tokens_drive_account_routes_end_to_end() {
     async fn session_activity(state: &crate::state::AppState, token: &str) -> String {
         sqlx::query_scalar("SELECT last_activity_at FROM account_sessions WHERE session_token = ?")
             .bind(token)
-            .fetch_one(&state.pool)
+            .fetch_one(state.db.pool())
             .await
             .unwrap()
     }
@@ -352,7 +352,7 @@ async fn expired_account_session_token_is_rejected() {
                  '2020-01-01T00:00:00+00:00', '2020-01-01T00:00:00+00:00')",
     )
     .bind(&account_id)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .unwrap();
 
@@ -387,7 +387,7 @@ async fn account_session_token_is_not_accepted_outside_account_routes() {
     .bind(&future)
     .bind(&now)
     .bind(&now)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .unwrap();
 

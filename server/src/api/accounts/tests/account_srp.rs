@@ -72,7 +72,7 @@ async fn account_srp_login_round_trip_verifies_client_proof() {
     )
     .bind(&account_id)
     .bind(token)
-    .fetch_one(&state.pool)
+    .fetch_one(state.db.pool())
     .await
     .unwrap();
     assert_eq!(count, 1);

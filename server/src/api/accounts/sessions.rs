@@ -63,7 +63,7 @@ pub async fn create_account_session(
     .bind(expires_at.to_rfc3339())
     .bind(&now)
     .bind(&now)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
 
@@ -90,7 +90,7 @@ async fn verify_srp_evidence(
     .bind(account_id)
     .bind(token)
     .bind(Utc::now().to_rfc3339())
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
     if found.is_none() {
@@ -121,7 +121,7 @@ async fn verify_passkey_evidence(
     )
     .bind(assertion.credential_id.trim())
     .bind(account_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .map_err(ApiError::internal)?
     .ok_or_else(ApiError::unauthorized)?;
@@ -188,7 +188,7 @@ async fn verify_passkey_evidence(
         .bind(&now)
         .bind(assertion.credential_id.trim())
         .bind(account_id)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
     Ok(())
@@ -203,7 +203,7 @@ pub async fn revoke_account_session(
     sqlx::query("DELETE FROM account_sessions WHERE account_id = ? AND session_token = ?")
         .bind(&account_id)
         .bind(&session_token)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
 

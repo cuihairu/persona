@@ -105,7 +105,7 @@ async fn expired_challenge_is_invalidated() {
 
     // Fast-forward past the TTL (white-box: rewrite the deadline).
     sqlx::query("UPDATE nm_challenges SET expires_at = '2026-01-01T00:00:00+00:00'")
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .unwrap();
 

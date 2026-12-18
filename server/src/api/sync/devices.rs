@@ -43,7 +43,7 @@ pub async fn register_device(
             .bind(device_id.to_string())
             .bind(name)
             .bind(&public_key)
-            .execute(&state.pool)
+            .execute(state.db.pool())
             .await
     {
         if format!("{error}").contains("UNIQUE") {
@@ -64,7 +64,7 @@ pub async fn list_devices(State(state): State<AppState>) -> Response {
     let rows = match sqlx::query(
         "SELECT id, device_name, public_key, created_at, remark FROM sync_devices ORDER BY created_at, id",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(state.db.pool())
     .await
     {
         Ok(rows) => rows,
@@ -104,7 +104,7 @@ pub async fn put_device_remark(
     match sqlx::query("UPDATE sync_devices SET remark = ? WHERE device_name = ?")
         .bind(remark)
         .bind(&device.0)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
     {
         Ok(updated) if updated.rows_affected() == 1 => (
@@ -137,7 +137,7 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
     let name = if state.srp.is_some() {
         match sqlx::query_scalar::<_, String>("SELECT device_name FROM sync_devices WHERE id = ?")
             .bind(&device_id)
-            .fetch_optional(&state.pool)
+            .fetch_optional(state.db.pool())
             .await
         {
             Ok(name) => name,
@@ -151,16 +151,16 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
         if let Some(name) = &name {
             sqlx::query("DELETE FROM auth_devices WHERE device_name = ?")
                 .bind(name)
-                .execute(&state.pool)
+                .execute(state.db.pool())
                 .await?;
         }
         sqlx::query("DELETE FROM sync_group_keys WHERE device_id = ?")
             .bind(&device_id)
-            .execute(&state.pool)
+            .execute(state.db.pool())
             .await?;
         sqlx::query("DELETE FROM sync_devices WHERE id = ?")
             .bind(&device_id)
-            .execute(&state.pool)
+            .execute(state.db.pool())
             .await?;
         Ok(())
     }
@@ -195,7 +195,7 @@ pub async fn get_group_keys(State(state): State<AppState>) -> Response {
          JOIN sync_devices d ON d.id = k.device_id
          ORDER BY k.device_id",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(state.db.pool())
     .await
     {
         Ok(rows) => rows,
@@ -204,7 +204,7 @@ pub async fn get_group_keys(State(state): State<AppState>) -> Response {
     let epoch: i64 = match sqlx::query_scalar(
         "SELECT COALESCE((SELECT epoch FROM sync_group_epoch WHERE id = 1), 0)",
     )
-    .fetch_one(&state.pool)
+    .fetch_one(state.db.pool())
     .await
     {
         Ok(epoch) => epoch,
@@ -246,7 +246,7 @@ pub async fn rotate_begin(
     Json(request): Json<RotateBeginRequest>,
 ) -> Response {
     let result: Result<Option<u64>, String> = async {
-        let mut tx = state.pool.begin().await.map_err(|e| e.to_string())?;
+        let mut tx = state.db.begin().await.map_err(|e| e.to_string())?;
         // Read the current generation inside the transaction and CAS: increment only on a hit
         let current: i64 = sqlx::query_scalar(
             "SELECT COALESCE((SELECT epoch FROM sync_group_epoch WHERE id = 1), 0)",
@@ -326,26 +326,16 @@ pub async fn put_group_key(
     let result: Result<(), GkError> = async {
         let enrolled: Option<String> = sqlx::query("SELECT id FROM sync_devices WHERE id = ?")
             .bind(&device_id)
-            .fetch_optional(&state.pool)
+            .fetch_optional(state.db.pool())
             .await
             .map_err(|e| GkError::Db(e.to_string()))?
             .map(|row| row.get("id"));
         if enrolled.is_none() {
             return Err(GkError::NotEnrolled);
         }
-        sqlx::query(
-            "INSERT INTO sync_group_keys (device_id, envelope, sealed_by)
-             VALUES (?, ?, ?)
-             ON CONFLICT(device_id) DO UPDATE SET envelope = excluded.envelope,
-                 sealed_by = excluded.sealed_by,
-                 created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-        )
-        .bind(&device_id)
-        .bind(&envelope)
-        .bind(&device.0)
-        .execute(&state.pool)
-        .await
-        .map_err(|e| GkError::Db(e.to_string()))?;
+        SyncRepository::upsert_group_key(&state.db, &device_id, &envelope, &device.0)
+            .await
+            .map_err(|e| GkError::Db(e.to_string()))?;
         Ok(())
     }
     .await;

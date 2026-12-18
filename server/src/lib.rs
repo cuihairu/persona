@@ -11,6 +11,7 @@
 
 mod api;
 pub mod auth;
+pub mod db;
 pub mod login_watch;
 pub mod metrics;
 pub mod state;

@@ -16,7 +16,7 @@ pub async fn generate_recovery_codes(
     // Verify account exists and user owns it (in real impl, check device authorization)
     let _ = sqlx::query("SELECT id FROM accounts WHERE id = ?")
         .bind(&account_id)
-        .fetch_optional(&state.pool)
+        .fetch_optional(state.db.pool())
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(ApiError::not_found)?;
@@ -24,7 +24,7 @@ pub async fn generate_recovery_codes(
     // Delete existing unused recovery codes
     sqlx::query("DELETE FROM account_recovery_codes WHERE account_id = ? AND used_at IS NULL")
         .bind(&account_id)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
 
@@ -47,7 +47,7 @@ pub async fn generate_recovery_codes(
         .bind(&account_id)
         .bind(&hash)
         .bind(&now)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
     }
@@ -102,7 +102,7 @@ pub async fn verify_recovery_code(
         "SELECT id, code_hash FROM account_recovery_codes WHERE account_id = ? AND used_at IS NULL",
     )
     .bind(&account_id)
-    .fetch_all(&state.pool)
+    .fetch_all(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
 
@@ -121,7 +121,7 @@ pub async fn verify_recovery_code(
             sqlx::query("UPDATE account_recovery_codes SET used_at = ? WHERE id = ?")
                 .bind(&now)
                 .bind(&code_id)
-                .execute(&state.pool)
+                .execute(state.db.pool())
                 .await
                 .map_err(ApiError::internal)?;
 

@@ -12,17 +12,9 @@ pub async fn enroll_key(
     let device = device.0;
     nm::parse_verify_key(&req.verify_key)
         .map_err(|e| ApiError::validation(e.to_string(), Vec::new()))?;
-    sqlx::query(
-        "INSERT INTO nm_device_keys (device, verify_key, enrolled_at) VALUES (?, ?, ?)
-         ON CONFLICT(device) DO UPDATE SET verify_key = excluded.verify_key,
-                                         enrolled_at = excluded.enrolled_at",
-    )
-    .bind(&device)
-    .bind(&req.verify_key)
-    .bind(now_rfc3339())
-    .execute(&state.pool)
-    .await
-    .map_err(ApiError::internal)?;
+    NmRepository::upsert_device_key(&state.db, &device, &req.verify_key, &now_rfc3339())
+        .await
+        .map_err(ApiError::internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -109,7 +101,7 @@ pub async fn create_challenge(
     .bind(nm::NM_MAX_ATTEMPTS as i64)
     .bind(&created_at)
     .bind(&expires_at)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await;
     if inserted
         .as_ref()
@@ -140,13 +132,13 @@ pub async fn inbox(
 ) -> Result<impl IntoResponse, ApiError> {
     let device = device.0;
     sweep_expired(&state).await?;
-    let rows: Vec<SqliteRow> = sqlx::query(
+    let rows: Vec<AnyRow> = sqlx::query(
         "SELECT txid, sealed_challenge, expires_at FROM nm_challenges
          WHERE approver_device = ? AND status = 'pending'
          ORDER BY created_at",
     )
     .bind(&device)
-    .fetch_all(&state.pool)
+    .fetch_all(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
     let items: Vec<serde_json::Value> = rows
@@ -172,13 +164,13 @@ pub async fn challenge_status(
 ) -> Result<impl IntoResponse, ApiError> {
     let device = device.0;
     sweep_expired(&state).await?;
-    let row: Option<SqliteRow> = sqlx::query(
+    let row: Option<AnyRow> = sqlx::query(
         "SELECT requesting_device, status, attempts_left, expires_at,
                 response_payload, response_signature, decided_at
          FROM nm_challenges WHERE txid = ?",
     )
     .bind(&txid)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
     let row = row.ok_or_else(|| ApiError::absent("no such challenge"))?;

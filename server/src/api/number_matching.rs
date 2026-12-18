@@ -42,13 +42,15 @@ use serde::Deserialize;
 
 use serde_json::json;
 
-use sqlx::sqlite::SqliteRow;
+use sqlx::any::AnyRow;
 
 use sqlx::Row;
 
 use super::ApiError;
 
 use crate::auth::DeviceName;
+
+use crate::db::repo::NmRepository;
 
 use crate::state::AppState;
 

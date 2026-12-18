@@ -149,7 +149,7 @@ async fn attempt_account_srp_login(
 async fn account_session_count(state: &crate::state::AppState, account_id: &str) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM account_sessions WHERE account_id = ?")
         .bind(account_id)
-        .fetch_one(&state.pool)
+        .fetch_one(state.db.pool())
         .await
         .unwrap()
 }
@@ -157,7 +157,7 @@ async fn account_session_count(state: &crate::state::AppState, account_id: &str)
 async fn account_passkey_count(state: &crate::state::AppState, account_id: &str) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM account_passkeys WHERE account_id = ?")
         .bind(account_id)
-        .fetch_one(&state.pool)
+        .fetch_one(state.db.pool())
         .await
         .unwrap()
 }

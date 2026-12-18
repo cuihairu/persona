@@ -6,6 +6,7 @@
 
 use persona_server::auth::AuthTokens;
 use persona_server::build_router;
+use persona_server::db::{DbConfig, DbEngine};
 use persona_server::metrics::Metrics;
 use persona_server::state::{self, AppState};
 use persona_shared::logging::RedactedLoggerBuilder;
@@ -25,10 +26,17 @@ async fn main() {
         .expect("failed to initialize logging");
 
     // The server-side event database (unrelated to core's identity database); migrated
-    // right at startup.
-    let db_path =
-        std::env::var("PERSONA_SERVER_DB").unwrap_or_else(|_| "./persona-server.db".into());
-    let pool = state::init_pool(&db_path)
+    // right at startup. PERSONA_SERVER_DB_URL selects sqlite/postgres/mysql;
+    // PERSONA_SERVER_DB remains a backwards-compatible SQLite path alias.
+    let db_config =
+        DbConfig::from_env("./persona-server.db").expect("invalid server database configuration");
+    db_config
+        .ensure_backend_compiled()
+        .expect("requested database backend is not compiled into this binary");
+    let is_sqlite = db_config.engine == DbEngine::Sqlite;
+    let db_path = db_config.url.clone();
+    info!(url = %db_config.redacted_url(), "connecting to server database");
+    let pool = state::connect_db(&db_config)
         .await
         .expect("failed to open server database");
     state::run_migrations(&pool)
@@ -64,7 +72,17 @@ async fn main() {
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            Path::new(&db_path)
+            if !is_sqlite {
+                return PathBuf::from("./backups");
+            }
+            let path = db_path
+                .strip_prefix("sqlite://")
+                .or_else(|| db_path.strip_prefix("sqlite:"))
+                .unwrap_or(&db_path)
+                .split('?')
+                .next()
+                .unwrap_or(&db_path);
+            Path::new(path)
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_default()

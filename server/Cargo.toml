@@ -7,8 +7,13 @@ license.workspace = true
 description = "Optional sync server for Persona (zero-knowledge architecture)"
 
 [features]
-default = ["full"]
+default = ["full", "db-sqlite", "db-postgres", "db-mysql"]
 full = ["dep:persona-core"]
+# Server storage backends (MT-DB-001): all three ship in official builds;
+# custom deployments may trim with --no-default-features + explicit db-* features.
+db-sqlite = ["sqlx/sqlite"]
+db-postgres = ["sqlx/postgres"]
+db-mysql = ["sqlx/mysql"]
 
 [[bin]]
 name = "persona-server"
@@ -69,6 +74,7 @@ tokio-util.workspace = true
 
 # Environment variables (.env)
 dotenvy = "0.15"
+url.workspace = true
 
 # Login awareness (PERSONA-DEVALERT-001): NOTICE/ALERT fan-out to a Herald
 # notification gateway over its REST surface

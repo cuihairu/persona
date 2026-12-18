@@ -95,7 +95,7 @@ rand_core = "0.10"
 # 0.9 dropped the combined runtime+TLS feature, so they are spelled out
 # separately; sqlite does not use TLS, and the ring Provider aligns with the
 # repo's existing ring (reqwest 0.13's rustls defaults to the aws-lc provider)
-sqlx = { version = "0.9", features = ["sqlite", "runtime-tokio", "tls-rustls-ring"] }
+sqlx = { version = "0.9", default-features = false, features = ["any", "macros", "migrate", "json", "runtime-tokio", "tls-rustls-ring"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }

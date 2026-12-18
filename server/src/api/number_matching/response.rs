@@ -13,13 +13,13 @@ pub async fn submit_response(
 ) -> Result<impl IntoResponse, ApiError> {
     let device = device.0;
     sweep_expired(&state).await?;
-    let row: Option<SqliteRow> = sqlx::query(
+    let row: Option<AnyRow> = sqlx::query(
         "SELECT requesting_device, approver_device, number_hash, context_digest,
                 same_device, status, attempts_left, expires_at
          FROM nm_challenges WHERE txid = ?",
     )
     .bind(&txid)
-    .fetch_optional(&state.pool)
+    .fetch_optional(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
     let row = row.ok_or_else(|| ApiError::absent("no such challenge"))?;
@@ -43,7 +43,7 @@ pub async fn submit_response(
     if secs_since_rfc3339(&expires_at)? <= Utc::now().timestamp() {
         sqlx::query("UPDATE nm_challenges SET status = 'expired' WHERE txid = ?")
             .bind(&txid)
-            .execute(&state.pool)
+            .execute(state.db.pool())
             .await
             .map_err(ApiError::internal)?;
         return Err(ApiError::conflict("challenge expired"));
@@ -56,7 +56,7 @@ pub async fn submit_response(
     let enrolled: Option<String> =
         sqlx::query_scalar("SELECT verify_key FROM nm_device_keys WHERE device = ?")
             .bind(&device)
-            .fetch_optional(&state.pool)
+            .fetch_optional(state.db.pool())
             .await
             .map_err(ApiError::internal)?;
     let verify_key_b64 =
@@ -95,7 +95,7 @@ pub async fn submit_response(
                 )
                 .bind(now_rfc3339())
                 .bind(&txid)
-                .execute(&state.pool)
+                .execute(state.db.pool())
                 .await
                 .map_err(ApiError::internal)?;
                 return Err(ApiError::validation(
@@ -106,7 +106,7 @@ pub async fn submit_response(
             sqlx::query("UPDATE nm_challenges SET attempts_left = ? WHERE txid = ?")
                 .bind(attempts_left - 1)
                 .bind(&txid)
-                .execute(&state.pool)
+                .execute(state.db.pool())
                 .await
                 .map_err(ApiError::internal)?;
             return Err(ApiError::validation(
@@ -137,7 +137,7 @@ pub async fn submit_response(
     .bind(&envelope.signature)
     .bind(now_rfc3339())
     .bind(&txid)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
 
@@ -156,7 +156,7 @@ pub async fn submit_response(
         )
         .bind(&device)
         .bind(now_rfc3339())
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
     }
@@ -182,11 +182,11 @@ async fn fan_out_panic_alerts(
          UNION SELECT requesting_device FROM nm_challenges
          UNION SELECT approver_device FROM nm_challenges",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(state.db.pool())
     .await
     .map_err(ApiError::internal)?
     .into_iter()
-    .map(|row: SqliteRow| row.get::<String, _>(0))
+    .map(|row: AnyRow| row.get::<String, _>(0))
     .collect();
     for device in rows {
         if device == origin {
@@ -201,7 +201,7 @@ async fn fan_out_panic_alerts(
         .bind(origin)
         .bind(digest)
         .bind(&now)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
     }
@@ -215,23 +215,17 @@ pub async fn alerts(
     Extension(device): Extension<DeviceName>,
 ) -> Result<impl IntoResponse, ApiError> {
     let device = device.0;
-    let rows: Vec<SqliteRow> = sqlx::query(
-        "DELETE FROM nm_alerts
-         WHERE id IN (SELECT id FROM nm_alerts WHERE target_device = ?)
-         RETURNING txid, origin_device, context_digest, created_at",
-    )
-    .bind(&device)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(ApiError::internal)?;
+    let rows = NmRepository::take_alerts(&state.db, &device)
+        .await
+        .map_err(ApiError::internal)?;
     let items: Vec<serde_json::Value> = rows
         .iter()
         .map(|row| {
             json!({
-                "txid": row.get::<String, _>("txid"),
-                "origin_device": row.get::<String, _>("origin_device"),
-                "context_digest": row.get::<String, _>("context_digest"),
-                "created_at": row.get::<String, _>("created_at"),
+                "txid": row.txid,
+                "origin_device": row.origin_device,
+                "context_digest": row.context_digest,
+                "created_at": row.created_at,
             })
         })
         .collect();

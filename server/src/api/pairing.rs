@@ -30,10 +30,11 @@ use base64::Engine as _;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::sqlite::SqliteRow;
+use sqlx::any::AnyRow;
 use sqlx::Row;
 
 use super::{ApiError, ErrorItem};
+use crate::db::repo::PairingRepository;
 use crate::state::AppState;
 
 /// Session validity in seconds: a short code always means "two devices online together for a few minutes".
@@ -81,7 +82,7 @@ fn decode_b64(field: &str, value: &str, max_bytes: usize) -> Result<Vec<u8>, Api
 
 /// Lazy cleanup: delete expired sessions (their messages go with them via ON DELETE CASCADE).
 /// Runs opportunistically whenever a new session is created, so the table cannot grow without bound.
-async fn sweep_expired(pool: &sqlx::SqlitePool) -> Result<(), ApiError> {
+async fn sweep_expired(pool: &sqlx::AnyPool) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM pairing_sessions WHERE expires_at <= ?")
         .bind(Utc::now().to_rfc3339())
         .execute(pool)
@@ -97,10 +98,10 @@ async fn live_session(
     session_id: &str,
 ) -> Result<(String, Vec<u8>, i64), ApiError> {
     let now = Utc::now().to_rfc3339();
-    let row: Option<SqliteRow> =
+    let row: Option<AnyRow> =
         sqlx::query("SELECT salt, expires_at FROM pairing_sessions WHERE id = ?")
             .bind(session_id)
-            .fetch_optional(&state.pool)
+            .fetch_optional(state.db.pool())
             .await
             .map_err(ApiError::internal)?;
     let row = row.ok_or_else(ApiError::not_found)?;
@@ -108,7 +109,7 @@ async fn live_session(
     if expires_at <= now {
         sqlx::query("DELETE FROM pairing_sessions WHERE id = ?")
             .bind(session_id)
-            .execute(&state.pool)
+            .execute(state.db.pool())
             .await
             .map_err(ApiError::internal)?;
         return Err(ApiError::not_found());
@@ -127,7 +128,7 @@ pub async fn create_session(
     Json(req): Json<CreatePairingSessionRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let salt = decode_b64("salt", &req.salt, MAX_SALT_BYTES)?;
-    sweep_expired(&state.pool).await?;
+    sweep_expired(state.db.pool()).await?;
 
     let id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now();
@@ -138,7 +139,7 @@ pub async fn create_session(
     .bind(&salt)
     .bind(now.to_rfc3339())
     .bind((now + chrono::Duration::seconds(PAIRING_TTL_SECS)).to_rfc3339())
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
 
@@ -173,21 +174,21 @@ pub async fn delete_session(
 ) -> Result<impl IntoResponse, ApiError> {
     sqlx::query("DELETE FROM pairing_sessions WHERE id = ?")
         .bind(&session_id)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn queue_lengths(state: &AppState, session_id: &str) -> Result<(i64, i64), ApiError> {
-    let row: SqliteRow = sqlx::query(
+    let row: AnyRow = sqlx::query(
         "SELECT
             COALESCE(SUM(CASE WHEN direction = 'to_host' THEN 1 ELSE 0 END), 0) AS to_host,
             COALESCE(SUM(CASE WHEN direction = 'to_guest' THEN 1 ELSE 0 END), 0) AS to_guest
          FROM pairing_messages WHERE session_id = ?",
     )
     .bind(session_id)
-    .fetch_one(&state.pool)
+    .fetch_one(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
     Ok((row.get("to_host"), row.get("to_guest")))
@@ -218,7 +219,7 @@ async fn post_message(
     .bind(session_id)
     .bind(direction)
     .bind(MAX_MESSAGES_PER_DIRECTION)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
     if result.rows_affected() == 0 {
@@ -239,28 +240,12 @@ async fn take_messages(
     direction: &str,
 ) -> Result<impl IntoResponse, ApiError> {
     live_session(state, session_id).await?;
-    // Consuming-on-fetch made atomic (audit round 2 #5): DELETE...RETURNING does the
-    // selection and deletion in a single statement — between the old SELECT->per-row DELETE
-    // steps, concurrent same-direction GETs would fetch the same batch and delete it once
-    // each (double delivery scrambling the SRP pairing state machine). RETURNING row order
-    // is not guaranteed, so sorting by id restores the protocol message order.
-    let mut rows: Vec<SqliteRow> = sqlx::query(
-        "DELETE FROM pairing_messages
-         WHERE id IN (
-             SELECT id FROM pairing_messages
-             WHERE session_id = ? AND direction = ?
-         )
-         RETURNING id, payload",
-    )
-    .bind(session_id)
-    .bind(direction)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(ApiError::internal)?;
-    rows.sort_by_key(|row| row.get::<i64, _>("id"));
+    let rows = PairingRepository::take_messages(&state.db, session_id, direction)
+        .await
+        .map_err(ApiError::internal)?;
     let messages = rows
         .into_iter()
-        .map(|row| B64.encode(row.get::<Vec<u8>, _>("payload")))
+        .map(|row| B64.encode(row.payload))
         .collect::<Vec<_>>();
     Ok(Json(json!({ "messages": messages })))
 }

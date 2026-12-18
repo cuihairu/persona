@@ -84,7 +84,10 @@ UCI 只存非密路径与开关（`/etc/config/persona`）；令牌规格放在 
 | `PERSONA_SERVER_TOKEN`                        | —（必填其一）         | legacy 单令牌；未配且 TOKENS 未配 → `/api/v1` 整体 503（fail-closed），`/health` 仍 200 |
 | `PERSONA_SERVER_TOKENS`                       | —                     | 多设备 `name:token,…`；非法格式启动即错                                                 |
 | `PERSONA_SERVER_HOST` / `PERSONA_SERVER_PORT` | `0.0.0.0` / `3000`    | 监听面；只放内网/127.0.0.1 时按需改 HOST                                                |
-| `PERSONA_SERVER_DB`                           | `./persona-server.db` | 事件库（WAL，与 core 身份库分离）                                                       |
+| `PERSONA_SERVER_DB_URL`                       | —                     | 服务端数据库 URL（`sqlite:…`、`postgres://…` / `postgresql://…`、`mysql://…`）；设置后优先于 `PERSONA_SERVER_DB` |
+| `PERSONA_SERVER_DB`                           | `./persona-server.db` | 兼容保留的 SQLite 路径别名（WAL，与 core 身份库分离）；未设 `PERSONA_SERVER_DB_URL` 时生效                |
+| `PERSONA_SERVER_DB_MAX_CONNECTIONS`           | `5`                   | 服务端数据库连接池上限（须 ≥ 1）                                                                        |
+| `PERSONA_SERVER_DB_ACQUIRE_TIMEOUT_SECS`      | `10`                  | 从连接池获取连接的超时秒数（须 ≥ 1）                                                                    |
 | `PERSONA_SERVER_BACKUP_DIR`                   | `./backups`           | 加密备份落盘目录（`{uuid}.persenc`）                                                    |
 | `PERSONA_SERVER_BACKUP_MAX_VERSIONS`          | `0`（不限）           | 超出删最旧（全局跨设备）                                                                |
 | `PERSONA_SERVER_OPS_RETENTION_DAYS`           | `0`（不清理）         | 同步 oplog 窗口：开窗 = 放弃向离线超窗设备补发历史；窗口须 ≥ 最慢设备的离线周期         |

@@ -11,7 +11,7 @@ async fn passkey_registration_stores_attested_material() {
         "SELECT public_key, rp_id, sign_count, transports FROM account_passkeys WHERE id = ?",
     )
     .bind(B64URL.encode(&reg.credential_id))
-    .fetch_one(&state.pool)
+    .fetch_one(state.db.pool())
     .await
     .unwrap();
     let public_key: Vec<u8> = row.get("public_key");

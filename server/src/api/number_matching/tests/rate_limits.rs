@@ -261,7 +261,7 @@ async fn approve_resets_the_consecutive_denial_counter() {
     .await;
     let denials: i64 =
         sqlx::query_scalar("SELECT consecutive_denials FROM nm_throttle WHERE device = 'phone'")
-            .fetch_one(&_state.pool)
+            .fetch_one(_state.db.pool())
             .await
             .unwrap();
     assert_eq!(denials, 1);

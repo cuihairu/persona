@@ -185,7 +185,7 @@ pub async fn passkey_create_options(
     // Verify account exists
     let account = sqlx::query("SELECT id, username, display_name FROM accounts WHERE id = ?")
         .bind(&account_id)
-        .fetch_optional(&state.pool)
+        .fetch_optional(state.db.pool())
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(ApiError::not_found)?;
@@ -260,7 +260,7 @@ pub async fn passkey_register(
     // Verify account exists
     let _ = sqlx::query("SELECT id FROM accounts WHERE id = ?")
         .bind(&account_id)
-        .fetch_optional(&state.pool)
+        .fetch_optional(state.db.pool())
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(ApiError::not_found)?;
@@ -349,7 +349,7 @@ pub async fn passkey_register(
     .bind(&rp_id)
     .bind(&now)
     .bind(&now)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .map_err(|e| {
         if format!("{e}").contains("UNIQUE") {
@@ -442,7 +442,7 @@ pub async fn passkey_login_options(
     let row = sqlx::query("SELECT rp_id FROM account_passkeys WHERE id = ? AND account_id = ?")
         .bind(credential_id)
         .bind(&account_id)
-        .fetch_optional(&state.pool)
+        .fetch_optional(state.db.pool())
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(ApiError::unauthorized)?;

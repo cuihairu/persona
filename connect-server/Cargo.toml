@@ -21,7 +21,7 @@ tempfile.workspace = true
 tower = { version = "0.5", features = ["util"] }
 # End-to-end contract tests for expired tokens need to rewrite expires_at on a real
 # DB (production code never writes SQL directly, hence dev-only); sqlx/chrono are already in the workspace lockfile, so no new dependency.
-sqlx = { workspace = true, features = ["chrono"] }
+sqlx = { workspace = true, features = ["sqlite", "chrono"] }
 chrono = { workspace = true }
 # Listener lifecycle tests need to read and write raw HTTP/1.1 requests over real TCP
 # (io-util provides AsyncReadExt/AsyncWriteExt); production code never touches these traits, hence dev-only.

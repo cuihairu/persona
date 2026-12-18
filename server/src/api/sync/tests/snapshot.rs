@@ -32,7 +32,7 @@ async fn snapshot_put_get_roundtrip_and_prunes_covered_ops() {
         assert_eq!(status, StatusCode::OK, "{body}");
     }
     let total: i64 = sqlx::query_scalar("SELECT COUNT(1) FROM sync_oplog")
-        .fetch_one(&state.pool)
+        .fetch_one(state.db.pool())
         .await
         .unwrap();
     assert_eq!(total, 3);
@@ -53,7 +53,7 @@ async fn snapshot_put_get_roundtrip_and_prunes_covered_ops() {
 
     // Only the ops with seq > S remain (a shrink in the same direction as retention; the lenient invariant is unchanged)
     let remaining: i64 = sqlx::query_scalar("SELECT COUNT(1) FROM sync_oplog")
-        .fetch_one(&state.pool)
+        .fetch_one(state.db.pool())
         .await
         .unwrap();
     assert_eq!(remaining, 1);
@@ -80,7 +80,7 @@ async fn snapshot_put_get_roundtrip_and_prunes_covered_ops() {
     assert_eq!(body["seq"], 7);
     assert_eq!(body["pruned_ops"], 1, "seq 3 也被新快照覆盖");
     let snapshots: i64 = sqlx::query_scalar("SELECT COUNT(1) FROM sync_snapshots")
-        .fetch_one(&state.pool)
+        .fetch_one(state.db.pool())
         .await
         .unwrap();
     assert_eq!(snapshots, 1, "只留最新快照");
@@ -187,7 +187,7 @@ async fn snapshot_stale_put_rejected_and_head_monotonic() {
     assert_eq!(body["seq"], 2);
     assert_eq!(body["ciphertext"], v1, "落后上传不得覆盖");
     let remaining: i64 = sqlx::query_scalar("SELECT COUNT(1) FROM sync_oplog")
-        .fetch_one(&state.pool)
+        .fetch_one(state.db.pool())
         .await
         .unwrap();
     assert_eq!(remaining, 1, "409 路径不附带压缩");

@@ -72,7 +72,7 @@ reqwest = { workspace = true, optional = true, features = ["json"] }
 flate2 = { workspace = true, optional = true }
 
 # Database
-sqlx = { workspace = true, features = ["chrono", "uuid"], optional = true }
+sqlx = { workspace = true, features = ["sqlite", "chrono", "uuid"], optional = true }
 
 # Serialization
 serde.workspace = true

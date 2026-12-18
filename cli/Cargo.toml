@@ -107,7 +107,7 @@ zip.workspace = true
 assert_cmd = "2.0"
 predicates = "3.0"
 proptest = { workspace = true }
-sqlx = { workspace = true }
+sqlx = { workspace = true, features = ["sqlite"] }
 # Generate the OpenSSH private key fixture on the fly for the import-file tests
 rand_core.workspace = true
 # Multi-client acceptance rig (cli/tests/qa_multiclient.rs): derive the ed25519

@@ -310,7 +310,7 @@ async fn device_and_group_key_error_arms() {
     // The envelope table is dropped: an enrolled device's upsert -> 500 internal
     // (sqlx details are not leaked)
     sqlx::query("DROP TABLE sync_group_keys")
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .unwrap();
     let (status, body) = send(
@@ -336,7 +336,7 @@ async fn device_and_group_key_error_arms() {
     // The single-row epoch table is corrupted: group-keys' epoch read and
     // rotate-begin's transaction commit both fail closed with 500
     sqlx::query("DROP TABLE sync_group_epoch")
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .unwrap();
     let (status, _) = send(router.clone(), get_req("/api/v1/sync/group-keys")).await;
@@ -363,7 +363,7 @@ async fn db_failure_surfaces_internal_across_sync_endpoints() {
     let (router, state) = crate::test_support::setup(Some(TOKEN)).await;
     let device = register_device(&router, "laptop").await;
     let item = Uuid::new_v4().to_string();
-    state.pool.close().await;
+    state.db.close().await;
 
     let (status, body) = send(
         router.clone(),

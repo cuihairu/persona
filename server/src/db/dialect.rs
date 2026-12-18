@@ -1,0 +1,314 @@
+//! SQL dialect helpers shared by the server repositories (MT-DB-001).
+//!
+//! Raw queries across the server use positional `?` / `?N` placeholders.
+//! SQLite and MySQL accept `?` natively (SQLite also accepts `?N`), while
+//! PostgreSQL requires `$N`. [`Dialect::prepare`] performs that rewrite while
+//! skipping string literals, quoted identifiers and SQL comments.
+
+use chrono::{SecondsFormat, Utc};
+
+use super::DbEngine;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dialect {
+    engine: DbEngine,
+}
+
+impl Dialect {
+    pub const fn new(engine: DbEngine) -> Self {
+        Self { engine }
+    }
+
+    pub const fn engine(self) -> DbEngine {
+        self.engine
+    }
+
+    /// Rewrites `?` / `?N` placeholders for the target engine. Anonymous `?`
+    /// placeholders are numbered sequentially; explicit `?N` placeholders keep
+    /// their index (allowing a single bind to be referenced more than once on
+    /// engines that support numbered parameters).
+    pub fn prepare(self, sql: &str) -> String {
+        if self.engine != DbEngine::Postgres {
+            return sql.to_owned();
+        }
+        rewrite_postgres_placeholders(sql)
+    }
+
+    /// Prefix and suffix for an idempotent insert that skips unique-key conflicts.
+    pub const fn insert_ignore_parts(self) -> (&'static str, &'static str) {
+        match self.engine {
+            DbEngine::Sqlite => ("INSERT OR IGNORE INTO ", ""),
+            DbEngine::Postgres => ("INSERT INTO ", " ON CONFLICT DO NOTHING"),
+            DbEngine::MySql => ("INSERT IGNORE INTO ", ""),
+        }
+    }
+
+    /// Builds an idempotent `INSERT` statement with `?` placeholders.
+    pub fn insert_ignore_stmt(self, table: &str, columns: &str, placeholders: &str) -> String {
+        let (prefix, suffix) = self.insert_ignore_parts();
+        format!("{prefix}{table} ({columns}) VALUES ({placeholders}){suffix}")
+    }
+
+    /// Builds an idempotent `INSERT` that reports 0 affected rows on a unique-key
+    /// conflict without swallowing CHECK / NOT NULL violations. MySQL has no
+    /// `ON CONFLICT DO NOTHING`; a self-assignment no-op update yields 0 changed
+    /// rows under sqlx's default (non-`CLIENT_FOUND_ROWS`) connection flags.
+    pub fn insert_do_nothing_stmt(
+        self,
+        table: &str,
+        columns: &str,
+        placeholders: &str,
+        pk_column: &str,
+    ) -> String {
+        match self.engine {
+            DbEngine::Sqlite => {
+                format!("INSERT OR IGNORE INTO {table} ({columns}) VALUES ({placeholders})")
+            }
+            DbEngine::Postgres => format!(
+                "INSERT INTO {table} ({columns}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
+            ),
+            DbEngine::MySql => format!(
+                "INSERT INTO {table} ({columns}) VALUES ({placeholders}) \
+                 ON DUPLICATE KEY UPDATE {pk_column} = VALUES({pk_column})"
+            ),
+        }
+    }
+
+    /// Builds an upsert statement. `assignments` uses PostgreSQL/SQLite
+    /// `excluded.<col>` references, which are translated to MySQL's
+    /// `VALUES(<col>)` form when targeting MySQL.
+    pub fn upsert_stmt(
+        self,
+        table: &str,
+        columns: &str,
+        placeholders: &str,
+        conflict_target: &str,
+        assignments: &str,
+    ) -> String {
+        match self.engine {
+            DbEngine::Sqlite | DbEngine::Postgres => format!(
+                "INSERT INTO {table} ({columns}) VALUES ({placeholders}) \
+                 ON CONFLICT({conflict_target}) DO UPDATE SET {assignments}"
+            ),
+            DbEngine::MySql => {
+                let mysql_assignments = rewrite_excluded_as_values(assignments);
+                format!(
+                    "INSERT INTO {table} ({columns}) VALUES ({placeholders}) \
+                     ON DUPLICATE KEY UPDATE {mysql_assignments}"
+                )
+            }
+        }
+    }
+
+    /// Whether the engine supports `DELETE ... RETURNING`.
+    pub const fn supports_delete_returning(self) -> bool {
+        !matches!(self.engine, DbEngine::MySql)
+    }
+
+    /// RFC3339 UTC timestamp with millisecond precision (`YYYY-MM-DDTHH:MM:SS.mmmZ`),
+    /// replacing SQLite's `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')` in SQL.
+    pub fn now_rfc3339() -> String {
+        Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+    }
+}
+
+fn rewrite_excluded_as_values(assignments: &str) -> String {
+    let mut out = String::with_capacity(assignments.len());
+    let mut rest = assignments;
+    while let Some(pos) = rest.find("excluded.") {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + "excluded.".len()..];
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        let ident = &after[..end];
+        if ident.is_empty() {
+            out.push_str("excluded.");
+            rest = after;
+        } else {
+            out.push_str("VALUES(");
+            out.push_str(ident);
+            out.push(')');
+            rest = &after[end..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn rewrite_postgres_placeholders(sql: &str) -> String {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len() + 8);
+    let mut i = 0;
+    let mut anon_index = 1usize;
+    let mut block_depth = 0usize;
+
+    while i < bytes.len() {
+        if block_depth > 0 {
+            if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                block_depth += 1;
+                out.push_str("/*");
+                i += 2;
+            } else if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                block_depth -= 1;
+                out.push_str("*/");
+                i += 2;
+            } else {
+                let ch = sql[i..].chars().next().unwrap_or('\0');
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+
+        match bytes[i] {
+            b'\'' => {
+                out.push('\'');
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\'' {
+                        out.push('\'');
+                        if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                            out.push('\'');
+                            i += 2;
+                            continue;
+                        }
+                        i += 1;
+                        break;
+                    }
+                    let ch = sql[i..].chars().next().unwrap_or('\0');
+                    out.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            b'"' => {
+                out.push('"');
+                i += 1;
+                while i < bytes.len() {
+                    let ch = sql[i..].chars().next().unwrap_or('\0');
+                    out.push(ch);
+                    i += ch.len_utf8();
+                    if ch == '"' {
+                        if i < bytes.len() && bytes[i] == b'"' {
+                            out.push('"');
+                            i += 1;
+                            continue;
+                        }
+                        break;
+                    }
+                }
+            }
+            b'-' if i + 1 < bytes.len() && bytes[i + 1] == b'-' => {
+                let end = sql[i..]
+                    .find('\n')
+                    .map(|rel| i + rel)
+                    .unwrap_or(bytes.len());
+                out.push_str(&sql[i..end]);
+                i = end;
+            }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
+                block_depth = 1;
+                out.push_str("/*");
+                i += 2;
+            }
+            b'?' => {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end > start {
+                    let explicit: usize = sql[start..end].parse().unwrap_or(anon_index);
+                    out.push('$');
+                    out.push_str(&sql[start..end]);
+                    anon_index = anon_index.max(explicit.saturating_add(1));
+                    i = end;
+                } else {
+                    out.push('$');
+                    out.push_str(&anon_index.to_string());
+                    anon_index += 1;
+                    i += 1;
+                }
+            }
+            _ => {
+                let ch = sql[i..].chars().next().unwrap_or('\0');
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn postgres_rewrites_anonymous_and_numbered_placeholders() {
+        let pg = Dialect::new(DbEngine::Postgres);
+        assert_eq!(
+            pg.prepare("SELECT * FROM t WHERE a = ? AND b = ?"),
+            "SELECT * FROM t WHERE a = $1 AND b = $2"
+        );
+        assert_eq!(
+            pg.prepare("SELECT * FROM t WHERE (?1 IS NULL OR x > (?1, ?2)) LIMIT ?3"),
+            "SELECT * FROM t WHERE ($1 IS NULL OR x > ($1, $2)) LIMIT $3"
+        );
+        assert_eq!(pg.prepare("SELECT ?1, ?"), "SELECT $1, $2");
+    }
+
+    #[test]
+    fn postgres_rewrite_skips_literals_identifiers_and_comments() {
+        let pg = Dialect::new(DbEngine::Postgres);
+        let sql = "SELECT '?', \"?\", ? -- ? comment\n/* ? /* nested ? */ still ? */ WHERE a = 'it''s ?' AND b = ?";
+        assert_eq!(
+            pg.prepare(sql),
+            "SELECT '?', \"?\", $1 -- ? comment\n/* ? /* nested ? */ still ? */ WHERE a = 'it''s ?' AND b = $2"
+        );
+    }
+
+    #[test]
+    fn sqlite_and_mysql_keep_question_mark_placeholders() {
+        for engine in [DbEngine::Sqlite, DbEngine::MySql] {
+            let dialect = Dialect::new(engine);
+            assert_eq!(dialect.prepare("SELECT ?1, ?"), "SELECT ?1, ?");
+        }
+    }
+
+    #[test]
+    fn insert_ignore_matches_engine_syntax() {
+        assert_eq!(
+            Dialect::new(DbEngine::Sqlite).insert_ignore_stmt("t", "id", "?"),
+            "INSERT OR IGNORE INTO t (id) VALUES (?)"
+        );
+        assert_eq!(
+            Dialect::new(DbEngine::Postgres).insert_ignore_stmt("t", "id", "?"),
+            "INSERT INTO t (id) VALUES (?) ON CONFLICT DO NOTHING"
+        );
+        assert_eq!(
+            Dialect::new(DbEngine::MySql).insert_ignore_stmt("t", "id", "?"),
+            "INSERT IGNORE INTO t (id) VALUES (?)"
+        );
+    }
+
+    #[test]
+    fn upsert_translates_excluded_references_for_mysql() {
+        let assignments = "envelope = excluded.envelope, sealed_by = excluded.sealed_by, n = 0";
+        assert_eq!(
+            Dialect::new(DbEngine::Sqlite).upsert_stmt("t", "id, envelope", "?, ?", "id", assignments),
+            "INSERT INTO t (id, envelope) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET envelope = excluded.envelope, sealed_by = excluded.sealed_by, n = 0"
+        );
+        assert_eq!(
+            Dialect::new(DbEngine::MySql).upsert_stmt("t", "id, envelope", "?, ?", "id", assignments),
+            "INSERT INTO t (id, envelope) VALUES (?, ?) ON DUPLICATE KEY UPDATE envelope = VALUES(envelope), sealed_by = VALUES(sealed_by), n = 0"
+        );
+    }
+
+    #[test]
+    fn delete_returning_support_matches_engines() {
+        assert!(Dialect::new(DbEngine::Sqlite).supports_delete_returning());
+        assert!(Dialect::new(DbEngine::Postgres).supports_delete_returning());
+        assert!(!Dialect::new(DbEngine::MySql).supports_delete_returning());
+    }
+}

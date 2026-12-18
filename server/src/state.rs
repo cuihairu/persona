@@ -8,13 +8,11 @@
 use crate::auth::AuthTokens;
 #[cfg(feature = "full")]
 use crate::auth::SrpAuthState;
+use crate::db::{DbConfig, DbEngine, ServerDb};
 use crate::metrics::Metrics;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
-use sqlx::SqlitePool;
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Backup upload limit (wire bytes = bytes on disk: the backup sub-routes have no decompression layer).
 pub const MAX_BACKUP_BYTES: usize = 256 * 1024 * 1024;
@@ -22,7 +20,7 @@ pub const MAX_BACKUP_BYTES: usize = 256 * 1024 * 1024;
 /// Globally shared state (Clone; everything inside is Arc/pools).
 #[derive(Clone)]
 pub struct AppState {
-    pub pool: SqlitePool,
+    pub db: ServerDb,
     pub metrics: Arc<Metrics>,
     /// `None` => the whole /api is disabled (fail-closed: no device tokens configured).
     pub auth: Option<Arc<AuthTokens>>,
@@ -71,7 +69,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(pool: SqlitePool, auth: Option<AuthTokens>, metrics: Arc<Metrics>) -> Self {
+    pub fn new(db: ServerDb, auth: Option<AuthTokens>, metrics: Arc<Metrics>) -> Self {
         // An empty set is equivalent to unconfigured: the API is disabled,
         // avoiding a half-open state from "configured but wrongly set to empty".
         let auth = auth.filter(|tokens| !tokens.is_empty()).map(Arc::new);
@@ -82,7 +80,7 @@ impl AppState {
             .unwrap_or_default()
             .as_secs() as i64;
         Self {
-            pool,
+            db,
             metrics,
             auth,
             #[cfg(feature = "full")]
@@ -147,26 +145,32 @@ impl AppState {
     }
 }
 
-/// Opens a connection pool at the given path: creates the database if missing (mode=rwc), WAL + 5s busy_timeout.
-pub async fn init_pool(path: &str) -> anyhow::Result<SqlitePool> {
-    let options = SqliteConnectOptions::from_str(&format!("sqlite:{path}?mode=rwc"))?
-        .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .busy_timeout(Duration::from_secs(5))
-        // server-side tables define no foreign keys (remote events have no local parent entity to
-        // reference); turned off to save the PRAGMA overhead
-        .foreign_keys(false);
-    let pool = SqlitePoolOptions::new()
-        .max_connections(5)
-        .connect_with(options)
-        .await?;
-    Ok(pool)
+/// Opens a `ServerDb` from a resolved [`DbConfig`] (`PERSONA_SERVER_DB_URL` /
+/// `PERSONA_SERVER_DB`).
+pub async fn connect_db(config: &DbConfig) -> anyhow::Result<ServerDb> {
+    ServerDb::connect(config).await
 }
 
-/// Runs `server/migrations` (embedded by sqlx at compile time; re-running is idempotent).
-pub async fn run_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
-    sqlx::migrate!("./migrations").run(pool).await?;
-    Ok(())
+/// Opens a SQLite-backed `ServerDb` at the given path: creates the database if
+/// missing (mode=rwc), WAL + 5s busy_timeout.
+pub async fn init_pool(path: &str) -> anyhow::Result<ServerDb> {
+    let config = DbConfig::from_lookup(path, |_| None)?;
+    ServerDb::connect(&config).await
+}
+
+/// Runs the engine-appropriate migrations (embedded by sqlx at compile time;
+/// re-running is idempotent).
+pub async fn run_migrations(db: &ServerDb) -> anyhow::Result<()> {
+    match db.engine() {
+        DbEngine::Sqlite => {
+            sqlx::migrate!("./migrations").run(db.pool()).await?;
+            Ok(())
+        }
+        engine => anyhow::bail!(
+            "{} migrations are not bundled in this build yet (tracked by MT-DB-002)",
+            engine.as_str()
+        ),
+    }
 }
 
 /// Migration versions needed to build only the sync/pairing surfaces that
@@ -182,7 +186,13 @@ const RELAY_MIGRATION_VERSIONS: &[i64] = &[4, 5, 6, 9, 10, 11];
 /// `ignore_missing` keeps compatibility with a db previously migrated by full
 /// persona-server — those versions (1/2/3/7/8) are already recorded in
 /// `_sqlx_migrations` but unknown to relay's set, and startup would fail without ignoring them.
-pub async fn run_relay_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
+pub async fn run_relay_migrations(db: &ServerDb) -> anyhow::Result<()> {
+    if db.engine() != DbEngine::Sqlite {
+        anyhow::bail!(
+            "{} relay migrations are not bundled in this build yet (tracked by MT-DB-002)",
+            db.engine().as_str()
+        );
+    }
     let all = sqlx::migrate!("./migrations");
     let mut relay = sqlx::migrate::Migrator::with_migrations(
         all.iter()
@@ -191,18 +201,18 @@ pub async fn run_relay_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
             .collect(),
     );
     relay.set_ignore_missing(true);
-    relay.run(pool).await?;
+    relay.run(db.pool()).await?;
     Ok(())
 }
 
 #[cfg(test)]
-pub(crate) async fn test_pool() -> SqlitePool {
+pub(crate) async fn test_pool() -> ServerDb {
     // sqlx auto-generates a shared-cache random name for `sqlite::memory:`:
     // multiple connections in the pool share one database, and each pool is
     // independent (natural test isolation).
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-    run_migrations(&pool).await.unwrap();
-    pool
+    let db = init_pool(":memory:").await.unwrap();
+    run_migrations(&db).await.unwrap();
+    db
 }
 
 #[cfg(all(test, feature = "full"))]
@@ -242,14 +252,13 @@ mod tests {
         run_migrations(&pool).await.unwrap();
     }
 
-    async fn table_exists(pool: &SqlitePool, table: &str) -> bool {
-        let n: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?",
-        )
-        .bind(table)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    async fn table_exists(db: &ServerDb, table: &str) -> bool {
+        let n: i64 = db
+            .query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?")
+            .bind(table)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
         n > 0
     }
 
@@ -373,18 +382,19 @@ mod tests {
     #[tokio::test]
     async fn in_memory_pool_shares_one_database_across_connections() {
         // Regression test for sqlx in-memory db semantics: two independent connections must see the same database.
-        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        let mut first = pool.acquire().await.unwrap();
-        let mut second = pool.acquire().await.unwrap();
-        sqlx::query("CREATE TABLE shared_check (x INTEGER)")
+        let db = init_pool(":memory:").await.unwrap();
+        let mut first = db.pool().acquire().await.unwrap();
+        let mut second = db.pool().acquire().await.unwrap();
+        db.query("CREATE TABLE shared_check (x INTEGER)")
             .execute(&mut *first)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO shared_check VALUES (42)")
+        db.query("INSERT INTO shared_check VALUES (42)")
             .execute(&mut *second)
             .await
             .unwrap();
-        let value: i64 = sqlx::query_scalar("SELECT x FROM shared_check")
+        let value: i64 = db
+            .query_scalar("SELECT x FROM shared_check")
             .fetch_one(&mut *first)
             .await
             .unwrap();
@@ -396,22 +406,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("server.db");
 
-        let pool = init_pool(path.to_str().unwrap()).await.unwrap();
-        run_migrations(&pool).await.unwrap();
-        sqlx::query("INSERT INTO audit_events (id, action, resource_type, success, metadata, client_timestamp, received_at, received_at_ms) VALUES ('e1', 'login', 'user', 1, '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:01Z', 1000)")
-            .execute(&pool)
+        let db = init_pool(path.to_str().unwrap()).await.unwrap();
+        run_migrations(&db).await.unwrap();
+        db.query("INSERT INTO audit_events (id, action, resource_type, success, metadata, client_timestamp, received_at, received_at_ms) VALUES ('e1', 'login', 'user', 1, '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:01Z', 1000)")
+            .execute(db.pool())
             .await
             .unwrap();
-        pool.close().await;
+        db.close().await;
 
         let reopened = init_pool(path.to_str().unwrap()).await.unwrap();
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_events")
-            .fetch_one(&reopened)
+        let count: i64 = reopened
+            .query_scalar("SELECT COUNT(*) FROM audit_events")
+            .fetch_one(reopened.pool())
             .await
             .unwrap();
         assert_eq!(count, 1);
-        let stored: String = sqlx::query("SELECT action FROM audit_events WHERE id = 'e1'")
-            .fetch_one(&reopened)
+        let stored: String = reopened
+            .query("SELECT action FROM audit_events WHERE id = 'e1'")
+            .fetch_one(reopened.pool())
             .await
             .unwrap()
             .try_get("action")

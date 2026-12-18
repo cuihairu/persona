@@ -21,7 +21,7 @@ pub(super) async fn sweep_expired(state: &AppState) -> Result<(), ApiError> {
          WHERE status = 'pending' AND expires_at <= ?",
     )
     .bind(&now)
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
     Ok(())
@@ -29,12 +29,11 @@ pub(super) async fn sweep_expired(state: &AppState) -> Result<(), ApiError> {
 
 /// The throttle row for an approver device, applying an active silence window.
 pub(super) async fn check_throttle(state: &AppState, approver: &str) -> Result<(), ApiError> {
-    let row: Option<SqliteRow> =
-        sqlx::query("SELECT silence_until FROM nm_throttle WHERE device = ?")
-            .bind(approver)
-            .fetch_optional(&state.pool)
-            .await
-            .map_err(ApiError::internal)?;
+    let row: Option<AnyRow> = sqlx::query("SELECT silence_until FROM nm_throttle WHERE device = ?")
+        .bind(approver)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     let Some(row) = row else {
         return Ok(());
     };
@@ -58,7 +57,7 @@ pub(super) async fn check_rate(state: &AppState, requester: &str) -> Result<(), 
     )
     .bind(requester)
     .bind(&window_start)
-    .fetch_one(&state.pool)
+    .fetch_one(state.db.pool())
     .await
     .map_err(ApiError::internal)?;
     if count >= nm::NM_MAX_CHALLENGES_PER_MINUTE as i64 {
@@ -81,39 +80,20 @@ pub(super) async fn record_rejection_throttle(
     let row: Option<i64> =
         sqlx::query_scalar("SELECT consecutive_denials FROM nm_throttle WHERE device = ?")
             .bind(approver)
-            .fetch_optional(&state.pool)
+            .fetch_optional(state.db.pool())
             .await
             .map_err(ApiError::internal)?;
     let denials = row.unwrap_or(0) + 1;
     if denials >= nm::NM_MAX_CONSECUTIVE_DENIALS as i64 {
         let until = (Utc::now() + chrono::Duration::seconds(nm::NM_DENIAL_SILENCE_SECS as i64))
             .to_rfc3339();
-        sqlx::query(
-            "INSERT INTO nm_throttle (device, consecutive_denials, silence_until, updated_at)
-             VALUES (?, 0, ?, ?)
-             ON CONFLICT(device) DO UPDATE SET consecutive_denials = 0,
-                                             silence_until = excluded.silence_until,
-                                             updated_at = excluded.updated_at",
-        )
-        .bind(approver)
-        .bind(&until)
-        .bind(&now)
-        .execute(&state.pool)
-        .await
-        .map_err(ApiError::internal)?;
+        NmRepository::reset_throttle(&state.db, approver, &until, &now)
+            .await
+            .map_err(ApiError::internal)?;
     } else {
-        sqlx::query(
-            "INSERT INTO nm_throttle (device, consecutive_denials, silence_until, updated_at)
-             VALUES (?, ?, NULL, ?)
-             ON CONFLICT(device) DO UPDATE SET consecutive_denials = excluded.consecutive_denials,
-                                             updated_at = excluded.updated_at",
-        )
-        .bind(approver)
-        .bind(denials)
-        .bind(&now)
-        .execute(&state.pool)
-        .await
-        .map_err(ApiError::internal)?;
+        NmRepository::bump_throttle(&state.db, approver, denials, &now)
+            .await
+            .map_err(ApiError::internal)?;
     }
     Ok(())
 }

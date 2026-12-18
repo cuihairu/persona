@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use super::{ApiError, ErrorItem};
 use crate::auth::{SrpChallengeEntry, SRP_CHALLENGE_TTL};
+use crate::db::repo::AuthRepository;
 use crate::state::AppState;
 
 mod account_srp;

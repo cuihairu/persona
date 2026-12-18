@@ -38,7 +38,7 @@ base64.workspace = true
 jni = "0.22"
 
 [dev-dependencies]
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["sqlite"] }
 tempfile = "3"
 
 [features]

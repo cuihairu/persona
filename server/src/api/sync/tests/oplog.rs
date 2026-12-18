@@ -39,7 +39,7 @@ async fn oplog_retention_prunes_over_window_and_repush_rebuilds() {
         .to_rfc3339_opts(SecondsFormat::Millis, true);
     sqlx::query("UPDATE sync_oplog SET received_at = ? WHERE lamport = 1")
         .bind(&stale_received_at)
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .unwrap();
 
@@ -109,7 +109,7 @@ async fn oplog_retention_zero_keeps_everything() {
 
     // Roll far back and push to exercise the cleanup path: 0 = no cleanup, the row stays
     sqlx::query("UPDATE sync_oplog SET received_at = '2000-01-01T00:00:00.000Z'")
-        .execute(&state.pool)
+        .execute(state.db.pool())
         .await
         .unwrap();
     let (_, body) = send(
@@ -131,7 +131,7 @@ async fn oplog_retention_zero_keeps_everything() {
     assert_eq!(body["accepted"], 1);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM sync_oplog")
-            .fetch_one(&state.pool)
+            .fetch_one(state.db.pool())
             .await
             .unwrap(),
         2
@@ -234,7 +234,7 @@ async fn oplog_validation_and_pull_error_arms() {
     .bind(Uuid::new_v4().to_string())
     .bind(&item)
     .bind(device.to_string())
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .unwrap();
     let (status, body) = send(router, get_req("/api/v1/sync/oplog")).await;
@@ -267,7 +267,7 @@ async fn oplog_retention_delete_failure_does_not_block_push() {
         "CREATE TRIGGER block_retention BEFORE DELETE ON sync_oplog
          BEGIN SELECT RAISE(ABORT, 'retention blocked'); END",
     )
-    .execute(&state.pool)
+    .execute(state.db.pool())
     .await
     .unwrap();
 
@@ -513,7 +513,7 @@ async fn server_stores_only_ciphertext() {
     let rows = sqlx::query(
         "SELECT op_id, item_id, kind, op, lamport, device_id, timestamp, ciphertext, wrapped_item_key FROM sync_oplog",
     )
-    .fetch_all(&app_state.pool)
+    .fetch_all(app_state.db.pool())
     .await
     .unwrap();
     assert_eq!(rows.len(), 1);

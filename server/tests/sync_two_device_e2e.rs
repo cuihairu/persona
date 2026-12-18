@@ -41,7 +41,7 @@ const TOKEN_B: &str = "e2e-token-device-b";
 
 /// Returns (base_url, TempDir): the TempDir must be held by the caller — the sqlite file
 /// is deleted with it on drop, and dropping early would make later requests 500.
-async fn spawn_server() -> (String, sqlx::SqlitePool, tempfile::TempDir) {
+async fn spawn_server() -> (String, persona_server::db::ServerDb, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("server.db");
     let pool = state::init_pool(db_path.to_str().unwrap()).await.unwrap();
