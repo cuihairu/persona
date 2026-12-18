@@ -49,6 +49,8 @@ jobs:
           tool: cargo-llvm-cov
       - name: fmt
         run: cargo fmt --all -- --check
+      - name: Check vault and automation dependency boundaries
+        run: python scripts/check-automation-boundaries.py
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: coverage

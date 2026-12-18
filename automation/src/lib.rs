@@ -32,8 +32,18 @@ pub struct Client {
 }
 
 impl Client {
-    pub async fn launch(self, secrets: Vec<(String, String)>) -> Result<()> {
-        const AI_KEY_ENV_VARS: &[&str] = &[
+    fn prepare_command(self, secrets: Vec<(String, String)>) -> Result<tokio::process::Command> {
+        const AI_ENV_VARS: &[&str] = &[
+            "OPENAI_BASE_URL",
+            "OPENAI_API_BASE",
+            "CODEX_BASE_URL",
+            "AZURE_OPENAI_ENDPOINT",
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_AUTH_TOKEN",
+            "GEMINI_BASE_URL",
+            "GOOGLE_GEMINI_BASE_URL",
+            "MISTRAL_BASE_URL",
+            "COHERE_BASE_URL",
             "OPENAI_API_KEY",
             "CODEX_API_KEY",
             "CODEX_ACCESS_TOKEN",
@@ -54,7 +64,7 @@ impl Client {
             .context("missing client command")?;
         let mut child = tokio::process::Command::new(program);
         child.args(args).env_remove("PERSONA_MASTER_PASSWORD");
-        for key in AI_KEY_ENV_VARS {
+        for key in AI_ENV_VARS {
             child.env_remove(key);
         }
         let mut names = std::collections::HashSet::new();
@@ -65,6 +75,11 @@ impl Client {
             }
             child.env(name, value);
         }
+        Ok(child)
+    }
+
+    pub async fn launch(self, secrets: Vec<(String, String)>) -> Result<()> {
+        let mut child = self.prepare_command(secrets)?;
         let status = child.status().await.context("failed to launch AI client")?;
         if !status.success() {
             std::process::exit(status.code().unwrap_or(1));
@@ -142,6 +157,8 @@ struct AiProfile {
     credential: String,
     api_key_env: String,
     #[serde(default)]
+    executable: Option<PathBuf>,
+    #[serde(default)]
     base_url: Option<String>,
     #[serde(default)]
     base_url_env: Option<String>,
@@ -157,6 +174,13 @@ struct AiProfile {
 
 impl AiProfile {
     fn validate(&self, name: &str) -> Result<()> {
+        if self
+            .executable
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            bail!("profile {name:?} executable must be an absolute path");
+        }
         validate_env_name(&self.api_key_env)?;
         if self.provider == "openai-chatgpt-plan" {
             if self.api_key_env != "ACCESS_TOKEN" {
@@ -169,6 +193,9 @@ impl AiProfile {
             && !self.api_key_env.ends_with("_API_TOKEN")
         {
             bail!("profile {name:?} api_key_env must end with _API_KEY or _API_TOKEN");
+        }
+        if self.base_url.is_some() != self.base_url_env.is_some() {
+            bail!("profile {name:?} must set base_url and base_url_env together");
         }
         if let Some(env) = &self.base_url_env {
             validate_env_name(env)?;
@@ -201,6 +228,23 @@ impl AiProfile {
                 bail!("profile {name:?} base_url must not contain credentials, a query, or a fragment");
             }
         }
+        Ok(())
+    }
+
+    // Pin the resolved program before asking the vault for credentials.
+    fn bind_program(&self, command: &mut [OsString]) -> Result<()> {
+        let Some(path) = &self.executable else {
+            return Ok(());
+        };
+        let program = command.first_mut().context("missing client command")?;
+        let requested = std::path::Path::new(program);
+        let target = path
+            .canonicalize()
+            .context("cannot resolve configured client executable")?;
+        if !target.is_file() || !requested.is_absolute() || requested.canonicalize()? != target {
+            bail!("client command must use the configured executable's absolute path");
+        }
+        *program = target.into_os_string();
         Ok(())
     }
 
@@ -273,6 +317,8 @@ pub fn prepare(args: AiArgs) -> Result<Action> {
                     .get(&name)
                     .with_context(|| format!("AI profile {name:?} was not found"))?;
                 profile.validate(&name)?;
+                let mut command = command;
+                profile.bind_program(&mut command)?;
                 if profile.provider == "openai-chatgpt-plan" {
                     let (identity, credential) =
                         chatgpt::parse_stable_api_key_ref(&profile.credential)?;
@@ -331,9 +377,79 @@ pub fn prepare(args: AiArgs) -> Result<Action> {
                 if let Some(date) = profile.renewal_date.as_deref() {
                     println!("  renewal: {date}");
                 }
+                if let Some(path) = profile.executable {
+                    println!("  executable: {}", path.display());
+                }
+                if let Some(url) = profile.base_url {
+                    println!("  endpoint: {url}");
+                }
                 println!("  credential: {}", profile.credential);
             }
             Ok(Action::Listed)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_client_rejects_path_search_and_other_programs() {
+        let mut profile: AiProfile = toml::from_str(
+            r#"
+            provider = "openai"
+            credential = "work/item/api_key"
+            api_key_env = "OPENAI_API_KEY"
+            executable = "client"
+        "#,
+        )
+        .unwrap();
+        assert!(profile.validate("work").is_err());
+        let exe = std::env::current_exe().unwrap();
+        profile.executable = Some(exe.clone());
+        profile.validate("work").unwrap();
+        assert!(profile.bind_program(&mut ["client".into()]).is_err());
+        let other = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(profile.bind_program(&mut [other.into_os_string()]).is_err());
+        profile.bind_program(&mut [exe.into_os_string()]).unwrap();
+    }
+
+    #[test]
+    fn endpoint_requires_both_fields() {
+        let mut profile: AiProfile = toml::from_str(
+            r#"
+            provider = "openai"
+            credential = "work/item/api_key"
+            api_key_env = "OPENAI_API_KEY"
+            base_url = "https://ai.example.com/v1"
+        "#,
+        )
+        .unwrap();
+        assert!(profile.validate("work").is_err());
+        profile.base_url_env = Some("OPENAI_BASE_URL".into());
+        profile.validate("work").unwrap();
+        profile.base_url = None;
+        assert!(profile.validate("work").is_err());
+    }
+
+    #[test]
+    fn child_uses_explicit_endpoint_or_clears_inherited_value() {
+        for endpoint in [None, Some("https://ai.example.com/v1")] {
+            let client = Client {
+                command: vec!["client".into()],
+                settings: endpoint
+                    .into_iter()
+                    .map(|url| ("OPENAI_BASE_URL".into(), url.into()))
+                    .collect(),
+            };
+            let command = client.prepare_command(vec![]).unwrap();
+            let env: BTreeMap<_, _> = command.as_std().get_envs().collect();
+            assert_eq!(
+                env[std::ffi::OsStr::new("OPENAI_BASE_URL")],
+                endpoint.map(std::ffi::OsStr::new)
+            );
+            assert_eq!(env[std::ffi::OsStr::new("ANTHROPIC_AUTH_TOKEN")], None);
         }
     }
 }

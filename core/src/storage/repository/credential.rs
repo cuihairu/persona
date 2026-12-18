@@ -20,6 +20,21 @@ impl CredentialRepository {
         Self { db }
     }
 
+    /// A read must never write back stale encrypted data or restore a revoked row.
+    pub(crate) async fn touch_if_current(&self, credential: &Credential) -> Result<bool> {
+        let result = sqlx::query(
+            "UPDATE credentials SET last_accessed = ? WHERE id = ? AND updated_at = ? AND is_active = 1 AND identity_id = ?",
+        )
+        .bind(chrono::Utc::now().to_rfc3339())
+        .bind(credential.id.to_string())
+        .bind(credential.updated_at.to_rfc3339())
+        .bind(credential.identity_id.to_string())
+        .execute(self.db.pool())
+        .await
+        .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Replace the encrypted payload only while its credential row still has
     /// the version the caller read. This is used for rotating provider
     /// credentials after network I/O, where a second device may have updated
@@ -32,13 +47,15 @@ impl CredentialRepository {
         let result = sqlx::query(
             r#"UPDATE credentials
                SET encrypted_data = ?, wrapped_item_key = ?, updated_at = ?
-               WHERE id = ? AND updated_at = ?"#,
+               WHERE id = ? AND updated_at = ? AND is_active = 1 AND identity_id = ?
+                 AND EXISTS (SELECT 1 FROM identities WHERE id = credentials.identity_id AND is_active = 1)"#,
         )
         .bind(&credential.encrypted_data)
         .bind(&credential.wrapped_item_key)
         .bind(credential.updated_at.to_rfc3339())
         .bind(credential.id.to_string())
         .bind(expected_updated_at.to_rfc3339())
+        .bind(credential.identity_id.to_string())
         .execute(self.db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;

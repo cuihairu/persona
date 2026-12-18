@@ -29,6 +29,7 @@ use crate::approval::{ApprovalKind, ApprovalOutcome, ApprovalRegistry, APPROVAL_
 #[cfg(unix)]
 use crate::types::SshApprovalRequest;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::Arc;
 #[cfg(unix)]
 use tauri::Emitter;

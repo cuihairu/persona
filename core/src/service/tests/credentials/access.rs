@@ -1,5 +1,94 @@
 use super::*;
 
+#[tokio::test]
+async fn automation_checks_owner_version_and_workspace() {
+    let (db, service) = unlocked_service().await;
+    WorkspaceRepository::new(db.clone())
+        .create(&crate::models::Workspace::new(
+            "/tmp/automation-test",
+            "Automation".to_string(),
+        ))
+        .await
+        .unwrap();
+    let owner = service
+        .create_identity("Owner".into(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let other = service
+        .create_identity("Other".into(), IdentityType::Personal)
+        .await
+        .unwrap();
+    let data = |key: &str, token: Option<String>, expiry| {
+        CredentialData::ApiKey(crate::models::ApiKeyData {
+            api_key: key.to_owned(),
+            api_secret: None,
+            token,
+            permissions: vec![],
+            expires_at: expiry,
+        })
+    };
+    let item = service
+        .create_credential(
+            owner.id,
+            "Key".into(),
+            CredentialType::ApiKey,
+            SecurityLevel::Medium,
+            &data("old", None, None),
+        )
+        .await
+        .unwrap();
+    assert!(service.standalone_api_key(other.id, item.id).await.is_err());
+    assert_eq!(
+        service.standalone_api_key(owner.id, item.id).await.unwrap(),
+        "old"
+    );
+    service
+        .update_credential_data(&item.id, &data("new", None, None))
+        .await
+        .unwrap();
+    assert!(!service
+        .credential_repo
+        .touch_if_current(&item)
+        .await
+        .unwrap());
+    assert_eq!(
+        service.standalone_api_key(owner.id, item.id).await.unwrap(),
+        "new"
+    );
+    for rejected in [
+        data("bundled", Some("token".into()), None),
+        data("expired", None, Some(chrono::Utc::now())),
+    ] {
+        service
+            .update_credential_data(&item.id, &rejected)
+            .await
+            .unwrap();
+        assert!(service.standalone_api_key(owner.id, item.id).await.is_err());
+    }
+    let login = seed_credential(&service, owner.id, "Login", CredentialType::Password).await;
+    service.set_active_identity(other.id).await.unwrap();
+    assert!(service.local_fill_credential(&login.id).await.is_err());
+    service.set_active_identity(owner.id).await.unwrap();
+    let checked = service.local_fill_credential(&login.id).await.unwrap();
+    service.local_fill_data(&checked).await.unwrap();
+    service.set_active_identity(other.id).await.unwrap();
+    assert!(service.local_fill_data(&checked).await.is_err());
+    let current = service.get_credential(&item.id).await.unwrap().unwrap();
+    sqlx::query("UPDATE identities SET is_active = 0 WHERE id = ?")
+        .bind(owner.id.to_string())
+        .execute(db.pool())
+        .await
+        .unwrap();
+    assert!(service
+        .update_credential_data_if_version(
+            &current.id,
+            &current.updated_at,
+            &data("revoked", None, None)
+        )
+        .await
+        .is_err());
+}
+
 /// The resource-level gate on secret disclosure is built from the actual
 /// row (identity + type): a token scoped to another identity is refused
 /// before any decryption or access-time side effect, a token in scope gets
@@ -435,7 +524,11 @@ async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
         .await
         .unwrap();
     assert!(
-        service.get_credential_data(&cred.id).await.unwrap().is_none(),
+        service
+            .get_credential_data(&cred.id)
+            .await
+            .unwrap()
+            .is_none(),
         "inactive credential payload must not be revealed"
     );
     let copy_err = service
@@ -443,7 +536,10 @@ async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
         .await
         .unwrap_err();
     assert!(
-        matches!(copy_err.downcast_ref::<PersonaError>(), Some(PersonaError::NotFound(_))),
+        matches!(
+            copy_err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::NotFound(_))
+        ),
         "inactive credential must not be copied: {copy_err}"
     );
     let err = service
@@ -451,7 +547,10 @@ async fn fill_gate_judges_use_on_the_row_matched_target_for_both_faces() {
         .await
         .unwrap_err();
     assert!(
-        matches!(err.downcast_ref::<PersonaError>(), Some(PersonaError::NotFound(_))),
+        matches!(
+            err.downcast_ref::<PersonaError>(),
+            Some(PersonaError::NotFound(_))
+        ),
         "inactive credential must be indistinguishable from a missing credential: {err}"
     );
 

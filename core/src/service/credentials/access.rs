@@ -1,6 +1,45 @@
 use super::*;
 
 impl PersonaService {
+    /// Shared by browser and desktop filling. An unselected workspace allows
+    /// explicit selection across active identities, as in the browser picker.
+    pub async fn local_fill_credential(&self, id: &Uuid) -> Result<Credential> {
+        let item = self
+            .authorized_fill_snapshot(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, id)
+            .await?;
+        let active = Repository::find_all(&self.workspace_repo)
+            .await?
+            .first()
+            .and_then(|ws| ws.active_identity_id);
+        if active.is_some_and(|owner| owner != item.identity_id) {
+            anyhow::bail!("wrong_identity: switch active identity to access this credential");
+        }
+        if !self
+            .get_identity(&item.identity_id)
+            .await?
+            .is_some_and(|owner| owner.is_active)
+        {
+            return Err(PersonaError::Forbidden("identity unavailable".into()).into());
+        }
+        Ok(item)
+    }
+
+    /// Recheck the workspace and the version whose origin and type the caller
+    /// validated. Only disclose the authoritative row loaded by the service.
+    pub async fn local_fill_data(&self, expected: &Credential) -> Result<CredentialData> {
+        let item = self.local_fill_credential(&expected.id).await?;
+        if item.updated_at != expected.updated_at
+            || item.identity_id != expected.identity_id
+            || item.credential_type != expected.credential_type
+            || item.url != expected.url
+            || item.username != expected.username
+        {
+            return Err(PersonaError::Forbidden("credential changed before fill".into()).into());
+        }
+        self.disclose_snapshot(&AuthzPrincipal::LocalSession, AuthzContext::LOCAL, item)
+            .await
+    }
+
     /// Check the live vault rows for a cached SSH Agent key reference.
     /// Agents keep signing material in memory, so they must revalidate both
     /// the credential and owning identity before advertising or using a key.
@@ -67,6 +106,73 @@ impl PersonaService {
         if !credential.is_active {
             return Ok(None);
         }
+        self.disclose_snapshot(principal, ctx, credential)
+            .await
+            .map(Some)
+    }
+
+    /// Check ownership and disclose the same version used for conditional rotation.
+    pub async fn api_key_snapshot(
+        &self,
+        identity: Uuid,
+        id: Uuid,
+    ) -> Result<(crate::models::ApiKeyData, chrono::DateTime<chrono::Utc>)> {
+        self.ensure_unlocked()?;
+        let credential = self
+            .credential_repo
+            .find_by_id(&id)
+            .await?
+            .filter(|c| {
+                c.is_active
+                    && c.identity_id == identity
+                    && c.credential_type == CredentialType::ApiKey
+            })
+            .ok_or_else(|| PersonaError::NotFound("active API key unavailable".into()))?;
+        if !self
+            .get_identity(&identity)
+            .await?
+            .is_some_and(|owner| owner.is_active)
+        {
+            return Err(PersonaError::Forbidden("identity unavailable".into()).into());
+        }
+        let version = credential.updated_at;
+        match self
+            .disclose_snapshot(
+                &AuthzPrincipal::LocalSession,
+                AuthzContext::LOCAL,
+                credential,
+            )
+            .await?
+        {
+            CredentialData::ApiKey(data) if !data.api_key.is_empty() => Ok((data, version)),
+            _ => Err(PersonaError::InvalidInput("missing API key payload".into()).into()),
+        }
+    }
+
+    /// Generic clients may receive a single unexpired key, never a bundled grant.
+    pub async fn standalone_api_key(&self, identity: Uuid, id: Uuid) -> Result<String> {
+        let (data, _) = self.api_key_snapshot(identity, id).await?;
+        if data.api_secret.is_some() || data.token.is_some() {
+            return Err(PersonaError::Forbidden(
+                "API key has additional secret material. Use a dedicated provider profile".into(),
+            )
+            .into());
+        }
+        if data
+            .expires_at
+            .is_some_and(|expiry| expiry <= chrono::Utc::now())
+        {
+            return Err(PersonaError::Forbidden("API key expired".into()).into());
+        }
+        Ok(data.api_key)
+    }
+
+    async fn disclose_snapshot(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential: Credential,
+    ) -> Result<CredentialData> {
         // Root-secret independent unlock (`V1-SEC-005`): Critical-tier
         // material stays sealed until the layer is lifted — fail-closed for
         // every principal, before the ruling and any decryption.
@@ -86,10 +192,9 @@ impl PersonaService {
         .await?;
         self.touch_activity();
 
-        // Mark as accessed
-        let mut credential = credential;
-        credential.mark_accessed();
-        self.credential_repo.update(&credential).await?;
+        if !self.credential_repo.touch_if_current(&credential).await? {
+            return Err(PersonaError::Forbidden("credential changed during access".into()).into());
+        }
 
         let credential_data = self.decrypt_credential(&credential)?;
         self.log_audit(
@@ -103,7 +208,7 @@ impl PersonaService {
         .await;
 
         self.update_sensitive_auto_lock_activity().await?;
-        Ok(Some(credential_data))
+        Ok(credential_data)
     }
 
     /// Copy-surface gate (`V1-AUTHZ-006`): judges [`AuthzAction::Copy`] on
@@ -129,10 +234,9 @@ impl PersonaService {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
         if !credential.is_active {
-            return Err(PersonaError::NotFound(format!(
-                "credential {credential_id} not found"
-            ))
-            .into());
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
         }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
@@ -208,6 +312,17 @@ impl PersonaService {
         ctx: AuthzContext,
         credential_id: &Uuid,
     ) -> Result<()> {
+        self.authorized_fill_snapshot(principal, ctx, credential_id)
+            .await
+            .map(|_| ())
+    }
+
+    async fn authorized_fill_snapshot(
+        &self,
+        principal: &AuthzPrincipal,
+        ctx: AuthzContext,
+        credential_id: &Uuid,
+    ) -> Result<Credential> {
         // The lock gate stays first (no existence oracle for a locked vault).
         if matches!(principal, AuthzPrincipal::LocalSession) {
             self.ensure_unlocked()?;
@@ -220,10 +335,9 @@ impl PersonaService {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
         if !credential.is_active {
-            return Err(PersonaError::NotFound(format!(
-                "credential {credential_id} not found"
-            ))
-            .into());
+            return Err(
+                PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
+            );
         }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
@@ -281,7 +395,7 @@ impl PersonaService {
             AuthzPrincipal::ConnectToken { .. } | AuthzPrincipal::AgentKey { .. } => {}
         }
         self.touch_activity();
-        Ok(())
+        Ok(credential)
     }
 
     /// Decrypt a credential's payload for a clipboard export (`V1-AUTHZ-006`):

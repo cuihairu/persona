@@ -52,42 +52,17 @@ pub(crate) async fn api_keys(
     let mut keys = Vec::new();
     for (name, reference) in parsed {
         let credential = refs::lookup(&service, &reference).await?;
-        let data = read_key(&service, credential.identity_id, credential.id).await?;
-        ensure!(
-            data.data.api_secret.is_none(),
-            "API key has additional secret material. Use a dedicated provider profile"
-        );
-        keys.push((name, data.data.api_key));
+        let key = service
+            .standalone_api_key(credential.identity_id, credential.id)
+            .await?;
+        keys.push((name, key));
     }
     Ok(keys)
 }
 
 async fn read_key(service: &PersonaService, identity: Uuid, id: Uuid) -> Result<KeySnapshot> {
-    ensure!(
-        service
-            .get_identity(&identity)
-            .await?
-            .is_some_and(|i| i.is_active),
-        "identity unavailable"
-    );
-    let item = service
-        .get_credential(&id)
-        .await?
-        .context("credential not found")?;
-    ensure!(
-        item.is_active
-            && item.identity_id == identity
-            && item.credential_type == CredentialType::ApiKey,
-        "expected an active API key owned by this identity"
-    );
-    let Some(CredentialData::ApiKey(data)) = service.get_credential_data(&id).await? else {
-        anyhow::bail!("missing API key payload")
-    };
-    ensure!(!data.api_key.is_empty(), "empty API key");
-    Ok(KeySnapshot {
-        data,
-        updated_at: item.updated_at,
-    })
+    let (data, updated_at) = service.api_key_snapshot(identity, id).await?;
+    Ok(KeySnapshot { data, updated_at })
 }
 
 fn metadata(data: &ApiKeyData) -> Result<Metadata> {
@@ -203,6 +178,31 @@ fn payload(grant: Grant) -> Result<CredentialData> {
     }))
 }
 
+fn require_scopes(permissions: &[String], scopes: &[&str]) -> Result<()> {
+    ensure!(
+        scopes
+            .iter()
+            .all(|scope| permissions.iter().any(|p| p == scope)),
+        "missing required permissions"
+    );
+    Ok(())
+}
+
+fn concurrent_token(data: ApiKeyData, previous: &Metadata, scopes: &[&str]) -> Result<String> {
+    require_scopes(&data.permissions, scopes)?;
+    ensure!(
+        data.expires_at
+            .is_some_and(|expiry| expiry > Utc::now() + Duration::minutes(2)),
+        "credential changed on another device while the provider token was renewing"
+    );
+    let latest = metadata(&data)?;
+    ensure!(
+        latest.client_id == previous.client_id && latest.subject == previous.subject,
+        "provider account changed on another device during renewal"
+    );
+    Ok(data.api_key)
+}
+
 pub(crate) async fn access_token<F: std::future::Future<Output = Result<Grant>>>(
     config: &CliConfig,
     identity: Uuid,
@@ -215,12 +215,7 @@ pub(crate) async fn access_token<F: std::future::Future<Output = Result<Grant>>>
     let snapshot = read_key(&service, identity, id).await?;
     let data = &snapshot.data;
     let meta = metadata(data)?;
-    ensure!(
-        scopes
-            .iter()
-            .all(|scope| data.permissions.iter().any(|p| p == scope)),
-        "missing required permissions"
-    );
+    require_scopes(&data.permissions, scopes)?;
     if data
         .expires_at
         .is_some_and(|expiry| expiry > Utc::now() + Duration::minutes(2))
@@ -241,27 +236,14 @@ pub(crate) async fn access_token<F: std::future::Future<Output = Result<Grant>>>
         grant.account.client_id == meta.client_id && grant.account.subject == meta.subject,
         "registration mismatch"
     );
+    require_scopes(&grant.permissions, scopes)?;
     ensure!(
-        scopes
-            .iter()
-            .all(|scope| grant.permissions.iter().any(|p| p == scope)),
-        "required permissions revoked"
+        !grant.access_token.is_empty() && grant.expires_at > Utc::now(),
+        "invalid renewed access token"
     );
     let latest = read_key(&service, identity, id).await?;
     if latest.updated_at != snapshot.updated_at {
-        ensure!(
-            latest
-                .data
-                .expires_at
-                .is_some_and(|expiry| expiry > Utc::now() + Duration::minutes(2)),
-            "credential changed on another device while the provider token was renewing"
-        );
-        let latest_meta = metadata(&latest.data)?;
-        ensure!(
-            latest_meta.client_id == meta.client_id && latest_meta.subject == meta.subject,
-            "provider account changed on another device during renewal"
-        );
-        return Ok(latest.data.api_key);
+        return concurrent_token(latest.data, &meta, scopes);
     }
     let token = grant.access_token.clone();
     service
@@ -300,4 +282,45 @@ async fn resolve_identity(service: &PersonaService, identity_ref: &str) -> Resul
         service.get_identity_by_name(identity_ref).await?
     };
     identity.with_context(|| format!("Persona identity {identity_ref:?} was not found"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_renewal_rechecks_scope_account_and_expiry() {
+        let meta = Metadata {
+            version: 1,
+            client_id: "app".into(),
+            subject: "owner".into(),
+            refresh_token: "refresh".into(),
+        };
+        let key = ApiKeyData {
+            api_key: "new".into(),
+            api_secret: Some(serde_json::to_string(&meta).unwrap()),
+            token: None,
+            permissions: vec!["required".into()],
+            expires_at: Some(Utc::now() + Duration::hours(1)),
+        };
+        let check = |data| concurrent_token(data, &meta, &["required"]);
+        assert_eq!(check(key.clone()).unwrap(), "new");
+        assert!(check(ApiKeyData {
+            permissions: vec![],
+            ..key.clone()
+        })
+        .is_err());
+        assert!(check(ApiKeyData {
+            expires_at: Some(Utc::now()),
+            ..key.clone()
+        })
+        .is_err());
+        let mut other = metadata(&key).unwrap();
+        other.subject = "other".into();
+        assert!(check(ApiKeyData {
+            api_secret: Some(serde_json::to_string(&other).unwrap()),
+            ..key
+        })
+        .is_err());
+    }
 }

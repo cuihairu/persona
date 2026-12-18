@@ -8,45 +8,22 @@ async fn authorized(
     item_id: Uuid,
     gesture: bool,
 ) -> Result<(PersonaService, Credential)> {
-    let (service, active_identity_id) = open_unlocked_service(db_path).await?;
-    use persona_core::authz::{AuthzContext, AuthzPrincipal};
+    let (service, _) = open_unlocked_service(db_path).await?;
     if gesture {
         service
             .record_operation_verification(persona_core::authz::AuthzAction::Use)
             .await;
     }
-    if let Err(e) = service
-        .ensure_credential_fill_allowed_as(
-            &AuthzPrincipal::LocalSession,
-            AuthzContext::LOCAL,
-            &item_id,
-        )
-        .await
-    {
+    let cred = service.local_fill_credential(&item_id).await.map_err(|e| {
         if matches!(
             e.downcast_ref::<PersonaError>(),
             Some(PersonaError::NotFound(_))
         ) {
-            return Err(anyhow!("not_found"));
+            anyhow!("not_found")
+        } else {
+            e
         }
-        return Err(e);
-    }
-
-    let cred = service
-        .get_credential(&item_id)
-        .await?
-        .ok_or_else(|| anyhow!("not_found"))?;
-    if let Some(active) = active_identity_id {
-        if cred.identity_id != active {
-            return Err(anyhow!(
-                "wrong_identity: switch active identity to access this credential"
-            ));
-        }
-    }
-
-    if !cred.is_active {
-        return Err(anyhow!("not_found"));
-    }
+    })?;
     Ok((service, cred))
 }
 
@@ -80,10 +57,7 @@ pub(super) async fn fields(db_path: &Path, parsed: &FillPayload) -> Result<FillR
         ));
     }
 
-    let data = service
-        .get_credential_data(&item_id)
-        .await?
-        .ok_or_else(|| anyhow!("not_found"))?;
+    let data = service.local_fill_data(&cred).await?;
     let fill = match data {
         CredentialData::Password(p) => FillResponse {
             username: cred.username.clone().or(p.email.clone()),
@@ -145,10 +119,7 @@ pub(super) async fn otp(db_path: &Path, parsed: &TotpPayload) -> Result<TotpResp
         ));
     }
 
-    let data = service
-        .get_credential_data(&item_id)
-        .await?
-        .ok_or_else(|| anyhow!("not_found"))?;
+    let data = service.local_fill_data(&cred).await?;
 
     let code = generate_bridge_otp(&data)?;
 

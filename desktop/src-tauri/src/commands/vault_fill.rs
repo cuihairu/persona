@@ -9,28 +9,8 @@ pub(super) async fn password<T>(
     let Some(service) = service_guard.as_ref() else {
         return Err(ApiResponse::error("Service not initialized".to_string()));
     };
-    // Fill is its own ruling (`V1-AUTHZ-007`): the same `Use` gate the bridge
-    // `request_fill` command runs, so one resource policy constrains both
-    // faces. The caller binds the target before and after this operation.
-    if let Err(e) = service
-        .ensure_credential_fill_allowed_as(
-            &persona_core::authz::AuthzPrincipal::LocalSession,
-            persona_core::authz::AuthzContext::LOCAL,
-            &uuid,
-        )
-        .await
-    {
-        let (code, msg) = map_persona_error(&e);
-        return Err(ApiResponse::error_maybe_coded(
-            code,
-            format!("Fill denied: {msg}"),
-        ));
-    }
-    // Username goes through metadata (low sensitivity), the password through the
-    // decryption path (the same audit surface as reveal)
-    let credential = match service.get_credential(&uuid).await {
-        Ok(Some(c)) => c,
-        Ok(None) => return Err(ApiResponse::error("Credential not found".to_string())),
+    let credential = match service.local_fill_credential(&uuid).await {
+        Ok(c) => c,
         Err(e) => {
             let (code, msg) = map_persona_error(&e);
             return Err(ApiResponse::error_maybe_coded(code, msg));
@@ -41,9 +21,8 @@ pub(super) async fn password<T>(
             "Desktop fill requires an active password credential".to_string(),
         ));
     }
-    let data = match service.get_credential_data(&uuid).await {
-        Ok(Some(d)) => d,
-        Ok(None) => return Err(ApiResponse::error("Credential not found".to_string())),
+    let data = match service.local_fill_data(&credential).await {
+        Ok(d) => d,
         Err(e) => {
             let (code, msg) = map_persona_error(&e);
             return Err(ApiResponse::error_maybe_coded(code, msg));

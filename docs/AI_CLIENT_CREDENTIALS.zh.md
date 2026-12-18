@@ -37,6 +37,10 @@ plan = "Pro"
 renewal_date = "2027-01-20"
 ```
 
+可选字段 `executable` 用绝对路径指定可信客户端。例如，在 Windows 下可写 `executable = 'C:\Tools\client.exe'`。启用后，运行命令也需给出同一程序的绝对路径。Persona 在访问密码箱前解析并核对路径。该检查不校验二进制签名，配置文件和安装目录仍需由可信用户维护。省略此字段时保留原来的命令解析行为。
+
+自定义服务地址必须同时设置 `base_url` 和 `base_url_env`。启动时会清除继承的常见服务地址变量（包括 `OPENAI_BASE_URL` 和 `ANTHROPIC_BASE_URL`），再写入本次配置。依赖 shell 指定网关的用户需将网关移入 Profile。客户端自己的配置文件和命令行参数仍可能影响实际目标，请核对客户端及其设置。已过期的普通 API Key 不会注入子进程。
+
 用 `persona ai profiles` 查看配置，用 `persona ai run --profile work -- codex` 运行客户端。API Key 变量必须以 `_API_KEY` 或 `_API_TOKEN` 结尾。Profile 会清除子进程继承来的常见模型服务密钥变量，再注入指定身份的密钥，减少 shell 中其他账号凭据串用。ChatGPT 套餐 Profile 还会清除 Codex API key/access token 和 OpenAI workload identity 变量，确保本次子进程使用所选 Persona 凭据。
 
 此命令支持用户管理的 API Key 和兼容环境变量的客户端。套餐和续订日期是用户维护的备注，Persona 不会声称已从服务商核验。OpenAI 已为符合条件的开源客户端提供官方 Sign in with ChatGPT 流程；Persona CLI 支持把这项独立授权保存到用户选定的 Persona 身份，并为 Codex app-server 注入短期访问令牌。其他厂商的网页登录套餐尚不能据此转换成 API 权益。不要把 API Key 写进仓库文件或将该命令用于不受信任的 Codex 可执行文件。
