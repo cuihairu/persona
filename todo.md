@@ -50,9 +50,9 @@
 - [ ] M5 浏览器插件接账号（Safari 侧）：Swift 宿主端实现桥协议 v7（报文 → `persona bridge` 子进程封装）。解锁条件：需 macOS+Xcode 实机（挂起待实机批次，docs/BRIDGE_PROTOCOL.md §20 + browser/safari-extension/README.md）。2026-10-16 巡检复核：条件仍成立（本机无 macOS）
   此项并入 SAFARI-EXT-001 父项，宿主实现跟踪 SAFARI-EXT-002。
 - [x] Windows 实机测试与优化：编译层（x86_64-pc-windows-gnu 全绿）与 CI 守卫（rust-windows + rust-windows-desktop job）已收口，缺实机行为验收。修复 `1281714`；openclaw 实机验收（Administrator@10.240.0.3，Windows Server 2022 x64，msvc 工具链 + RUSTUP_TOOLCHAIN=stable 1.99.1，rsproxy 镜像，2026-11-03）：① `cargo build --workspace` EXIT 0（4m56s，仅 1 条无害 dead_code 警告）——编译层实机收口；② `cargo test -p persona-core` EXIT 0（1196 例全绿：1169+2+6+3+6+2+1+7，含 webauthn/openssl 依赖路径；vendored openssl 需 perl+MSVC cl.exe——git 自带 MinGit 无 perl 且 github 对远端不可达，用 Strawberry Perl 5.42.3.1 portable（本地下行+scp）+ BuildTools 2022 vcvars64 环境解决）；③ `cargo test -p persona-cli` EXIT 0（含 bridge/credential/totp/ssh 集成套件）；④ `cargo test -p persona-ssh-agent` EXIT 0；⑤ CLI 运行验收（acceptance-ws 全流程）：init/add/credential add+list/password generate（random 20 + words 6）/totp setup+code 全 EXIT 0；⑥ SSH agent 命名管道 E2E：ssh generate → add-to-agent（agent 监听 `\\.\pipe\agent.socket`，PERSONA_NON_INTERACTIVE=1 走 env 密码）→ NamedPipeClientStream 连接 OK → ssh status（PID 17036，Agent keys: 1）→ stop-agent（EXIT 0，agent 进程与管道均消失）。M4 剩余子项与理由：named-pipe 审批流（需桌面 UI 审批弹窗，CLI 无对应路径）；biometric gating（本机 0 个 Biometric 设备，Windows Hello 物理不可行）；NSIS 安装器（远端无 NSIS 且 github 不可达，需下载安装 + tauri 前端构建链，不在本批验收范围）。2026-11-03 巡检复核：核心实机行为验收闭环，条件满足
-- [ ] SCIM/SSO bridging（future）。2026-10-16 巡检复核：无触发信号，维持 future
+- [ ] SCIM/SSO bridging（企业 IAM 轨道，见下文 `MT-IAM-001` 与 `docs/MULTI_TENANT_ORG_DESIGN.zh.md`）
 - [ ] Watchtower 外联扩展：domain breach alerts / dark web monitoring / OSINT 标识符查询。押后（2026-09-22 决策）；重启条件 = 1Password 对齐完成 + THREAT_MODEL 变更门槛 + 明确 opt-in 形态。2026-10-16 巡检复核：条件仍成立（1Password 对齐虽收口但 THREAT_MODEL 无变更、opt-in 形态未定；FEATURE_GAP_ANALYSIS.md:90 口径未变）
-- [ ] #21 团队与共享：家庭/团队共享库 + 共享条目权限，依赖账号体系。2026-10-01 用户裁定登记待办、暂不实现（docs/FEATURE_GAP_ANALYSIS.md #21）。2026-10-16 巡检复核：裁决未变，维持搁置（不重开）
+- [ ] #21 团队与共享：家庭/团队/公司组织 + 集合共享权限 + 企业级独立 `admin/` 管理后台（2026-12-18 正式立项，替代此前搁置裁决；设计稿见 `docs/MULTI_TENANT_ORG_DESIGN.zh.md`，任务拆解见下文「多人多租户、组织与企业级 Admin 后台」）
 - [x] 云盘同步 §9.3：分片增长无物理压缩（设计文档 `CLOUD_DRIVE_SYNC.md` §4/§9 项 3，`245e37f` 交付时如实登记的代价）。分片重写 GC 是最终解：只重写某快照水位之上的行——本地重写，不是跨设备删除。关键正确性约束：不得丢任何设备尚未消费的分片前缀（各设备水位游标独立推进），需先定义「安全水位」（如全部登记设备已消费的公共前缀，且需处理设备掉线不推进的情形）再重写。2026-11-23 登记：无触发信号（保险库历史尚未长大），属预防性可延后项，非阻塞。【2026-11-27 收口】分片重写 GC 落地 `fc0eebc`：① **安全水位**=「registry 内全部设备已提交消费数的最小值」——每设备发布 `watermark-<device>.json`（从**已持久化**游标解码，比拉取滞后一个周期：拉取与游标提交之间崩溃绝不可能把未消费行广告成已消费，fail-closed）；无水位文件（从未拉取/掉线）→ 该分片完全不压缩；水位落后 → 边界停在其位置，未消费行保留；设备移除时删水位文件、不再门控。② **游标坐标不变式**——水位是逻辑行号永不回退，`base-<device>.json` 记录每分片物理删除的前行数，`pull_ops` 索引物理文件时减 base，`head_seq` 加回 base：GC 只删行不改逻辑总数（`base+physical_len` 跨并发重写稳定），任何设备的游标不被压缩作废，落后设备续读恰好拿回仍存在的行。③ 触发点=`put_library_snapshot` 写入**新**快照文件时（幂等重发不重跑），返回裁剪行数（无安全行返回 0）。④ 防御：水位文件按文件名鉴定身份（JSON 内 device_id 与文件名不符即忽略）；重写行从解析后 SyncOp 重序列化（坏行读时跳过不重引入）；全程 temp+fsync+rename 原子。测试 7 例新增（未全员提交则不压缩/只删公共前缀/落后设备挡界/晚到低 lamport 不丢/压缩后重读去重/幂等快照不重跑 GC/移除设备不再门控）+ 既有 10 例全绿（17/17），core 全量 1274 绿，clippy `--workspace --all-targets --all-features -D warnings` 绿，fmt 绿；文档 §2/§4/§9 中英双语同步改写（CLOUD_DRIVE_SYNC.md/.zh.md）。如实登记边界：全 workspace 测试在本机 swap 挤满时死于 exit 144（历史已知，逐包纪律），改动面=core 单包且无跨包 API 变化（CloudDriveRemote 全部新增项模块私有），core 全量绿为有效门禁；liveness 代价=掉线设备挡住公共前缀回收直到其追上（文档 §4 已如实写明）
 
 ## 代码深审 2026-11-01（P2/P3；来源 docs/review/2026-11-01-code-review.md）。【2026-11-21 复核 1d42331·本段已清】13/13 条全部 [x] 带 hash，段头「待办」字样移除
@@ -614,3 +614,39 @@ Valve 变体 TOTP（HMAC-SHA1 + 30s + 动态截断 → 31 位值对 26 五次取
 本轮验证。根工作区与桌面 Rust 的全目标编译检查、Fuzz 工作区检查、Rust 格式检查、Chromium 构建和桌面 TypeScript 检查通过。扩展 477 项测试、桌面前端 115 项相关测试通过，Chromium 无头烟测打开了普通条目和银行卡的新建表单。60 项 Rust 定向回归通过，覆盖 OTP、凭据创建、备份恢复、共享日志与游标、Relay 撤销以及真实 TCP 双设备同步。桌面前端因现有 pnpm 锁文件包含重复键和缺失的依赖快照，使用单独安装的桌面依赖验证。Windows、macOS、iOS 和鸿蒙未做实机验收。
 
 根工作区严格 Clippy 报告了原有未提交的 Connect 审计函数 `log_connect_token_event` 的参数数量告警。仅放宽 `too_many_arguments` 后，根工作区全目标与全特性 Clippy 通过。桌面 Rust 严格 Clippy 通过。
+
+## 多人多租户、组织与企业级 Admin 后台（对标 Vaultwarden）
+
+> 设计文档：[`docs/MULTI_TENANT_ORG_DESIGN.zh.md`](./docs/MULTI_TENANT_ORG_DESIGN.zh.md)（阶段 0，2026-12-18 立项）。目标：在保持零知识 E2EE 与本地优先默认模式的前提下，支持多人多租户隔离、家庭/团队/公司组织（Collections、Groups、RBAC），并在仓库顶层**独立目录 `admin/`** 实现企业级规模的管理后台。
+
+### Phase 1：多数据库抽象与多租户数据隔离地基（Server + Core）
+
+- [ ] **MT-DB-001 [P0]** 服务端多数据库存储抽象（`server` + `relay`）：启用 `sqlx` `postgres`/`mysql`/`sqlite` 后端，抽离 `state.rs` 中的 `SqlitePool` 为 `ServerDb` 抽象与 Repository 层；新增 `PERSONA_SERVER_DB_URL` 配置并向下兼容 `PERSONA_SERVER_DB`。
+- [ ] **MT-DB-002 [P0]** PostgreSQL / MySQL / SQLite 三套迁移与方言适配（`server/migrations/{sqlite,postgres,mysql}/`）：将现有 `0001`–`0013` 迁移与后续多租户/组织表拆分为三引擎原生 DDL，消除 SQLite 专属方言（`strftime`、`INSERT OR IGNORE` 等），并在 CI 跑通三库集成测试。
+- [ ] **MT-001 [P0]** 服务端 Vault 作用域化迁移（`server/migrations/`）：为 `sync_devices`、`sync_group_keys`、`sync_oplog`、`sync_snapshot`、`backups` 增加 `vault_type`（`personal` / `org`）与 `vault_id` 字段及复合索引，保留现有单租户数据的平滑迁移路径。
+- [ ] **MT-002 [P0]** 服务端同步与备份多租户隔离门禁（`server/src/api/sync/`、`backups.rs`）：所有推拉、快照、设备与备份接口按 `(vault_type, vault_id)` 隔离游标与数据，并经 `require_account_bearer` + 归属/成员权限校验，补齐跨租户越权拒绝回归测试。
+- [ ] **MT-003 [P0]** 账号级非对称密钥对（`accounts.public_key` + `core`）：账号注册/初始化时生成 X25519 公私钥对，公钥托管于服务端 `accounts`，私钥经个人主密钥加密存本地库并随个人同步轨流转。
+
+### Phase 2：Organizations 核心后端（家庭 / 团队 / 公司）
+
+- [ ] **ORG-001 [P1]** 组织核心表结构与迁移（`server/migrations/`）：新增 `organizations`（`family`/`team`/`enterprise`、配额与状态）、`org_members`（角色 `owner`/`admin`/`manager`/`user`/`custom`、入组状态 `invited`/`accepted`/`confirmed`/`revoked`、`key_envelope`、`epoch`）、`collections`、`org_groups`、`collection_access`（`read_only`/`hide_passwords`/`manage`）、`org_policies`、`org_events`。
+- [ ] **ORG-002 [P1]** 组织管理与两步零知识入组 API（`/api/v1/orgs/*`）：实现组织 CRUD、邀请/接受（公钥指纹核验）/确认（封装 `org_key` 信封）/移除成员（触发 `epoch + 1` 密钥轮换）完整服务端接口与集成测试。
+- [ ] **ORG-003 [P1]** Collection、Group 与 RBAC 授权 API（`/api/v1/orgs/{org_id}/collections/*`、`groups/*`）：实现集合 CRUD、部门分组批量授权、角色与集合权限校验，以及组织级安全策略（`org_policies`）与审计事件流（`org_events`）。
+- [ ] **ORG-004 [P1]** 组织协助密码重置托管与组织独立附件/回收站（`DR-6`、`DR-11`）：实现 `org_members.reset_password_key` 托管与重置流、`/api/v1/orgs/{org_id}/attachments/*`（计入存储配额）及 `deleted_at` 回收站同步语义。
+
+### Phase 3：企业级独立 `admin/` 管理后台
+
+- [ ] **ADMIN-001 [P1]** 服务端企业管理 API（`server/src/api/admin/`，挂载 `/api/v1/admin/*`）：支持 `ADMIN_TOKEN` 与企业 OIDC/Passkey Super-Admin 双轨鉴权（高危操作强制重认证 + 全量审计），提供实例概览、租户/组织配额、用户治理、策略配置、审计检索与导出接口。
+- [ ] **ADMIN-002 [P1]** 初始化独立 `admin/` 工程（pnpm workspace 成员 `persona-admin`，React + TypeScript + Vite）：确立独立构建、CSP 安全头、统一 API 客户端与权限守卫架构，不与 `server` 同步面或 `desktop` 客户端混包。
+- [ ] **ADMIN-003 [P1]** 企业总览与租户/组织治理界面（`admin/`）：实现实例健康度与资源用量仪表盘、家庭/团队/公司组织管理（席位/集合/存储配额、密钥 `epoch` 状态、冻结与注销）。
+- [ ] **ADMIN-004 [P1]** 用户与目录治理界面（`admin/`）：实现用户检索、注册策略管理（开放/仅邀请/域名白名单）、账号冻结/解锁/强制撤销会话、设备与登录台账治理。
+- [ ] **ADMIN-005 [P2]** 安全与合规中心（`admin/`）：实现全实例与分组织审计日志浏览器（`org_events` + `audit_events`）、JSON/CSV/SIEM 导出、`login_watch` 异常告警视图、策略合规矩阵与系统保留窗口/通知通道诊断。
+
+### Phase 4：协作生态、实时推送与企业 IAM
+
+- [ ] **MT-CLIENT-001 [P2]** `core` 多 Vault 同步与权限执行：支持同时挂载个人库与多个已加入的组织库，`core/src/authz.rs` 接入 `read_only` 与 `hide_passwords`（允许填充、禁止揭示/复制）裁决。
+- [ ] **MT-CLIENT-002 [P2]** `desktop` 与 `cli` 组织体验：桌面端支持个人/家庭/公司库切换、组织成员确认与集合管理；CLI 新增 `persona org ...` 子命令集。
+- [ ] **MT-COLLAB-001 [P2]** Send 临时加密分享（`DR-7`）：实现 `sends` 表、`/api/v1/sends/*` 与匿名/口令访问端点、URL `#fragment` 零知识密钥流及过期清理任务。
+- [ ] **MT-COLLAB-002 [P2]** Emergency Access 紧急访问（`DR-8`）：实现 `emergency_access` 状态机、等待期倒计时告警、`key_envelope` 托管与 `view`/`takeover` 接管流程。
+- [ ] **MT-RT-001 [P2]** 实时通知中心与服务端 2FA/SMTP（`DR-9`、`DR-10`、`DR-11`）：实现 `/api/v1/notifications/hub` WebSocket 推送、服务端 TOTP/Email/YubiKey/Duo 2FA、`PERSONA_SMTP_*` 邮件流、组织机器 API（`org_api_keys`）与 Favicon 隐私代理。
+- [ ] **MT-IAM-001 [P3]** 企业级目录同步：SCIM 目录同步与企业 OIDC/SSO 组映射。

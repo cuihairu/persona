@@ -32,6 +32,7 @@ Daily tasks: [TODO](https://github.com/cuihairu/persona/blob/main/todo.md) at th
 - [E2EE_SYNC_DESIGN](./E2EE_SYNC_DESIGN.md) – E2EE sync design (stages 1–4 landed: device keys / SRP choice / group-key envelope / four conflict-resolution decisions — status and evidence in §11 (Implementation Stage Mapping))
 - [sync-group-mode](./sync-group-mode.md) – Cross-device sync (default sync method): dynamic-password + PAKE pairing with no accounts; implementation status: S1–S5 all implemented (pairing protocol + relay, desktop wiring, snapshot convergence, device surface, self-rescue)
 - [SELF_HOST_SERVER](./SELF_HOST_SERVER.md) – Self-hosted server (deployment, environment variables, API endpoints)
+- [MULTI_TENANT_ORG_DESIGN](./MULTI_TENANT_ORG_DESIGN.md) – Multi-tenant isolation, Organizations (Family/Team/Company), RBAC & standalone enterprise `admin/` console (Stage 0)
 - [CONNECT_AUTOMATION_DESIGN](./CONNECT_AUTOMATION_DESIGN.md) – Local Connect automation endpoint design (127.0.0.1 HTTP + scope tokens)
 - [CONTEXT_AWARE_DESIGN](./CONTEXT_AWARE_DESIGN.md) – Context-aware identity suggestions design
 

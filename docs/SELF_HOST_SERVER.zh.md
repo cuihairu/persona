@@ -8,6 +8,8 @@
 服务器只见密文与最小元数据（备份是 PERSENC1 整库密文，同步 oplog 是密文载荷 + item UUID/kind/lamport/时间戳/设备公钥/信封——完整可见面清单见 `E2EE_SYNC_DESIGN.md` §10）。
 主密码不出设备。
 
+> **多人多租户与企业级管理规划**：多租户隔离、对标 Vaultwarden 的家庭/团队/公司组织、RBAC 集合授权以及独立 `admin/` 企业级管理后台的设计见 [MULTI_TENANT_ORG_DESIGN.zh.md](./MULTI_TENANT_ORG_DESIGN.zh.md)。
+
 ## 三种形态（S3）
 
 同一个 `persona-server` 二进制就是同步中转的全部服务端实现，三种

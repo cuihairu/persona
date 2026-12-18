@@ -12,13 +12,14 @@ Persona 采用多语言单体仓库（polyglot monorepo）组织：Rust 工作�
 - agents/ssh-agent（Rust crate）– SSH Agent 守护进程（开发者功能）
 - connect-server（Rust crate）– 内嵌于宿主应用的本地自动化端点
 - desktop（Tauri+React 应用）– 跨平台桌面 UI
+- admin（规划中，独立 React+TS+Vite 应用）– 企业级多租户 Admin 管理后台（见 `docs/MULTI_TENANT_ORG_DESIGN.zh.md`）
 - mobile – 原生客户端（iOS、Android、HarmonyOS），共享 `mobile/rust` 桥（Bridge） crate；不使用 Flutter 或其他跨平台 UI 层（见 `mobile/README.md`）
 - docs – 规格说明、路线图和设计文档（加密细节见 `docs/KEY_HIERARCHY.md`，SRP 认证见 `docs/REMOTE_AUTH.md`，另有 `docs/BIOMETRIC_HOOKS.md`）
 
 工具链
 
 - Rust：Cargo 工作区（根 Cargo.toml；成员：`core`、`cli`、`server`、`agents/ssh-agent`、`connect-server`、`mobile/rust`）
-- JS：pnpm 工作区（根 package.json；`desktop`、`browser/chromium-extension`、`website`）
+- JS：pnpm 工作区（根 package.json；`desktop`、`browser/chromium-extension`、`website`；规划中：`admin`）
 - Makefile：面向常见开发流程的便捷 target
 
 构建

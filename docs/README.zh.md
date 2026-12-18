@@ -31,6 +31,7 @@
 - [E2EE_SYNC_DESIGN](https://github.com/cuihairu/persona/blob/main/docs/E2EE_SYNC_DESIGN.md) – E2EE 同步设计稿（阶段 1–4 已落地：设备密钥/SRP 选型/组密钥信封/冲突解决四决策，状态与证据见文内 §10）
 - [sync-group-mode](https://github.com/cuihairu/persona/blob/main/docs/sync-group-mode.md) – 跨设备同步（默认同步方式）：动态密码+PAKE 零账号配对；实现状态：S1–S5 全部落地（配对协议+中转、桌面接线、快照收敛、设备面、自救）
 - [SELF_HOST_SERVER](https://github.com/cuihairu/persona/blob/main/docs/SELF_HOST_SERVER.md) – 自建服务端（部署、环境变量、API 端点）
+- [MULTI_TENANT_ORG_DESIGN](https://github.com/cuihairu/persona/blob/main/docs/MULTI_TENANT_ORG_DESIGN.zh.md) – 多人多租户、家庭/公司组织（RBAC）与独立企业级 `admin/` 管理后台设计稿（阶段 0）
 - [CONNECT_AUTOMATION_DESIGN](https://github.com/cuihairu/persona/blob/main/docs/CONNECT_AUTOMATION_DESIGN.md) – 本机 Connect 自动化端点设计（127.0.0.1 HTTP + scope token）
 - [CONTEXT_AWARE_DESIGN](https://github.com/cuihairu/persona/blob/main/docs/CONTEXT_AWARE_DESIGN.md) – 上下文感知（按环境推荐身份）设计
 

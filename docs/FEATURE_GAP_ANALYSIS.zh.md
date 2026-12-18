@@ -88,7 +88,7 @@
   - 生物识别解锁：[=] 三桌面平台原生接线落地（Linux polkit `auth_self` / macOS LocalAuthentication / Windows Hello；主密码托管在 OS keyring，InvalidCredentials 当场清除条目，OS provider 不可用时 fail-closed——2026-09）
   - 自动锁定策略：[=] 自动锁定计时器 + 敏感操作重认证
 - 保险库/条目（Vaults/Items）
-  - 多保险库/集合：[−] 设计为单 workspace（按 identity 划域）；多用户保险库功能明确出界（见 `BOUNDARY.md`）
+  - 多保险库/集合：[ ] 规划中（阶段 0 设计见 `docs/MULTI_TENANT_ORG_DESIGN.zh.md`）：个人库 + 家庭/团队/公司组织与集合，基于零知识 `org_key` 信封共享
   - 条目类型：[≈] password、API key、TOTP、SSH key、bank card、server config、digital certificate、game account、加密钱包占位；secure note 作为一等加密条目类型（`CredentialData::SecureNote`，正文在 per-item key 之下——2026-09）；Identity + Software License 类别（证件号 / 许可证密钥在 per-item key 之下，2026-09）
   - Passkey（FIDO）：[=] core/CLI 内软件认证器（ES256，per-item-key 包裹存储），浏览器桥拦截带审批门禁（桥协议；当前 hello protocol_version 10），桌面管理页 + Unix socket 审批服务器；跨设备同步已在端到端加密同步轨落地（语义快照 + item-key 重包；sign_count/last_used 保持设备本地）；OS 平台认证器（macOS/Windows）仍待做
   - 附件/版本管理：[=] 附件完全落地（文件密封在所属条目的 per-item key 下，主密码轮换后存活，随条目级联删除；桌面面板带原生文件对话框 + `persona credential attach/attachments/save-attachment/remove-attachment` CLI，2026-09）；条目变更历史在每次创建/更新/删除时记录，仅元数据级字段 diff，在桌面详情面板与 `persona credential history` 呈现（2026-09）；按版本恢复对元数据落地（core `restore_credential_version`、`persona credential restore --id --version`、桌面历史时间线 Restore 按钮——2026-09-22）；密文字段不做版本：历史快照永不含密文（密码/密钥回滚需要快照存储 + 密文重放风险一轮评估）
@@ -100,7 +100,7 @@
   - 泄露/弱口令/重复/过期检测：[x] 规则引擎 + HIBP 泄露检查完成（core + `persona watchtower --check-breaches` CLI + 桌面 `health_scan` flag；k-匿名：仅发送 5 字符哈希前缀，网络故障降级为离线规则；仅元数据报告，zxcvbn 强度/复用/过期/陈旧）；桌面 `Watchtower` 面板完成（扫描 + 可选 HIBP 泄露检查，按严重度分组的报告）
   - 域名泄露告警 / 暗网监测 / Sherlock 风格 OSINT 标识符查询：[−] 押后至 1Password 对齐之后（2026-09-22）——向第三方发送用户名/邮箱/电话与「无常驻外联」隐私红线冲突，跨站用户名枚举与 `BOUNDARY.md` 的「社交身份聚合」排除项相撞；日后把探针架在 persona-server 上也不改变本轮裁定。仅在里程碑 4 对齐完成后重议（见 `todo.md` 押后条目）。
 - 共享与管理（Sharing/Admin）
-  - 多用户保险库、RBAC、SCIM/SSO、账号恢复：[−] 单主体产品出界（`BOUNDARY.md`）
+  - 多用户保险库、RBAC、SCIM/SSO、企业级 Admin 后台：[ ] 规划中（阶段 0 设计见 `docs/MULTI_TENANT_ORG_DESIGN.zh.md`；独立 `admin/` 目录承载企业级管理后台）
 - 应用与界面（Apps & Interfaces）
   - 桌面应用：[≈] 在 Tauri v2 上完成全量命令接线（50+ 命令：vault/credential CRUD、TOTP、带后端强制锁的自动锁定、审计查询、passkey 接缝、揭示 + 重认证门禁、带 address-poisoning 启发式的钱包创建/签名确认、经应用内弹窗 + 系统通知的 SSH 签名审批、经 Unix socket + 审批弹窗 + 可关闭到托盘的系统托盘的浏览器桥请求 passkey 审批门禁、passkey 管理页：跨 identity 列表/详情/删除/自测/私钥导出、三平台生物识别解锁（OS keyring 托管 + 系统认证提示）、详情面板内 secure-note 条目类型 + 条目历史时间线 + 附件（原生文件对话框）、带熵值计量条 + ⌘G 快捷键的密码生成器面板（2026-09-25，锁无关的纯计算命令））；打包构建验收完成（deb 本机验收 + 2026-09-24 可复现基线：`tauri build --bundles deb` 同机逐字节可复现，`scripts/normalize-deb.sh` 归一，跨机差距写实于 `docs/REPRODUCIBLE_BUILDS.md`）
   - 移动端：[−] 占位（本轮对齐押后——先桌面 + CLI + 浏览器，与钱包押后同步）

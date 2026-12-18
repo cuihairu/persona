@@ -13,13 +13,14 @@ Structure
 - agents/ssh-agent (Rust crate) – SSH Agent daemon (developer feature)
 - connect-server (Rust crate) – local automation endpoint embedded in host apps
 - desktop (Tauri+React app) – cross-platform desktop UI
+- admin (planned, standalone React+TS+Vite app) – enterprise multi-tenant Admin Console (see `docs/MULTI_TENANT_ORG_DESIGN.md`)
 - mobile – native clients (iOS, Android, HarmonyOS) sharing the `mobile/rust` bridge crate; no Flutter or other cross-platform UI layers (see `mobile/README.md`)
 - docs – specs, roadmap, and design docs (see `docs/KEY_HIERARCHY.md` for crypto details, `docs/REMOTE_AUTH.md` for SRP auth, and `docs/BIOMETRIC_HOOKS.md`)
 
 Tooling
 
 - Rust: Cargo workspace (root Cargo.toml; members: `core`, `cli`, `server`, `relay`, `agents/ssh-agent`, `connect-server`, `mobile/rust`)
-- JS: pnpm workspace (root package.json; `desktop`, `browser/chromium-extension`, `website`)
+- JS: pnpm workspace (root package.json; `desktop`, `browser/chromium-extension`, `website`; planned: `admin`)
 - Makefile: convenience targets for common dev flows
 
 Build

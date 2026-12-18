@@ -4,7 +4,7 @@
 
 Persona is a local-first, zero-knowledge identity-material manager for one person operating multiple digital selves.
 
-The system does not model "multiple people" or a generic social identity graph. It models one principal carrying multiple identity contexts, where each context holds a distinct set of keys and credentials used in different digital environments.
+The system models one principal carrying multiple identity contexts in its default local-first mode, and supports an opt-in multi-tenant / Organization track (Family, Team, Company) on `persona-server` with zero-knowledge sharing and RBAC (see `docs/MULTI_TENANT_ORG_DESIGN.md`).
 
 ## Core Concepts
 
@@ -54,14 +54,14 @@ The current product boundary includes:
 - desktop and CLI workflows for viewing, managing, and switching identity material
 - developer workflows such as SSH agent integration and automation-friendly access
 - local-first security primitives such as encryption, auto-lock, confirmation, and audit logging
+- opt-in multi-tenant server isolation, Organizations (Family / Team / Company), RBAC collections, and a standalone enterprise `admin/` console (see `docs/MULTI_TENANT_ORG_DESIGN.md`)
 
 ## Out of Scope
 
 The current product boundary does not include:
 
-- enterprise IAM, SSO, SCIM, or RBAC
 - social identity aggregation or public identity publishing
-- generic cloud-first sync platform design
+- mandatory cloud-first sync (local-first single-user mode must always work offline)
 - plugin-platform-first architecture
 - machine-learning-driven identity recommendation as a core product need
 - broad "digital identity platform" positioning

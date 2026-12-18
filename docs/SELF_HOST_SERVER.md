@@ -12,6 +12,8 @@ sync oplog is ciphertext payload + item UUID/kind/lamport/timestamp/device publi
 key/envelope — for the full visible-surface list see `E2EE_SYNC_DESIGN.md` §10).
 The master password never leaves the device.
 
+> **Multi-Tenant & Enterprise Admin Roadmap**: Support for multi-tenant vault isolation, Vaultwarden-style Organizations (Family / Team / Company), RBAC Collections, and a standalone `admin/` Enterprise Console is planned in [MULTI_TENANT_ORG_DESIGN.md](./MULTI_TENANT_ORG_DESIGN.md).
+
 ## Three deployment forms (S3)
 
 A single `persona-server` binary is the entire server-side implementation of the
