@@ -281,11 +281,12 @@ fn key_size_label(key_data: &ssh_key::public::KeyData) -> Option<String> {
     }
 }
 
-/// Bit length of a positive-integer Mpint (`as_positive_bytes` strips the sign-zero bytes, so the first byte is necessarily nonzero).
+/// Bit length of an unsigned Mpint (`as_bytes` strips leading zeros and returns empty for zero).
 fn mpint_bits(n: &ssh_key::Mpint) -> u32 {
-    let Some(bytes) = n.as_positive_bytes() else {
+    let bytes = n.as_bytes();
+    if bytes.is_empty() {
         return 0;
-    };
+    }
     (bytes.len() as u32 - 1) * 8 + (8 - bytes[0].leading_zeros())
 }
 
