@@ -458,6 +458,7 @@ pub fn build<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::App<R> {
             commands::account_revoke_session,
             commands::update_identity,
             commands::delete_identity,
+            commands::certificates::inspect_certificate,
             commands::create_credential,
             commands::update_credential,
             commands::update_credential_data,

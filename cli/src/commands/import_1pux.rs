@@ -108,7 +108,7 @@ fn print_plan(plan: &ImportPlan) {
             );
         }
     }
-    println!("  Note: attachments (files/) are not imported in this release.");
+    println!("  Only mapped fields are imported. Review custom fields, attachments and password history separately.");
 }
 
 #[cfg(test)]

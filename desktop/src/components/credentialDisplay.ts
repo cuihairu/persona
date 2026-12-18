@@ -22,10 +22,14 @@ export const getCredentialIcon = (type: string) => {
     case 'CryptoWallet':
       return WalletIcon;
     case 'SshKey':
+    case 'Database':
     case 'ServerConfig':
       return ServerIcon;
+    case 'BankAccount':
     case 'BankCard':
       return CreditCardIcon;
+    case 'Passport':
+    case 'DriverLicense':
     case 'Identity':
       return UserIcon;
     case 'SoftwareLicense':

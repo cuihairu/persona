@@ -25,7 +25,7 @@
 ## 里程碑 4 —— 1Password 对齐（当前焦点）
 
 - [x] Passkey（WebAuthn）：存储模型 + 自动填充 —— 设计见 `PASSKEYS_DESIGN.md`（P1 core/CLI 完成，含 `passkey self-test`，P2 浏览器拦截完成，含 webauthn.io/GitHub 真站互操作，P3 桌面完成 —— PasskeyPanel 列表/详情/删除 + 审批门禁 + 重认证/生物识别接线 + 域名策略；P4.1 provider 协议 + P4.4 provider 审计元数据 2026-09-24 完成。剩余：P4.2/P4.3 OS provider 需要 macOS/Windows 实机（已登记为缺口，与 OS 自动填充 #13 同一阻塞），P4.5 CXF 按设计押后到标准定稿）
-- [x] 1Password 迁移：1PUX 导入 —— core 内的 parser + 纯导入规划器（`import_1pux`）、`persona import-1pux --dry-run` 计划预览（per-vault identities、Login/API Credential/SSH Key 映射、TOTP 拆为专用凭据、未映射类别/归档条目/附件的跳过报告）
+- [x] 1Password 迁移：1PUX 导入 —— core 内的 parser + 纯导入规划器（`import_1pux`）、`persona import-1pux --dry-run` 计划预览（per-vault identities、[20 类来源条目映射](credential-categories.zh.md)、TOTP 拆为专用凭据、未映射类别/归档条目/附件的跳过报告）
 - [x] Watchtower 级健康检查：规则引擎（弱/重复/过期/陈旧；core + CLI + 桌面命令层，仅元数据报告）
 - [x] Watchtower：桌面 UI 面板（扫描 + 可选 HIBP 泄露检查；按严重度分组的仅元数据报告）
 - [x] Watchtower：经 HIBP k-匿名做泄露检查（离线 BreachChecker 接缝；`persona watchtower --check-breaches` + 桌面 `health_scan` flag；只发送 5 字符哈希前缀出机器，网络故障降级为离线规则）

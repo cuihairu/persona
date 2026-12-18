@@ -56,7 +56,7 @@ impl PersonaService {
                 continue;
             }
 
-            // Expiry rules (no decryption needed)
+            // Expiry rules read only the decrypted payload.
             let data = match self.decrypt_credential(credential) {
                 Ok(data) => data,
                 // A credential that fails to decrypt is reported but must
@@ -84,6 +84,29 @@ impl PersonaService {
                         config.expiry_warning_days,
                     ) {
                         push_issue(credential, kind);
+                    }
+                }
+                CredentialData::Raw(bytes) => {
+                    if let Some(template) = crate::credential_templates::Template::decode(bytes) {
+                        let issue = if template.category == "Certificate" {
+                            template
+                                .expires_at
+                                .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+                                .and_then(|end| {
+                                    crate::health::check_expiry(
+                                        end,
+                                        now,
+                                        config.expiry_warning_days,
+                                    )
+                                })
+                        } else {
+                            template.values.get("expiry").and_then(|s| {
+                                crate::health::check_text_expiry(s, now, config.expiry_warning_days)
+                            })
+                        };
+                        if let Some(kind) = issue {
+                            push_issue(credential, kind);
+                        }
                     }
                 }
                 CredentialData::SoftwareLicense(lic) => {
