@@ -426,3 +426,65 @@ fn login_urls_fall_back_to_overview_url() {
     // Neither item produced secondary URLs.
     assert!(!by_name("NoUrls").metadata.contains_key("alt_urls"));
 }
+
+#[test]
+fn templates_import_real_wrapped_fields_and_keep_secrets_out_of_metadata() {
+    let plan = plan_from_items(json!([
+        {"uuid":"1","categoryUuid":"003","overview":{"title":"Note"},"details":{"notesPlain":"private note"}},
+        {"uuid":"2","categoryUuid":"109","overview":{"title":"Router"},"details":{"sections":[{"fields":[
+          {"id":"network_name","value":{"string":"guest"}},{"id":"password","value":{"concealed":"admin"}},
+          {"id":"wireless_password","value":{"concealed":" wifi secret "}}]}]}},
+        {"uuid":"3","categoryUuid":"002","overview":{"title":"Card"},"details":{"sections":[{"fields":[
+          {"id":"ccnum","value":{"creditCardNumber":"4242"}},{"id":"expiry","value":{"monthYear":203012}}]}]}},
+        {"uuid":"4","categoryUuid":"005","overview":{"title":"Password"},"details":{"password":"private"}},
+        {"uuid":"5","categoryUuid":"102","overview":{"title":"Database"},"details":{"sections":[{"fields":[
+          {"id":"database_type","value":{"menu":"MySQL"}},{"id":"hostname","value":{"string":"localhost"}}]}]}}
+    ]));
+    assert_eq!(plan.credentials.len(), 5);
+    assert!(plan.skipped.is_empty());
+    assert!(plan.credentials[0].notes.is_none());
+    let CredentialData::Raw(bytes) = &plan.credentials[1].credential_data else {
+        panic!()
+    };
+    let template = crate::credential_templates::Template::decode(bytes).unwrap();
+    assert_eq!(template.secret("password"), Some(" wifi secret "));
+    assert_eq!(template.secret("admin_password"), Some("admin"));
+    assert!(!template.public_values().contains_key("password"));
+    let CredentialData::BankCard(card) = &plan.credentials[2].credential_data else {
+        panic!()
+    };
+    assert_eq!(card.expiry_date, "12/30");
+    assert_eq!(plan.credentials[4].credential_type.to_string(), "Database");
+}
+
+#[test]
+fn additional_categories_match_the_desktop_registry() {
+    let cases = [
+        ("004", "Identity", "firstname|lastname"),
+        ("100", "SoftwareLicense", "reg_code"),
+        ("101", "BankAccount", "bank|accountNo"),
+        ("103", "DriverLicense", "number"),
+        ("104", "OutdoorLicense", "number"),
+        ("105", "Membership", "group"),
+        ("106", "Passport", "number"),
+        ("107", "RewardProgram", "company"),
+        ("108", "SocialSecurity", "ssn"),
+        ("110", "ServerConfig", "hostname|protocol|port"),
+        ("111", "EmailAccount", "pop_username"),
+        ("113", "MedicalRecord", "reason"),
+    ];
+    for (code, kind, names) in cases {
+        let fields: Vec<_> = names
+            .split('|')
+            .map(|id| {
+                json!({
+                    "id":id,"value":{"string": if id=="port" {"22"} else {"fixture"}}
+                })
+            })
+            .collect();
+        let plan = plan_from_items(json!([{"uuid":"x","categoryUuid":code,
+           "details":{"sections":[{"fields":fields}]}}]));
+        assert_eq!(plan.credentials.len(), 1, "{kind}");
+        assert_eq!(plan.credentials[0].credential_type.to_string(), kind);
+    }
+}

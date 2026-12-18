@@ -14,6 +14,9 @@ import { personaAPI } from '@/utils/api';
 import ReauthModal from './ReauthModal';
 import { credentialTypeLabel, securityLevelLabel } from './credentialDisplay';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
+import { CATEGORY_NODES } from './sidebarNav';
+import { fieldsFor } from './createCredential/templates';
+import { TemplateFields } from './createCredential/TemplateFields';
 import CredentialFieldsSection from './createCredential/CredentialFieldsSection';
 import CustomFieldsEditor from './createCredential/CustomFieldsEditor';
 import {
@@ -44,7 +47,8 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
     generatePassword,
     isLoading,
   } = usePersonaService();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [loadedKind, setLoadedKind] = useState<string>();
   const reauth = useReauth();
   const isEditMode = !!editCredential;
   // Esc closes: yields to a stacked REAUTH dialog on top; no escape mid-submit (closing in a half-submitted state looks jarring)
@@ -151,12 +155,13 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
     setCustomFieldsError(null);
     setCustomFieldsDirty(false);
     setRevealedFieldIds(new Set());
+    setLoadedKind(editCredential?.data?.credential_type);
     if (editCredential) {
       const c = editCredential.credential;
       const payload = editCredential.data;
       // GameToken rides on the TwoFactor type (a creation convention); restore the form type from the payload variant
       let formType = c.credential_type as CredentialType;
-      if (formType === 'TwoFactor' && payload?.credential_type === 'GameToken') {
+      if (['TwoFactor','GameAccount'].includes(formType) && payload?.credential_type === 'GameToken') {
         formType = 'GameToken';
       }
       setFormData({
@@ -185,6 +190,10 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
           if (cancelled) return;
           setHydrating(false);
           if (fetched?.data) {
+            if (fetched.credential_type === 'GameToken' && ['TwoFactor', 'GameAccount'].includes(c.credential_type)) {
+              setFormData(old => ({ ...old, credential_type: 'GameToken' }));
+            }
+            setLoadedKind(fetched.credential_type);
             setCredentialData({ ...(fetched.data as Record<string, unknown>) });
           }
         });
@@ -315,9 +324,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
       if (!meta) return; // Metadata failed: keep the dialog open, the error is already toasted
 
       // ---- Payload editing: only for types with dedicated form fields ----
-      // Types without dedicated fields (BankCard/ServerConfig/Certificate/GameAccount
-      // etc.) would encode an empty Raw on submit — blindly overwriting the existing
-      // ciphertext — so those types only edit metadata.
+      // Legacy raw records and unavailable payloads must never be overwritten.
       const typesWithPayloadFields: CredentialType[] = [
         'Password',
         'TwoFactor',
@@ -329,7 +336,8 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
         'SshKey',
         'ApiKey',
       ];
-      if (!typesWithPayloadFields.includes(formData.credential_type)) {
+      if (!typesWithPayloadFields.includes(formData.credential_type) &&
+          !(fieldsFor(formData.credential_type) && loadedKind === formData.credential_type)) {
         // Custom fields hang off metadata, unrelated to the payload: types without dedicated fields still save them
         if (customFieldsDirty && !(await persistCustomFields(credentialId))) return;
         onClose();
@@ -435,10 +443,12 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
                 disabled={isEditMode}
                 data-testid="credential-type-select"
               >
-                {CREDENTIAL_TYPE_OPTIONS.map((type) => (
-                  <option key={type} value={type}>
-                    {credentialTypeLabel(t, type)}
-                  </option>
+                {CATEGORY_NODES.filter(node => node.types).map(node => (
+                  <optgroup key={node.labelKey} label={t(node.labelKey)}>
+                    {CREDENTIAL_TYPE_OPTIONS.filter(type => node.types?.includes(type)).map(type => (
+                      <option key={type} value={type}>{credentialTypeLabel(t, type)}</option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
               {isEditMode && (
@@ -486,7 +496,11 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             />
           </div>
 
-          <CredentialFieldsSection
+          {fieldsFor(formData.credential_type) ? (
+            isEditMode && loadedKind !== formData.credential_type
+              ? <p className="text-sm">{i18n.language.startsWith('zh') ? '旧版数据或内容不可用，仅编辑基本信息。' : 'Legacy or unavailable data. Only metadata can be edited.'}</p>
+              : <TemplateFields category={formData.credential_type} data={credentialData} change={setCredentialData} editing={isEditMode} />
+          ) : <CredentialFieldsSection
             credentialType={formData.credential_type}
             credentialData={credentialData}
             setCredentialData={setCredentialData}
@@ -501,7 +515,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             setShowBip39Passphrase={setShowBip39Passphrase}
             showWalletPrivateKey={showWalletPrivateKey}
             setShowWalletPrivateKey={setShowWalletPrivateKey}
-          />
+          />}
 
           <div>
             <label className="label mb-2 block">{t('detail.labels.notes')}</label>

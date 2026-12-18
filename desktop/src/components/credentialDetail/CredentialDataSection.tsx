@@ -1,6 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { DocumentDuplicateIcon, LockClosedIcon } from '@heroicons/react/24/outline';
+import { fieldsFor } from '../createCredential/templates';
+import { TemplateFields } from '../createCredential/TemplateFields';
 import RevealSecretButton from '@/components/RevealSecretButton';
 import type { Credential } from '@/types';
 
@@ -50,6 +52,9 @@ const CredentialDataSection: React.FC<{
 
   const data = credentialData.data;
 
+  if (fieldsFor(credentialData.credential_type) && credentialData.credential_type !== 'BankCard') {
+    return <TemplateFields id={credential.id} category={credentialData.credential_type} data={data} />;
+  }
   switch (credentialData.credential_type) {
     case 'Password':
       return (
@@ -392,6 +397,8 @@ const CredentialDataSection: React.FC<{
               <span className="text-sm font-mono">•••• •••• •••• {data.last4}</span>
             </div>
           )}
+          <RevealSecretButton credentialId={credential.id} field="card_number" label={t('detail.labels.cardNumber')} />
+          <RevealSecretButton credentialId={credential.id} field="cvv" label="CVV" />
           {data.expiry_date && (
             <div>
               <label className="label text-gray-600 dark:text-gray-300">Expires</label>

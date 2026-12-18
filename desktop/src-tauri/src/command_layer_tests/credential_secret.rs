@@ -401,7 +401,7 @@ fn credential_data_request_conversion_extras() {
         network: "Ethereum".to_string(),
         bip39_passphrase: None,
     };
-    match wallet.to_credential_data() {
+    match wallet.to_credential_data(None).unwrap() {
         CredentialData::CryptoWallet(w) => {
             assert_eq!(w.mnemonic_phrase.as_deref(), Some("words"));
             assert_eq!(w.private_key.as_deref(), Some("0xk"));
@@ -415,7 +415,7 @@ fn credential_data_request_conversion_extras() {
         key_type: "ed25519".to_string(),
         passphrase: Some("pp".to_string()),
     };
-    match ssh.to_credential_data() {
+    match ssh.to_credential_data(None).unwrap() {
         CredentialData::SshKey(k) => assert_eq!(k.passphrase.as_deref(), Some("pp")),
         other => panic!("wrong variant: {other:?}"),
     }
@@ -427,7 +427,7 @@ fn credential_data_request_conversion_extras() {
         permissions: vec![],
         expires_at: Some("2030-01-01T00:00:00Z".to_string()),
     };
-    match api.to_credential_data() {
+    match api.to_credential_data(None).unwrap() {
         CredentialData::ApiKey(a) => assert!(a.expires_at.is_some(), "rfc3339 parsed"),
         other => panic!("wrong variant: {other:?}"),
     }
@@ -435,7 +435,7 @@ fn credential_data_request_conversion_extras() {
     let raw = CredentialDataRequest::Raw {
         data: vec![9, 9, 9],
     };
-    match raw.to_credential_data() {
+    match raw.to_credential_data(None).unwrap() {
         CredentialData::Raw(bytes) => assert_eq!(bytes, vec![9, 9, 9]),
         other => panic!("wrong variant: {other:?}"),
     }
@@ -625,4 +625,27 @@ async fn rejected_reauth_records_a_denied_row_for_the_named_action() {
         .reason
         .as_deref()
         .is_some_and(|r| r.contains("invalid master password")));
+}
+
+#[test]
+fn template_secrets_require_explicit_field_reveal() {
+    let data = CredentialDataRequest::Template {
+        category: "Database".into(),
+        values: [
+            ("engine".into(), "Redis".into()),
+            ("host".into(), "localhost".into()),
+            ("password".into(), "hidden-value".into()),
+        ]
+        .into(),
+    }
+    .to_credential_data(None)
+    .unwrap();
+    let public = credential_data_to_json(&data);
+    assert_eq!(public["host"], "localhost");
+    assert!(!public.to_string().contains("hidden-value"));
+    assert!(extract_secret_field(&data, "raw_data").is_err());
+    assert_eq!(
+        extract_secret_field(&data, "template:password").unwrap(),
+        "hidden-value"
+    );
 }

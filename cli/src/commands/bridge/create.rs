@@ -110,7 +110,7 @@ fn type_for_data(d: &CredentialData) -> Option<CredentialType> {
         CredentialData::SshKey(_) => CredentialType::SshKey,
         CredentialData::ApiKey(_) => CredentialType::ApiKey,
         CredentialData::BankCard(_) => CredentialType::BankCard,
-        CredentialData::GameToken(_) => CredentialType::GameAccount,
+        CredentialData::GameToken(_) => CredentialType::TwoFactor,
         CredentialData::ServerConfig(_) => CredentialType::ServerConfig,
         CredentialData::TwoFactor(_) => CredentialType::TwoFactor,
         CredentialData::SecureNote(_) => CredentialType::SecureNote,

@@ -125,7 +125,7 @@ const RevealSecretButton: React.FC<RevealSecretButtonProps> = ({
     <div className="flex items-center gap-2" data-testid={`reveal-${field}`}>
       {revealed !== null ? (
         <>
-          <span className="text-sm font-mono break-all" data-testid="revealed-value">
+          <span className="text-sm font-mono break-all whitespace-pre-wrap" data-testid="revealed-value">
             {revealed}
           </span>
           {remaining !== null && remaining > 0 && (

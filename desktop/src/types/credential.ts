@@ -112,6 +112,7 @@ export type SecretField =
   | 'wallet_private_key'
   | 'wallet_mnemonic'
   | 'wallet_bip39_passphrase'
+  | 'card_number' | 'cvv' | 'server_password' | `template:${string}`
   | 'raw_data';
 
 export interface SecretReveal {
@@ -264,6 +265,7 @@ export interface UpdateCredentialDataRequest {
 }
 
 export type CredentialDataRequest =
+  | { type: 'Template'; category: string; values: Record<string, string> }
   | { type: 'Password'; password: string; email?: string; security_questions: SecurityQuestion[] }
   | { type: 'CryptoWallet'; wallet_type: string; mnemonic_phrase?: string; private_key?: string; public_key: string; address: string; network: string; bip39_passphrase?: string }
   | { type: 'SshKey'; private_key: string; public_key: string; key_type: string; passphrase?: string }
@@ -308,7 +310,7 @@ export interface SecurityQuestion {
 
 export type IdentityType = 'Personal' | 'Work' | 'Social' | 'Financial' | 'Gaming';
 
-export type CredentialType = 'Password' | 'CryptoWallet' | 'SshKey' | 'ApiKey' | 'BankCard' | 'GameAccount' | 'ServerConfig' | 'Certificate' | 'TwoFactor' | 'GameToken' | 'SecureNote' | 'Identity' | 'SoftwareLicense';
+export type CredentialType = 'WiFi' | 'EmailAccount' | 'RecoveryCodes' | 'Database' | 'BankAccount' | 'Passport' | 'DriverLicense' | 'Membership' | 'RewardProgram' | 'MedicalRecord' | 'SocialSecurity' | 'OutdoorLicense' | 'Password' | 'CryptoWallet' | 'SshKey' | 'ApiKey' | 'BankCard' | 'GameAccount' | 'ServerConfig' | 'Certificate' | 'TwoFactor' | 'GameToken' | 'SecureNote' | 'Identity' | 'SoftwareLicense';
 
 export type SecurityLevel = 'Critical' | 'High' | 'Medium' | 'Low';
 
@@ -319,6 +321,7 @@ export type SecurityLevel = 'Critical' | 'High' | 'Medium' | 'Low';
  * table and are managed by the { kind: 'passkeys' } view.
  */
 export type CredentialCategory =
+  | 'databases' | 'certificates' | 'wifi' | 'finance' | 'memberships'
   | 'passwords'
   | 'secure_notes'
   | 'api_keys'
