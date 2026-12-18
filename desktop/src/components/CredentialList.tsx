@@ -25,6 +25,7 @@ import { useFavicons } from '@/hooks/useFavicons';
 /** Filter criteria (an empty dimension = no filtering; multiple dimensions AND together) */
 export interface CredentialFilter {
   query?: string;
+  typeLabel?: (type: string) => string;
   /** Selected type set (empty = all types) */
   types?: Set<string>;
   /** Selected tag set (empty = all tags) */
@@ -37,14 +38,15 @@ export interface CredentialFilter {
 /** Filter the credential list locally (a pure function, for unit testing) */
 export const filterCredentials = (
   credentials: Credential[],
-  { query, types, tags, identityId, favoritesOnly }: CredentialFilter,
+  { query, typeLabel, types, tags, identityId, favoritesOnly }: CredentialFilter,
 ): Credential[] =>
   credentials.filter((cred) => {
     const q = (query ?? '').toLowerCase();
     const matchesQuery =
       !q ||
       cred.name.toLowerCase().includes(q) ||
-      cred.credential_type.toLowerCase().includes(q);
+      cred.credential_type.toLowerCase().includes(q) ||
+      !!typeLabel?.(cred.credential_type).toLowerCase().includes(q);
     const matchesType = !types || types.size === 0 || types.has(cred.credential_type);
     const matchesTag =
       !tags || tags.size === 0 || cred.tags.some((t) => tags.has(t));
@@ -107,7 +109,7 @@ const CredentialList: React.FC<CredentialListProps> = ({ onCreateCredential }) =
   }, [sidebarFilter]);
 
   const filteredCredentials = useMemo(() => {
-    const result = filterCredentials(credentials, { query: searchQuery, ...treeFilter });
+    const result = filterCredentials(credentials, { query: searchQuery, typeLabel: type => credentialTypeLabel(t, type), ...treeFilter });
     // "Recently used" is a sort view, not a filter: most recently accessed first, never-accessed sinks to the bottom
     if (sidebarFilter.kind !== 'recent') return result;
     return [...result].sort((a, b) => {
@@ -118,7 +120,7 @@ const CredentialList: React.FC<CredentialListProps> = ({ onCreateCredential }) =
       if (bt === null) return -1;
       return bt - at;
     });
-  }, [credentials, searchQuery, treeFilter, sidebarFilter.kind]);
+  }, [credentials, searchQuery, treeFilter, sidebarFilter.kind, t]);
 
   const handleCredentialClick = (credential: Credential) => {
     // Selection is written straight into the store (global ⌘E copy-username needs

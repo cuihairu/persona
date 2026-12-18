@@ -32,6 +32,10 @@ fn category_name(uuid: &str) -> String {
         "006" => "Document",
         "100" => "Software License",
         "101" => "Bank Account",
+        "102" => "Database",
+        "104" => "Outdoor License",
+        "111" => "Email Account",
+        "113" => "Medical Record",
         "103" => "Driver License",
         "105" => "Membership",
         "106" => "Passport",
@@ -110,6 +114,12 @@ fn plan_item(vault_uuid: &str, vault_name: &str, item: &Item, plan: &mut ImportP
         Some(CATEGORY_SSH_KEY) => map_ssh_key(vault_uuid, item, &title)
             .map(|c| (vec![c], Vec::new()))
             .map_err(|reason| (title.clone(), reason)),
+        Some(
+            code @ ("002" | "003" | "004" | "005" | "100" | "101" | "102" | "103" | "104" | "105"
+            | "106" | "107" | "108" | "109" | "110" | "111" | "113"),
+        ) => map_structured(vault_uuid, item, &title, code)
+            .map(|c| (vec![c], vec![]))
+            .map_err(|e| (title.clone(), e)),
         _ => Err((
             title.clone(),
             format!(
@@ -235,7 +245,9 @@ fn map_login(
         CredentialType::Password,
         SecurityLevel::High,
         CredentialData::Password(PasswordCredentialData {
-            password: login_designation_value(item, "password").unwrap_or_default(),
+            password: login_designation_value(item, "password")
+                .or_else(|| item.details.password.clone())
+                .unwrap_or_default(),
             email,
             security_questions: Vec::new(),
         }),
@@ -322,4 +334,174 @@ fn map_ssh_key(
             passphrase: find_section_value(item, &["passphrase"]),
         }),
     ))
+}
+
+// Match whole field IDs/titles. Substring matching can confuse a network
+// password with the router admin password, or an account number with a PIN.
+fn map_structured(
+    vault: &str,
+    item: &Item,
+    title: &str,
+    code: &str,
+) -> Result<PlannedCredential, String> {
+    use crate::credential_templates::{build, Values};
+    use crate::models::credential::{IdentityData, SecureNoteData, SoftwareLicenseData};
+    let mut shell = item_shell(vault, item, title.to_owned());
+    let field = |names: &str| -> Option<String> {
+        names.split('|').find_map(|name| {
+            item.details
+                .sections
+                .iter()
+                .flat_map(|s| &s.fields)
+                .find_map(|f| {
+                    if ![f.id.as_deref(), f.title.as_deref()]
+                        .into_iter()
+                        .flatten()
+                        .any(|label| {
+                            label.trim().eq_ignore_ascii_case(name)
+                                || label
+                                    .replace([' ', '_', '-'], "")
+                                    .eq_ignore_ascii_case(&name.replace([' ', '_', '-'], ""))
+                        })
+                    {
+                        return None;
+                    }
+                    let v = f.value.as_ref()?;
+                    let text = match v {
+                        super::FieldValue::Tagged(serde_json::Value::Object(map))
+                            if map.len() == 1 =>
+                        {
+                            let value = map.values().next()?;
+                            value
+                                .as_str()
+                                .map(str::to_owned)
+                                .or_else(|| value.as_i64().map(|n| n.to_string()))?
+                        }
+                        super::FieldValue::Number(n) => n.to_string(),
+                        _ => v.as_str().to_string(),
+                    };
+                    (!text.trim().is_empty()).then_some(text)
+                })
+        })
+    };
+    let password = || {
+        item.details
+            .password
+            .clone()
+            .filter(|p| !p.is_empty())
+            .or_else(|| login_designation_value(item, "password"))
+            .or_else(|| field("password|passwd"))
+    };
+    let missing = "empty or unsupported fields; item not supported for import";
+    let (category, data) = match code {
+        "003" => (
+            "SecureNote",
+            CredentialData::SecureNote(SecureNoteData {
+                note: shell.notes.take().ok_or(missing)?,
+            }),
+        ),
+        "005" => (
+            "Password",
+            CredentialData::Password(PasswordCredentialData {
+                password: password()
+                    .or_else(|| find_concealed_value(item))
+                    .ok_or(missing)?,
+                email: None,
+                security_questions: vec![],
+            }),
+        ),
+        "004" => {
+            let first_name = field("firstname|first name|first_name").unwrap_or_default();
+            let last_name = field("lastname|last name|last_name").unwrap_or_default();
+            if first_name.is_empty() && last_name.is_empty() {
+                return Err(missing.into());
+            }
+            (
+                "Identity",
+                CredentialData::Identity(IdentityData {
+                    first_name,
+                    last_name,
+                    username: field("username"),
+                    email: field("email|email address"),
+                    phone: field("phone|mobile|defaultphone"),
+                    birthday: field("birthdate|birthday"),
+                    address: field("address"),
+                    id_number: field("id_number|ssn"),
+                    passport_number: field("passport_number"),
+                    driver_license: field("driver_license"),
+                    tax_id: field("tax_id"),
+                    organization: field("company|organization"),
+                    job_title: field("jobtitle|job title|title"),
+                }),
+            )
+        }
+        "100" => (
+            "SoftwareLicense",
+            CredentialData::SoftwareLicense(SoftwareLicenseData {
+                license_key: field(
+                    "reg_code|registration code|license key|license_key|serial number",
+                )
+                .ok_or(missing)?,
+                version: field("version"),
+                publisher: field("publisher|developer"),
+                purchase_date: field("purchase_date|purchase date"),
+                order_number: field("order_number|order number"),
+                support_email: field("support_email|support email"),
+                download_url: field("download_url|download url"),
+                seats: field("seats").and_then(|s| s.parse().ok()),
+                valid_until: field("expiry|valid until"),
+            }),
+        ),
+        _ => {
+            let kind = match code {
+                "002" => "BankCard",
+                "101" => "BankAccount",
+                "102" => "Database",
+                "103" => "DriverLicense",
+                "104" => "OutdoorLicense",
+                "105" => "Membership",
+                "106" => "Passport",
+                "107" => "RewardProgram",
+                "108" => "SocialSecurity",
+                "109" => "WiFi",
+                "110" => "ServerConfig",
+                "111" => "EmailAccount",
+                "113" => "MedicalRecord",
+                _ => return Err(missing.into()),
+            };
+            let mut values = Values::new();
+            for (key, aliases) in crate::credential_templates::import_fields(kind) {
+                if let Some(value) = aliases.iter().find_map(|alias| field(alias)) {
+                    values.insert(key.to_owned(), value);
+                }
+            }
+            if values.is_empty() {
+                return Err(missing.into());
+            }
+            if matches!(kind, "ServerConfig" | "Database" | "EmailAccount") {
+                if let Some(v) = password() {
+                    values.entry("password".into()).or_insert(v);
+                }
+            }
+            if kind == "ServerConfig"
+                && (!values.contains_key("protocol") || !values.contains_key("port"))
+            {
+                return Err("Server requires an explicit protocol and port".into());
+            }
+            if kind == "BankCard" {
+                if let Some(exp) = values.get_mut("expiry_date") {
+                    if exp.len() == 6 && exp.bytes().all(|b| b.is_ascii_digit()) {
+                        *exp = format!("{}/{}", &exp[4..], &exp[2..4]);
+                    }
+                }
+            }
+            (kind, build(kind, values, None)?)
+        }
+    };
+    let security = if matches!(category, "BankCard" | "BankAccount" | "SocialSecurity") {
+        SecurityLevel::Critical
+    } else {
+        SecurityLevel::High
+    };
+    Ok(finish_credential(shell, category.parse()?, security, data))
 }

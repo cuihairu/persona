@@ -82,12 +82,17 @@ export const ALL_ITEMS_FILTER: SidebarFilter = { kind: 'all' };
 
 /** Category → credential types (1Password's category semantics: one category aggregates several item types) */
 export const CATEGORY_TYPES: Record<CredentialCategory, string[]> = {
-  passwords: ['Password'],
+  passwords: ['Password', 'EmailAccount', 'RecoveryCodes'],
+  databases: ['Database', 'ServerConfig'],
+  certificates: ['Certificate'],
+  wifi: ['WiFi'],
+  finance: ['BankCard', 'BankAccount'],
+  memberships: ['Membership', 'RewardProgram'],
   secure_notes: ['SecureNote'],
-  api_keys: ['ApiKey', 'Certificate'],
-  ssh_keys: ['SshKey', 'ServerConfig'],
+  api_keys: ['ApiKey'],
+  ssh_keys: ['SshKey'],
   software_licenses: ['SoftwareLicense'],
-  identity_documents: ['Identity', 'BankCard'],
+  identity_documents: ['Identity', 'Passport', 'DriverLicense', 'SocialSecurity', 'MedicalRecord', 'OutdoorLicense'],
   crypto_wallets: ['CryptoWallet'],
   game_tokens: ['TwoFactor', 'GameToken', 'GameAccount'],
 };
@@ -136,6 +141,11 @@ export const CATEGORY_NODES: NavNode[] = [
     flag: 'ssh_agent',
     types: CATEGORY_TYPES.ssh_keys,
   },
+  { filter: { kind: 'category', value: 'databases' }, labelKey: 'sidebar.category.databases', icon: ServerIcon, types: CATEGORY_TYPES.databases },
+  { filter: { kind: 'category', value: 'certificates' }, labelKey: 'sidebar.category.certificates', icon: IdentificationIcon, types: CATEGORY_TYPES.certificates },
+  { filter: { kind: 'category', value: 'wifi' }, labelKey: 'sidebar.category.wifi', icon: DevicePhoneMobileIcon, types: CATEGORY_TYPES.wifi },
+  { filter: { kind: 'category', value: 'finance' }, labelKey: 'sidebar.category.finance', icon: BanknotesIcon, types: CATEGORY_TYPES.finance },
+  { filter: { kind: 'category', value: 'memberships' }, labelKey: 'sidebar.category.memberships', icon: CreditCardIcon, types: CATEGORY_TYPES.memberships },
   {
     filter: { kind: 'category', value: 'software_licenses' },
     labelKey: 'sidebar.category.softwareLicenses',

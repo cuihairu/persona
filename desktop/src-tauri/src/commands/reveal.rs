@@ -44,7 +44,20 @@ pub(crate) fn extract_secret_field(
             .token
             .clone()
             .ok_or_else(|| "This API credential has no stored token".to_string()),
+        (CredentialData::BankCard(card), "card_number") => Ok(card.card_number.clone()),
+        (CredentialData::BankCard(card), "cvv") => Ok(card.cvv.clone()),
+        (CredentialData::ServerConfig(server), "server_password") => {
+            server.password.clone().ok_or("No stored password".into())
+        }
+        (CredentialData::Raw(raw), name) if name.starts_with("template:") => {
+            persona_core::credential_templates::Template::decode(raw)
+                .and_then(|v| v.secret(&name[9..]).map(str::to_owned))
+                .ok_or("Field unavailable".into())
+        }
         (CredentialData::Raw(raw), "raw_data") => {
+            if persona_core::credential_templates::Template::decode(raw).is_some() {
+                return Err("Use a specific template field".into());
+            }
             String::from_utf8(raw.clone()).map_err(|_| "Raw data is not valid UTF-8".to_string())
         }
         _ => Err(format!(
