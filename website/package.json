@@ -16,10 +16,10 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@umijs/plugins": "^4.7.45",
+    "@umijs/plugins": "^4.7.46",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "umi": "^4.7.45"
+    "umi": "^4.7.46"
   }
 }
