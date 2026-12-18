@@ -46,13 +46,13 @@ export function openInlineMenu(
         },
         mount: mountPersonaUi(document).root,
         fieldEl: input,
-        onPick: (suggestion) => {
+        onPick: (suggestion, userGesture) => {
             if ((suggestion.credential_type ?? 'password') === 'totp') {
-                void maybeRememberDefault('totp', suggestion.item_id);
-                void requestTotp(suggestion.item_id, input);
+                if (userGesture) void maybeRememberDefault('totp', suggestion.item_id);
+                void requestTotp(suggestion.item_id, input, userGesture);
             } else {
-                void maybeRememberDefault('password', suggestion.item_id);
-                void requestFill(suggestion.item_id, input);
+                if (userGesture) void maybeRememberDefault('password', suggestion.item_id);
+                void requestFill(suggestion.item_id, input, userGesture);
             }
         }
     });

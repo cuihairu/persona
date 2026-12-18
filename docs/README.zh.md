@@ -21,6 +21,8 @@
 
 ## 架构
 
+- [密码箱与自动化分层](./design/identity-automation.zh.md) — 凭据管理、授权接口与 SSH、模型客户端、浏览器填写的职责
+
 - [STORAGE_AND_SYNC](https://github.com/cuihairu/persona/blob/main/docs/STORAGE_AND_SYNC.md) – 存储与同步模式用户指南（纯本地 / 自托管 Persona Server / 端到端加密凭据同步（含双设备演示脚本）/ 网盘冷备；备份恢复实操与故障后果）
 - [CLIENT_COMMUNICATION_ARCHITECTURE](https://github.com/cuihairu/persona/blob/main/docs/CLIENT_COMMUNICATION_ARCHITECTURE.md) – 统一客户端通信架构（CLI/桌面/浏览器/Agent 共用同一本地服务/IPC 协议）
 - [LOCAL_SERVICE](https://github.com/cuihairu/persona/blob/main/docs/LOCAL_SERVICE.md) – 本地服务、IPC 传输（Unix Socket 优先）与三种存储/同步模式（纯本地 / 自托管云 / Persona 服务器辅助）

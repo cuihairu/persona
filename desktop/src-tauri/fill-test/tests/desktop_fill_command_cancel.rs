@@ -82,8 +82,9 @@ fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
         auto_lock_registered: AtomicBool::new(false),
         passkey_server_started: AtomicBool::new(false),
         passkey_server_shutdown: tokio::sync::Mutex::new(None),
-        ssh_approvals: Arc::new(Mutex::new(HashMap::new())),
-        passkey_approvals: Arc::new(Mutex::new(HashMap::new())),
+        ssh_approval_server_started: AtomicBool::new(false),
+        ssh_approval_server_shutdown: tokio::sync::Mutex::new(None),
+        approvals: persona_desktop::approval::ApprovalRegistry::new(),
         sync_emitter: tokio::sync::Mutex::new(None),
         // CI/headless has no secret service — tests always use the in-memory fake
         token_store: Arc::new(InMemoryTokenStore::default()),

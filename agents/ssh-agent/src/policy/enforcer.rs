@@ -7,7 +7,7 @@
 
 use crate::is_host_in_known_hosts;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -18,6 +18,7 @@ use super::model::{HostPolicy, SigningPolicy};
 pub struct PolicyEnforcer {
     pub(super) policy: SigningPolicy,
     pub(super) state: PolicyState,
+    policy_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -26,6 +27,9 @@ pub(super) struct PolicyState {
     pub(super) signature_timestamps: Vec<Instant>,
     pub(super) key_usage: HashMap<Uuid, KeyUsageState>,
     pub(super) host_usage: HashMap<String, HostUsageState>,
+    /// A removed binding must not silently turn a cached key into an
+    /// unrestricted key. Rebinding explicitly clears this tombstone.
+    pub(super) invalidated_bindings: HashSet<Uuid>,
 }
 
 #[derive(Debug)]
@@ -48,14 +52,18 @@ impl PolicyEnforcer {
         Self {
             policy,
             state: PolicyState::default(),
+            policy_path: None,
         }
     }
 
     /// Load policy from file
     pub fn from_file<P: AsRef<std::path::Path>>(path: P) -> Result<Self> {
+        let path = path.as_ref();
         let content = std::fs::read_to_string(path)?;
         let policy: SigningPolicy = toml::from_str(&content)?;
-        Ok(Self::new(policy))
+        let mut enforcer = Self::new(policy);
+        enforcer.policy_path = Some(path.to_path_buf());
+        Ok(enforcer)
     }
 
     /// Load policy from environment or use defaults
@@ -65,7 +73,7 @@ impl PolicyEnforcer {
             .map(PathBuf::from)
             .or_else(|| dirs::home_dir().map(|h| h.join(".persona").join("agent-policy.toml")));
 
-        if let Some(path) = policy_path {
+        if let Some(path) = policy_path.as_ref() {
             if path.exists() {
                 if let Ok(enforcer) = Self::from_file(&path) {
                     tracing::info!("Loaded policy from {}", path.display());
@@ -94,8 +102,84 @@ impl PolicyEnforcer {
             .map(|v| v == "1" || v.to_lowercase() == "true")
             .unwrap_or(false);
 
-        Self::new(policy)
+        let mut enforcer = Self::new(policy);
+        enforcer.policy_path = policy_path.filter(|path| path.exists());
+        enforcer
     }
+
+    /// Refresh only vault-key bindings from the current policy file. Keeping
+    /// this separate from usage state lets each request invalidate stale
+    /// identity/target bindings without resetting rate limits.
+    pub fn refresh_key_bindings(&mut self) -> Result<()> {
+        let Some(path) = self.policy_path.as_ref() else {
+            return Ok(());
+        };
+        if !path.exists() {
+            anyhow::bail!("SSH Agent policy file disappeared; key bindings are invalidated");
+        }
+        let content = std::fs::read_to_string(path)?;
+        let policy: SigningPolicy = toml::from_str(&content)?;
+        let previous: HashSet<Uuid> = self
+            .policy
+            .key_bindings
+            .keys()
+            .filter_map(|id| Uuid::parse_str(id).ok())
+            .collect();
+        let current: HashSet<Uuid> = policy
+            .key_bindings
+            .keys()
+            .filter_map(|id| Uuid::parse_str(id).ok())
+            .collect();
+        for removed in previous.difference(&current) {
+            self.state.invalidated_bindings.insert(*removed);
+        }
+        for rebound in &current {
+            self.state.invalidated_bindings.remove(rebound);
+        }
+        self.policy.key_bindings = policy.key_bindings;
+        Ok(())
+    }
+
+    /// Check the identity half of a binding when the agent advertises keys.
+    pub fn key_identity_binding_matches(&self, credential_id: &Uuid, identity_id: &Uuid) -> bool {
+        if self.state.invalidated_bindings.contains(credential_id) {
+            return false;
+        }
+        let Some(binding) = self.policy.key_bindings.get(&credential_id.to_string()) else {
+            return true;
+        };
+        Uuid::parse_str(&binding.identity_id).is_ok_and(|bound| bound == *identity_id)
+    }
+
+    /// Check the identity and exact target halves of a binding before use.
+    pub fn key_target_binding_matches(
+        &self,
+        credential_id: &Uuid,
+        identity_id: &Uuid,
+        hostname: Option<&str>,
+    ) -> bool {
+        if self.state.invalidated_bindings.contains(credential_id) {
+            return false;
+        }
+        let Some(binding) = self.policy.key_bindings.get(&credential_id.to_string()) else {
+            return true;
+        };
+        Uuid::parse_str(&binding.identity_id).is_ok_and(|bound| bound == *identity_id)
+            && hostname.is_some_and(|host| host.eq_ignore_ascii_case(&binding.target_host))
+    }
+
+    /// Read the current vault reference for a key after binding invalidation
+    /// has been checked by the caller.
+    pub fn key_binding_for(&self, credential_id: &Uuid) -> Option<super::SshKeyBinding> {
+        if self.state.invalidated_bindings.contains(credential_id) {
+            return None;
+        }
+        self.policy
+            .key_bindings
+            .get(&credential_id.to_string())
+            .cloned()
+    }
+
 
     /// Host-side override for the `PERSONA_AGENT_REQUIRE_CONFIRM` env var.
     /// Desktop apps run the agent in-process and inject policy through

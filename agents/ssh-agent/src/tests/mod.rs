@@ -286,4 +286,6 @@ mod core;
 mod keys;
 mod pem;
 mod protocol;
+#[cfg(windows)]
+mod openssh;
 mod sign;

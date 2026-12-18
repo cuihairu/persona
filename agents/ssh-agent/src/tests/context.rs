@@ -99,3 +99,29 @@ fn current_target_host_skips_invalid_tokens_and_blank_hints() {
     std::env::set_var("SSH_CONNECTION", "9.9.9.9 1 2");
     assert_eq!(current_target_host().as_deref(), Some("9.9.9.9"));
 }
+
+#[test]
+fn known_hosts_matches_literal_non_default_port_target() {
+    let _guard = env_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let known_hosts = dir.path().join("known_hosts");
+    let (public_line, key_blob) = openssh_pub_line([37u8; 32]);
+    let port = 22443;
+    std::fs::write(
+        &known_hosts,
+        format!("[git.example.test]:{port} {public_line}\n"),
+    )
+    .unwrap();
+    std::env::set_var("PERSONA_KNOWN_HOSTS_FILE", &known_hosts);
+
+    assert!(host_key_matches_known_hosts(
+        &format!("[git.example.test]:{port}"),
+        &key_blob
+    ));
+    assert!(!host_key_matches_known_hosts(
+        "[git.example.test]:22444",
+        &key_blob
+    ));
+
+    std::env::remove_var("PERSONA_KNOWN_HOSTS_FILE");
+}

@@ -6,6 +6,17 @@ pub struct SshArgs {
     pub(crate) command: SshSubcommand,
 }
 
+impl SshArgs {
+    /// Whether this command needs a workspace/vault. Config reads standalone TOML files.
+    pub(crate) fn requires_workspace(&self) -> bool {
+        #[cfg(feature = "automation")]
+        if matches!(&self.command, SshSubcommand::Config(_)) {
+            return false;
+        }
+        true
+    }
+}
+
 #[derive(Subcommand, Debug)]
 pub enum SshSubcommand {
     /// Generate a new SSH key and store it in the vault
@@ -112,6 +123,9 @@ pub enum SshSubcommand {
     },
     /// Stop persona-ssh-agent
     StopAgent,
+    /// Manage generated SSH client config from shared templates and machine-specific facts
+    #[cfg(feature = "automation")]
+    Config(crate::commands::ssh_config::ConfigArgs),
     /// Sign a file with a vault SSH key (SSHSIG, `ssh-keygen -Y sign` wire
     /// format) — powers git commit signing via the `persona-ssh-sign` shim
     /// (see main.rs); can also be used directly

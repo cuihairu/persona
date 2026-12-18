@@ -46,6 +46,13 @@ require_confirm = true
 max_uses_per_day = 10
 # No time restriction
 
+# Optional explicit binding. It stores only references, never public or
+# private key material. The target is matched exactly when signing; changing
+# this table invalidates the previous target without restarting the agent.
+[key_bindings."12345678-1234-5678-1234-567812345678"]
+identity_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+target_host = "github.com"
+
 # Per-host policies
 # Hosts support glob patterns.
 # NOTE: also a map-of-table — the table key IS the hostname pattern.

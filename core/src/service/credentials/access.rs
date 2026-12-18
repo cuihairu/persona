@@ -1,6 +1,36 @@
 use super::*;
 
 impl PersonaService {
+    /// Check the live vault rows for a cached SSH Agent key reference.
+    /// Agents keep signing material in memory, so they must revalidate both
+    /// the credential and owning identity before advertising or using a key.
+    pub async fn ssh_key_reference_is_active_on(
+        db: &Database,
+        identity_id: &Uuid,
+        credential_id: &Uuid,
+    ) -> Result<bool> {
+        let row = sqlx::query(
+            "SELECT c.identity_id, c.credential_type, c.is_active AS credential_active, \
+             i.is_active AS identity_active FROM credentials c \
+             JOIN identities i ON i.id = c.identity_id WHERE c.id = ?",
+        )
+        .bind(credential_id.to_string())
+        .fetch_optional(db.pool())
+        .await
+        .map_err(|err| PersonaError::Database(err.to_string()))?;
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        let credential_identity_id: String = row.get("identity_id");
+        let credential_type: String = row.get("credential_type");
+        let credential_active: bool = row.get("credential_active");
+        let identity_active: bool = row.get("identity_active");
+        Ok(credential_identity_id == identity_id.to_string()
+            && credential_type == CredentialType::SshKey.to_string()
+            && credential_active
+            && identity_active)
+    }
+
     /// Decrypt and get credential data
     pub async fn get_credential_data(
         &self,
@@ -34,6 +64,9 @@ impl PersonaService {
             Some(cred) => cred,
             None => return Ok(None),
         };
+        if !credential.is_active {
+            return Ok(None);
+        }
         // Root-secret independent unlock (`V1-SEC-005`): Critical-tier
         // material stays sealed until the layer is lifted — fail-closed for
         // every principal, before the ruling and any decryption.
@@ -95,6 +128,12 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
+        if !credential.is_active {
+            return Err(PersonaError::NotFound(format!(
+                "credential {credential_id} not found"
+            ))
+            .into());
+        }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
         // fires before the policy knobs and the ruling.
@@ -180,6 +219,12 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
+        if !credential.is_active {
+            return Err(PersonaError::NotFound(format!(
+                "credential {credential_id} not found"
+            ))
+            .into());
+        }
         let tier = ProtectionTier::for_level(&credential.security_level);
         // Root-secret independent unlock (`V1-SEC-005`): the layer gate
         // fires before the policy knobs and the ruling.

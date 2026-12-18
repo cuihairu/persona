@@ -37,8 +37,7 @@ async fn pem_rsa_credential_loads_and_signs_rsa_sha2() {
     // Independent referee: rebuild the rsa public key from the PEM's n/e and
     // verify
     let kp = key.key_data().rsa().unwrap();
-    let to_uint =
-        |m: &ssh_key::Mpint| rsa::BoxedUint::from_be_slice_vartime(m.as_positive_bytes().unwrap());
+    let to_uint = |m: &ssh_key::Mpint| rsa::BoxedUint::from_be_slice_vartime(m.as_bytes());
     let rsa_public =
         rsa::PublicKey::new(to_uint(kp.public().n()), to_uint(kp.public().e())).unwrap();
 

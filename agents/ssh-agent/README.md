@@ -95,7 +95,26 @@ enabled = true
 allowed_keys = []
 require_confirm = true
 max_connections_per_hour = 20
+
+# Optional binding: credential UUID is the table key; only identity and
+# target references are stored here, never key material.
+[key_bindings."<credential-uuid>"]
+identity_id = "<identity-uuid>"
+target_host = "git.example.com"
 ```
+
+The agent re-reads these bindings before advertising a public key and before
+each signature. A signature requires the bound identity and exact target host
+to match. Removing a binding invalidates the cached key instead of widening it
+to unrestricted use; a missing or invalid policy file also fails closed. The
+vault is checked on each request to ensure the credential still belongs to the
+identity and both records remain active.
+
+OpenSSH's identities and signing messages do not carry the destination host.
+The current target lookup uses the agent process environment, so a host binding
+is only enforceable when the launcher supplies a trustworthy per-target
+context. A host-specific agent/socket router is still needed for transparent
+per-host enforcement with a shared OpenSSH agent.
 
 ## Environment Variables
 

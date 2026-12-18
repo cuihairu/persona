@@ -297,9 +297,10 @@ async fn bridge_request_fill_success_and_error_branches() {
         .unwrap();
     drop(db);
 
-    // With the gesture requirement disabled, a gestureless fill passes.
+    // Disabling the bridge gesture policy does not bypass the vault's
+    // re-authentication gate for a high-security credential.
     std::env::set_var("PERSONA_BRIDGE_REQUIRE_GESTURE", "0");
-    let resp = handle_request(
+    let err = handle_request(
         &db_path,
         &state_dir,
         request(
@@ -311,11 +312,10 @@ async fn bridge_request_fill_success_and_error_branches() {
         ),
     )
     .await
-    .unwrap();
+    .expect_err("high-security credentials still require re-authentication");
     assert!(
-        resp.ok,
-        "gestureless fill must pass when requirement disabled: {:?}",
-        resp.error
+        err.to_string().contains("Re-authentication required"),
+        "got: {err}"
     );
 
     std::env::set_var("PERSONA_BRIDGE_REQUIRE_GESTURE", "1");

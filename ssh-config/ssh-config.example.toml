@@ -1,0 +1,87 @@
+# Persona SSH config source — example.
+#
+# Shared across machines: commit this. Each machine renders its own concrete
+# ~/.ssh/config snippet with `persona ssh config enable`.
+#
+# Render (preview):  persona ssh config render
+# Apply:             persona ssh config enable
+# Override paths:    --source <path> --machine <path>
+
+# ── Global Host * settings ──────────────────────────────────────────────────
+[defaults]
+ServerAliveInterval = 120
+ServerAliveCountMax = 3
+ConnectTimeout = 10
+AddKeysToAgent = true
+IdentitiesOnly = true
+Compression = true
+ControlMaster = "auto"
+ControlPath = "~/.ssh/cm/%C"
+ControlPersist = "10m"
+
+# ── Variables (machine file overrides these per machine) ────────────────────
+[vars]
+key_dir = "~/.ssh/keys"
+
+# ── Templates (inheritable, not directly connectable) ───────────────────────
+[[templates]]
+name = "linux-box"
+User = "root"
+Port = 22
+IdentityFile = ["{{ vars.key_dir }}/id_ed25519"]
+
+[[templates]]
+name = "cloudflare-tunnel"
+# Tunnel hostname is per-host; each machine provides it as a hostvar.
+ProxyCommand = "/usr/local/bin/cloudflared access ssh --hostname {{ hostvars.self.tunnel_host }}"
+
+# ── Hosts ───────────────────────────────────────────────────────────────────
+[[hosts]]
+name = "dev"
+HostName = "203.0.113.10"
+inherits = ["linux-box"]
+
+[[hosts]]
+name = "home-pve"
+# Address is machine-specific (LAN at home, something else elsewhere) -> hostvars.
+HostName = "{{ hostvars.self.ip }}"
+inherits = ["linux-box"]
+
+[[hosts]]
+name = "gitlab-tunneled"
+inherits = ["cloudflare-tunnel"]
+User = "root"
+# The corresponding [hostvars.gitlab-tunneled] value is in ssh-machine.toml.
+# Reach this host via a single jump host (L2 single-hop ProxyJump).
+gateways = ["home-jump"]
+
+[[hosts]]
+name = "github"
+HostName = "github.com"
+User = "git"
+IdentityFile = ["{{ vars.key_dir }}/github"]
+aliases = ["gh"]
+
+
+# ── Per-machine file: ~/.persona/ssh-machine.toml ───────────────────────────
+# Not committed (or kept on a per-machine branch). Example:
+#
+#   [machine]
+#   id = "win-desk"
+#   os = "windows"
+#   has_cloudflared = false
+#
+#   [vars]
+#   key_dir = "~/.ssh/keys"          # override the shared default if needed
+#
+#   [hostvars.home-pve]
+#   ip = "192.0.2.9"             # this machine can reach home-pve here
+#
+#   [hostvars.coding]
+#   ip = "192.0.2.10"
+#
+#   [hostvars.gitlab-tunneled]
+#   tunnel_host = "gitlab-ssh.example.com"
+#
+#   [overrides.dev]
+#   Port = 2222                      # per-host keyword override (highest precedence)

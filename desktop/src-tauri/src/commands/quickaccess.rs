@@ -358,96 +358,66 @@ pub async fn desktop_fill_credential(
         Ok(u) => u,
         Err(_) => return Ok(ApiResponse::error("Invalid UUID format".to_string())),
     };
-    let service_guard = state.service.lock().await;
-    let Some(service) = service_guard.as_ref() else {
-        return Ok(ApiResponse::error("Service not initialized".to_string()));
-    };
-    // Fill is its own ruling (`V1-AUTHZ-007`): the same `Use` gate the bridge
-    // `request_fill` command runs, so one resource policy constrains both
-    // faces. The desktop target-snapshot validation stays below.
-    if let Err(e) = service
-        .ensure_credential_fill_allowed_as(
-            &persona_core::authz::AuthzPrincipal::LocalSession,
-            persona_core::authz::AuthzContext::LOCAL,
-            &uuid,
-        )
-        .await
-    {
-        let (code, msg) = map_persona_error(&e);
-        return Ok(ApiResponse::error_maybe_coded(
-            code,
-            format!("Fill denied: {msg}"),
-        ));
-    }
-    // Username goes through metadata (low sensitivity), the password through the
-    // decryption path (the same audit surface as reveal)
-    let credential = match service.get_credential(&uuid).await {
-        Ok(Some(c)) => c,
-        Ok(None) => return Ok(ApiResponse::error("Credential not found".to_string())),
-        Err(e) => {
-            let (code, msg) = map_persona_error(&e);
-            return Ok(ApiResponse::error_maybe_coded(code, msg));
-        }
-    };
-    let data = match service.get_credential_data(&uuid).await {
-        Ok(Some(d)) => d,
-        Ok(None) => return Ok(ApiResponse::error("Credential not found".to_string())),
-        Err(e) => {
-            let (code, msg) = map_persona_error(&e);
-            return Ok(ApiResponse::error_maybe_coded(code, msg));
-        }
-    };
-    let password = match extract_secret_field(&data, "password") {
-        Ok(p) => p,
-        Err(msg) => {
-            return Ok(ApiResponse::error(format!(
-                "Desktop fill supports password credentials only: {msg}"
-            )))
-        }
-    };
-    let username = credential.username.unwrap_or_default();
-
-    // Confirmation binds to a specific snapshot (P1 tightening): decryption is
-    // an in-flight window — during it the popover may be re-summoned and capture
-    // a different target, or may have collapsed and cleared the slot. Under the
-    // lock, bind to the snapshot carried by the request and then clone (the
-    // injection is a slow FFI call, executed outside the lock; the injection
-    // target is therefore exactly the confirmed snapshot, and both the
-    // fingerprint re-verification and the per-control re-verification anchor to
-    // it, not to "whatever is in the slot right now").
-    // The injection itself remains outside the lock — this closes the fourth
-    // round's cancellation boundary: before each field write inside the injection
-    // loop, `slot_recheck_for` re-checks the slot (the same semantics as the
-    // bind comparison); a cleared slot / changed target aborts the remaining
-    // writes and reports partial completion honestly (`FILL_TARGET_DISCARDED` /
-    // `FILL_TARGET_CHANGED`), never writing any credential field into a
-    // non-confirmed target.
-    let target = {
+    // Refuse stale confirmations before requesting any secret. The slot can
+    // change while awaiting the vault, so bind again before the first write.
+    let confirmed_target = || {
         let guard = state.fill_target.lock().unwrap_or_else(|p| p.into_inner());
         match crate::desktop_fill::bind_confirmed_snapshot(guard.as_ref(), snapshot_id.as_deref()) {
-            Ok(t) => t,
+            Ok(t) => Ok(t),
             Err(crate::desktop_fill::ConfirmBindRejection::SnapshotRequired) => {
-                return Ok(ApiResponse::error_maybe_coded(
+                return Err(ApiResponse::error_maybe_coded(
                     Some("FILL_TARGET_SNAPSHOT_REQUIRED".to_string()),
                     "Desktop fill confirmation must carry the snapshot id it confirmed".to_string(),
                 ));
             }
             Err(crate::desktop_fill::ConfirmBindRejection::TargetDiscarded) => {
-                return Ok(ApiResponse::error_maybe_coded(
+                return Err(ApiResponse::error_maybe_coded(
                     Some("FILL_TARGET_DISCARDED".to_string()),
                     "Confirmed fill target was discarded (floating window hidden or target cleared)"
                         .to_string(),
                 ));
             }
             Err(crate::desktop_fill::ConfirmBindRejection::TargetChanged) => {
-                return Ok(ApiResponse::error_maybe_coded(
+                return Err(ApiResponse::error_maybe_coded(
                     Some("FILL_TARGET_CHANGED".to_string()),
                     "Fill target changed after confirmation (a new window was captured); refusing to fill into the new target"
                         .to_string(),
                 ));
             }
+            Err(crate::desktop_fill::ConfirmBindRejection::ForegroundChanged) => {
+                return Err(ApiResponse::error_maybe_coded(
+                    Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
+                    "The foreground window changed; refusing to fill".to_string(),
+                ));
+            }
         }
     };
+    let target = match confirmed_target() {
+        Ok(target) => target,
+        Err(response) => return Ok(response),
+    };
+    #[cfg(target_os = "windows")]
+    if !crate::desktop_fill::win::activate_target(&target, std::process::id()) {
+        return Ok(ApiResponse::error_maybe_coded(
+            Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
+            "Could not return focus to the confirmed fill target; refusing to read or inject credentials".to_string(),
+        ));
+    }
+    let (username, password) = match super::vault_fill::password(&state, uuid).await {
+        Ok(fields) => fields,
+        Err(response) => return Ok(response),
+    };
+    let target = match confirmed_target() {
+        Ok(target) => target,
+        Err(response) => return Ok(response),
+    };
+    #[cfg(target_os = "windows")]
+    if !crate::desktop_fill::win::foreground_matches(&target) {
+        return Ok(ApiResponse::error_maybe_coded(
+            Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
+            "The foreground window changed while credential data was being read; refusing to fill".to_string(),
+        ));
+    }
     let slot_recheck =
         crate::desktop_fill::slot_recheck_for(&state.fill_target, target.snapshot_id.clone());
     let (username_filled, password_filled, target_title) = match crate::desktop_fill::execute_fill(
@@ -506,6 +476,14 @@ pub async fn desktop_fill_credential(
                         Some("FILL_TARGET_SNAPSHOT_REQUIRED".to_string()),
                         "Desktop fill confirmation must carry the snapshot id it confirmed"
                             .to_string(),
+                    ));
+                }
+                crate::desktop_fill::ConfirmBindRejection::ForegroundChanged => {
+                    return Ok(ApiResponse::error_maybe_coded(
+                        Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
+                        format!(
+                            "The foreground window changed during fill ({partial}); refusing to write remaining fields"
+                        ),
                     ));
                 }
             }

@@ -1,6 +1,57 @@
 use super::*;
 
 #[test]
+fn key_binding_reloads_and_invalidates_changed_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent-policy.toml");
+    let credential_id = Uuid::new_v4();
+    let identity_id = Uuid::new_v4();
+    let policy = |target: &str| {
+        format!(
+            "[global]\nrequire_confirm = false\n\n[key_bindings.\"{credential_id}\"]\nidentity_id = \"{identity_id}\"\ntarget_host = \"{target}\"\n"
+        )
+    };
+    std::fs::write(&path, policy("github.com")).unwrap();
+    let mut enforcer = PolicyEnforcer::from_file(&path).unwrap();
+    assert!(enforcer.key_identity_binding_matches(&credential_id, &identity_id));
+    assert!(enforcer.key_target_binding_matches(
+        &credential_id,
+        &identity_id,
+        Some("github.com")
+    ));
+    assert!(!enforcer.key_target_binding_matches(
+        &credential_id,
+        &identity_id,
+        Some("gitlab.com")
+    ));
+
+    std::fs::write(&path, policy("gitlab.com")).unwrap();
+    enforcer.refresh_key_bindings().unwrap();
+    assert!(!enforcer.key_target_binding_matches(
+        &credential_id,
+        &identity_id,
+        Some("github.com")
+    ));
+    assert!(enforcer.key_target_binding_matches(
+        &credential_id,
+        &identity_id,
+        Some("gitlab.com")
+    ));
+    assert!(!enforcer.key_identity_binding_matches(&credential_id, &Uuid::new_v4()));
+
+    std::fs::remove_file(&path).unwrap();
+    assert!(enforcer.refresh_key_bindings().is_err());
+    std::fs::write(&path, "[global]\nrequire_confirm = false\n").unwrap();
+    enforcer.refresh_key_bindings().unwrap();
+    assert!(!enforcer.key_identity_binding_matches(&credential_id, &identity_id));
+    assert!(!enforcer.key_target_binding_matches(
+        &credential_id,
+        &identity_id,
+        Some("github.com")
+    ));
+}
+
+#[test]
 fn test_key_policy_host_restrictions() {
     let mut policy = SigningPolicy::default();
     let cred_id = Uuid::new_v4();

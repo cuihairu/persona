@@ -108,6 +108,180 @@ async fn load_keys_from_persona_loads_valid_ssh_credential() {
 }
 
 #[tokio::test]
+async fn cached_ssh_key_is_hidden_and_signing_refused_after_credential_deactivation() {
+    let _guard = env_lock();
+    clear_test_key_env();
+    std::env::set_var("PERSONA_MASTER_PASSWORD", "master-pin");
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("revoked-key.db");
+    let db = persona_core::Database::from_file(&db_path).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut service = persona_core::PersonaService::new(db).await.unwrap();
+    service.initialize_user("master-pin").await.unwrap();
+    let identity_id = seed_identity_ssh_key(&mut service, "revocation-test", [61u8; 32]).await;
+    let credential_id = service
+        .get_credentials_for_identity(&identity_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+        .id;
+
+    let mut agent = Agent::default();
+    agent.load_keys_from_persona(&db_path).await.unwrap();
+    assert_eq!(agent.keys.len(), 1);
+
+    let mut credential = service
+        .get_credential(&credential_id)
+        .await
+        .unwrap()
+        .unwrap();
+    credential.is_active = false;
+    service.update_credential(&credential).await.unwrap();
+
+    let identities = agent.identities_answer().await.unwrap();
+    assert_eq!(
+        u32::from_be_bytes(identities[5..9].try_into().unwrap()),
+        0,
+        "a deactivated vault key must no longer be advertised"
+    );
+    let payload = sign_payload_for(&agent.keys[0], b"must not sign");
+    let response = agent.sign_response(&payload).await.unwrap();
+    assert_eq!(
+        response[4], 5,
+        "a deactivated cached key must be denied even if requested directly"
+    );
+
+    credential.is_active = true;
+    service.update_credential(&credential).await.unwrap();
+    let mut identity = service.get_identity(&identity_id).await.unwrap().unwrap();
+    identity.is_active = false;
+    service.update_identity(&identity).await.unwrap();
+    let identities = agent.identities_answer().await.unwrap();
+    assert_eq!(
+        u32::from_be_bytes(identities[5..9].try_into().unwrap()),
+        0,
+        "a cached key must not outlive its owning identity"
+    );
+    let response = agent.sign_response(&payload).await.unwrap();
+    assert_eq!(response[4], 5);
+
+    std::env::remove_var("PERSONA_MASTER_PASSWORD");
+}
+
+#[tokio::test]
+async fn ssh_agent_enforces_bound_identity_and_target() {
+    let _guard = env_lock();
+    clear_test_key_env();
+    std::env::remove_var("PERSONA_AGENT_TARGET_HOST");
+    std::env::remove_var("PERSONA_AGENT_TARGET_HOST_HINT");
+    std::env::remove_var("SSH_CONNECTION");
+    let (key, _) = make_ed25519_key("bound key");
+    let (host_key, _) = make_ed25519_key("github host key");
+    let host_signer = ed25519_dalek::SigningKey::from_bytes(&key_seed(&host_key));
+    use ed25519_dalek::Signer;
+    let session_id = b"github.example test session".to_vec();
+    let host_signature = host_signer.sign(&session_id);
+    let mut signature_blob = Vec::new();
+    write_ssh_string(&mut signature_blob, b"ssh-ed25519").unwrap();
+    write_ssh_string(&mut signature_blob, &host_signature.to_bytes()).unwrap();
+    let session = crate::protocol::SessionBinding {
+        host_key: host_key.public_blob.clone(),
+        session_id: session_id.clone(),
+        is_forwarding: false,
+    };
+    let mut signed_data = Vec::new();
+    write_ssh_string(&mut signed_data, &session_id).unwrap();
+    signed_data.push(50); // SSH_MSG_USERAUTH_REQUEST
+    write_ssh_string(&mut signed_data, b"git").unwrap();
+    write_ssh_string(&mut signed_data, b"ssh-connection").unwrap();
+    write_ssh_string(&mut signed_data, b"publickey-hostbound-v00@openssh.com").unwrap();
+    signed_data.push(1);
+    write_ssh_string(&mut signed_data, b"ssh-ed25519").unwrap();
+    write_ssh_string(&mut signed_data, &key.public_blob).unwrap();
+    write_ssh_string(&mut signed_data, &host_key.public_blob).unwrap();
+    let sign_payload = sign_payload_for(&key, &signed_data);
+
+    let known_hosts = tempfile::tempdir().unwrap();
+    let known_hosts_file = known_hosts.path().join("known_hosts");
+    std::fs::write(
+        &known_hosts_file,
+        format!("github.com ssh-ed25519 {}\n", BASE64.encode(&host_key.public_blob)),
+    )
+    .unwrap();
+    std::env::set_var("PERSONA_KNOWN_HOSTS_FILE", &known_hosts_file);
+    let mut policy = policy::SigningPolicy::default();
+    policy.key_bindings.insert(
+        key.credential_id.to_string(),
+        policy::SshKeyBinding {
+            identity_id: key.identity_id.to_string(),
+            target_host: "github.com".to_string(),
+        },
+    );
+    let mut agent = make_test_agent(vec![key.clone()]);
+    agent.policy = Arc::new(Mutex::new(PolicyEnforcer::new(policy)));
+
+    let identities = agent.identities_answer().await.unwrap();
+    assert_eq!(u32::from_be_bytes(identities[5..9].try_into().unwrap()), 1);
+
+    // A same-process environment hint must never authorize a bound key.
+    std::env::set_var("PERSONA_AGENT_TARGET_HOST", "github.com");
+    assert_eq!(agent.sign_response(&sign_payload).await.unwrap()[4], 5);
+    let response = agent
+        .sign_response_with_session(&sign_payload, Some(&session))
+        .await
+        .unwrap();
+    assert_eq!(response[4], 14, "verified host-bound destination should sign");
+
+    let wrong_host = crate::protocol::SessionBinding {
+        host_key: host_key.public_blob.clone(),
+        session_id: b"different exchange hash".to_vec(),
+        is_forwarding: false,
+    };
+    assert_eq!(
+        agent
+            .sign_response_with_session(&sign_payload, Some(&wrong_host))
+            .await
+            .unwrap()[4],
+        5,
+        "request session id must match the verified host binding"
+    );
+    let forwarding = crate::protocol::SessionBinding {
+        is_forwarding: true,
+        ..session.clone()
+    };
+    assert_eq!(
+        agent
+            .sign_response_with_session(&sign_payload, Some(&forwarding))
+            .await
+            .unwrap()[4],
+        5,
+        "target-bound key must not authorize forwarded agent use"
+    );
+
+    let mut changed_binding = policy::SigningPolicy::default();
+    changed_binding.key_bindings.insert(
+        key.credential_id.to_string(),
+        policy::SshKeyBinding {
+            identity_id: uuid::Uuid::new_v4().to_string(),
+            target_host: "github.com".to_string(),
+        },
+    );
+    agent.policy = Arc::new(Mutex::new(PolicyEnforcer::new(changed_binding)));
+    let identities = agent.identities_answer().await.unwrap();
+    assert_eq!(
+        u32::from_be_bytes(identities[5..9].try_into().unwrap()),
+        0,
+        "the public key must not be advertised for a different identity binding"
+    );
+
+    std::env::remove_var("PERSONA_AGENT_TARGET_HOST");
+    std::env::remove_var("PERSONA_KNOWN_HOSTS_FILE");
+}
+
+#[tokio::test]
 async fn load_keys_from_persona_identity_filter_loads_only_matching_identity() {
     let _guard = env_lock();
     clear_test_key_env();

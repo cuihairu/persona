@@ -152,8 +152,7 @@ mod tests {
             .unwrap()
             .public()
             .n()
-            .as_positive_bytes()
-            .unwrap()
+            .as_bytes()
             .to_vec()
     }
 }

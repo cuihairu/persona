@@ -70,7 +70,7 @@ export async function handleGetSuggestions(origin: string, formType = 'login'): 
 export async function handleRequestFill(
     origin: string,
     itemId: string,
-    userGesture = true
+    userGesture = false
 ): Promise<AutofillResult<FillPayload>> {
     try {
         // Check domain policy
@@ -119,7 +119,7 @@ export async function handleRequestFill(
 export async function handleGetTotp(
     origin: string,
     itemId: string,
-    userGesture = true
+    userGesture = false
 ): Promise<AutofillResult<{ code: string; remaining_seconds: number; period: number }>> {
     try {
         const policies = await getPolicies();
@@ -164,7 +164,7 @@ export async function handleCopy(
     origin: string,
     itemId: string,
     field: CopyField,
-    userGesture = true
+    userGesture = false
 ): Promise<AutofillResult<{ copied: boolean }>> {
     try {
         if (!origin) {

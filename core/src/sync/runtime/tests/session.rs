@@ -2,6 +2,8 @@
 //! SharedRemote family of private helpers for two-device convergence).
 
 use super::*;
+use crate::models::{CredentialData, PasswordCredentialData, SecurityLevel};
+use crate::service::PersonaService;
 
 /// Fully semantic in-memory remote (its pull cursor is isomorphic to the
 /// server's, and it supports library snapshot storage), for the two-device
@@ -166,6 +168,130 @@ async fn snapshot_bootstrap_converges_like_full_replay() {
         .await
         .unwrap();
     assert_eq!(watermark, 2);
+}
+
+/// Two independent local vaults exercise the stale-write guard across the
+/// actual sync runtime: device B reads version 1, device A updates and pushes
+/// version 2, device B pulls/materializes version 2, then B's in-flight write
+/// using version 1 must be rejected.
+#[tokio::test]
+async fn synced_newer_version_rejects_second_device_stale_write() {
+    let db_a = Database::in_memory().await.unwrap();
+    db_a.migrate().await.unwrap();
+    let mut device_a = PersonaService::new(db_a.clone()).await.unwrap();
+    device_a.initialize_user("device A master").await.unwrap();
+    let master_key_a = device_a
+        .derive_master_key_for_wrap("device A master")
+        .await
+        .unwrap();
+    let master_a = EncryptionService::new(&master_key_a);
+    let identity = device_a
+        .create_identity("Synced owner".to_string(), IdentityType::Personal)
+        .await
+        .unwrap();
+
+    let group = GroupKey::generate().unwrap();
+    let remote = SharedRemote {
+        state: Arc::new(Mutex::new(SharedState {
+            ops: Vec::new(),
+            snapshot: None,
+        })),
+    };
+    let session_a = shared_session(&db_a, Uuid::new_v4(), group.clone(), remote.clone());
+    device_a
+        .attach_sync_capture(Some(session_a.capture()))
+        .await;
+    let credential = device_a
+        .create_credential(
+            identity.id,
+            "Concurrent secret".to_string(),
+            CredentialType::Password,
+            SecurityLevel::High,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "version one".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(session_a.run_cycle(&master_a).await.unwrap().pushed, 1);
+
+    let db_b = Database::in_memory().await.unwrap();
+    db_b.migrate().await.unwrap();
+    let mut device_b = PersonaService::new(db_b.clone()).await.unwrap();
+    device_b.initialize_user("device B master").await.unwrap();
+    let master_key_b = device_b
+        .derive_master_key_for_wrap("device B master")
+        .await
+        .unwrap();
+    let master_b = EncryptionService::new(&master_key_b);
+    IdentityRepository::new(db_b.clone())
+        .create(&Identity {
+            id: identity.id,
+            ..Identity::new("Synced owner".to_string(), IdentityType::Personal)
+        })
+        .await
+        .unwrap();
+    let session_b = shared_session(&db_b, Uuid::new_v4(), group, remote);
+    device_b
+        .attach_sync_capture(Some(session_b.capture()))
+        .await;
+    assert_eq!(session_b.run_cycle(&master_b).await.unwrap().materialized, 1);
+    let observed_by_b = device_b
+        .get_credential(&credential.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .updated_at;
+
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    device_a
+        .update_credential_data(
+            &credential.id,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "version two from A".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(session_a.run_cycle(&master_a).await.unwrap().pushed, 1);
+    assert_eq!(session_b.run_cycle(&master_b).await.unwrap().materialized, 1);
+
+    let synced_version = device_b
+        .get_credential(&credential.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .updated_at;
+    assert_ne!(synced_version, observed_by_b);
+    let conflict = device_b
+        .update_credential_data_if_version(
+            &credential.id,
+            &observed_by_b,
+            &CredentialData::Password(PasswordCredentialData {
+                password: "stale version from B".to_string(),
+                email: None,
+                security_questions: vec![],
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        conflict.to_string().contains("Concurrent operation conflict"),
+        "sync-delivered newer version must reject B's stale write: {conflict}"
+    );
+    match device_b
+        .get_credential_data(&credential.id)
+        .await
+        .unwrap()
+        .unwrap()
+    {
+        CredentialData::Password(data) => assert_eq!(data.password, "version two from A"),
+        other => panic!("unexpected credential data: {other:?}"),
+    }
 }
 
 // Deep-review Critical regression (2026-11-13): snapshot packing must happen

@@ -12,15 +12,27 @@ use super::refs::{parse_env_assignments, resolve_ref_interactive};
 /// Spawn a child process: inherits the parent environment plus the injected resolved
 /// variables; stdio passes straight through. Kept as a separate function so the exit-code
 /// branches can be tested (bypassing execute's exit short-circuit).
+#[cfg(test)]
 pub(crate) async fn spawn_with_env(
     assignments: &[(String, String)],
+    command: &[std::ffi::OsString],
+) -> Result<std::process::ExitStatus> {
+    spawn_with_env_and_remove(assignments, &[], command).await
+}
+
+async fn spawn_with_env_and_remove(
+    assignments: &[(String, String)],
+    removed_env: &[&str],
     command: &[std::ffi::OsString],
 ) -> Result<std::process::ExitStatus> {
     let (program, rest) = command
         .split_first()
         .with_context(|| "run requires a command after `--`")?;
     let mut cmd = tokio::process::Command::new(program);
-    cmd.args(rest);
+    cmd.args(rest).env_remove("PERSONA_MASTER_PASSWORD");
+    for name in removed_env {
+        cmd.env_remove(name);
+    }
     for (name, value) in assignments {
         cmd.env(name, value);
     }
@@ -48,7 +60,8 @@ pub(super) async fn run_command(
             .with_context(|| format!("failed to resolve {secret_ref}"))?;
         assignments.push((name.clone(), value));
     }
-    let status = spawn_with_env(&assignments, command).await?;
+    drop(service);
+    let status = spawn_with_env_and_remove(&assignments, &[], command).await?;
     if status.success() {
         return Ok(());
     }

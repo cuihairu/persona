@@ -215,7 +215,8 @@ export async function maybeAutoFillLogin(trigger: 'load' | 'focus', focusedInput
             return;
         }
         state.lastLoginAutofillAttemptAt = now;
-        await requestFill(suggestion.item_id, usernameInput ?? passwordInput, trigger === 'focus');
+        // Page load and focus are automatic triggers, not direct user gestures.
+        await requestFill(suggestion.item_id, usernameInput ?? passwordInput, false);
         return;
     }
 
@@ -263,7 +264,7 @@ export async function maybeAutoFillTotp(_trigger: 'focus', focusedInput?: HTMLIn
     if (focusedInput && hasValue(focusedInput)) return;
 
     state.lastTotpAutofillAttemptAt = now;
-    await requestTotp(picked.item_id, focusedInput, true);
+    await requestTotp(picked.item_id, focusedInput, false);
 }
 
 // Handle keyboard shortcuts

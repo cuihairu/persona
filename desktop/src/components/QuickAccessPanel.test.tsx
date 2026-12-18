@@ -479,6 +479,26 @@ describe('components/QuickAccessPanel', () => {
     expect(mockHide).not.toHaveBeenCalled();
   });
 
+  it('⌘F fill rejected after a foreground switch never hides the window', async () => {
+    setup([credential({})]);
+    mockFillTarget.mockResolvedValue(readyTargetStatus());
+    mockFill.mockResolvedValue({
+      success: false,
+      error_code: 'FILL_TARGET_NOT_FOREGROUND',
+      error: 'The foreground window changed during credential retrieval; refusing to fill',
+    });
+    render(<QuickAccessPanel />);
+
+    fireEvent.change(screen.getByTestId('quick-access-input'), { target: { value: 'git' } });
+    await waitFor(() => expect(screen.getAllByTestId('quick-access-item')).toHaveLength(1));
+    fireEvent.keyDown(screen.getByTestId('quick-access-panel'), { key: 'f', metaKey: true });
+    await screen.findByTestId('quick-access-fill-confirm');
+    fireEvent.click(screen.getByTestId('quick-access-fill-confirm-button'));
+
+    await waitFor(() => expect(mockFill).toHaveBeenCalledWith('c1', true, 'snap-confirm-1'));
+    expect(mockHide).not.toHaveBeenCalled();
+  });
+
   it('⌘F with a ready target but no snapshot_id errors locally without opening the confirm face', async () => {
     setup([credential({})]);
     mockFillTarget.mockResolvedValue({

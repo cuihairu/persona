@@ -379,8 +379,9 @@ Connect API 面向**跨进程**消费者（HTTP 客户端）；`persona secrets`
 shell plugins（env 注入 + 子进程执行）、Kubernetes Secret 清单渲染、
 Terraform `external` provider 协议。
 
-**引用语法**统一为 `IDENTITY/ITEM/FIELD`（身份按名称、条目按凭据名，
-精确匹配；重名即报错，不猜）：
+**引用语法**统一为 `IDENTITY/ITEM/FIELD`（身份和条目均可按名称或 UUID
+精确匹配；名称引用遇到重名即报错，不猜）。自动化 Profile 建议使用 UUID，
+避免重命名后引用失效：
 
 - `name` / `username` / `url` / `notes` 取元数据，**不解密**；
 - 其余字段按条目类型的字段词汇表取值（`persona secrets` 会把合法字段

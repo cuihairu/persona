@@ -356,5 +356,7 @@ export default {
       'Fill target changed after confirmation — open the quick access window over the target app and confirm again',
     fillTargetDiscarded:
       'Fill target was discarded (floating window hidden) — open it over the target app and confirm again',
+    fillTargetNotForeground:
+      'The foreground window changed during fill, so it was stopped for safety. Confirm the target again and retry.',
   },
 };

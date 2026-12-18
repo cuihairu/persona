@@ -210,20 +210,68 @@ impl Agent {
         Ok(true)
     }
 
-    pub(super) fn identities_answer(&self) -> Result<Vec<u8>> {
+    pub(super) async fn identities_answer(&self) -> Result<Vec<u8>> {
         use byteorder::{BigEndian, WriteBytesExt};
         // packet: len(4) type(1)=12 count(u32) repeated [string key_blob, string comment]
+        let identity_bindings = {
+            let mut policy = self
+                .policy
+                .lock()
+                .map_err(|_| anyhow!("Policy lock poisoned"))?;
+            if let Err(err) = policy.refresh_key_bindings() {
+                warn!("SSH key bindings could not be revalidated: {err}");
+                vec![false; self.keys.len()]
+            } else {
+                self.keys
+                    .iter()
+                    .map(|key| {
+                        policy.key_identity_binding_matches(
+                            &key.credential_id,
+                            &key.identity_id,
+                        )
+                    })
+                    .collect()
+            }
+        };
+        let mut active_keys = Vec::with_capacity(self.keys.len());
+        for (key, binding_matches) in self.keys.iter().zip(identity_bindings) {
+            if !binding_matches {
+                continue;
+            }
+            let active = match self.audit_db.as_ref().as_ref() {
+                Some(db) => persona_core::PersonaService::ssh_key_reference_is_active_on(
+                    db,
+                    &key.identity_id,
+                    &key.credential_id,
+                )
+                .await
+                .unwrap_or(false),
+                None => true,
+            };
+            if active {
+                active_keys.push(key);
+            }
+        }
         let mut payload = Vec::new();
         payload.push(12u8);
-        payload.write_u32::<BigEndian>(self.keys.len() as u32)?;
-        for k in &self.keys {
+        payload.write_u32::<BigEndian>(active_keys.len() as u32)?;
+        for k in active_keys {
             write_ssh_string(&mut payload, &k.public_blob)?;
             write_ssh_string(&mut payload, k.comment.as_bytes())?;
         }
         Ok(wrap_packet(payload))
     }
 
-    pub(super) async fn sign_response(&self, mut payload: &[u8]) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    pub(super) async fn sign_response(&self, payload: &[u8]) -> Result<Vec<u8>> {
+        self.sign_response_with_session(payload, None).await
+    }
+
+    pub(super) async fn sign_response_with_session(
+        &self,
+        mut payload: &[u8],
+        session: Option<&crate::protocol::SessionBinding>,
+    ) -> Result<Vec<u8>> {
         use byteorder::{BigEndian, ReadBytesExt};
         // sign_request payload: string key_blob, string data, flags(u32)
         let key_blob = read_ssh_string(&mut payload)?;
@@ -237,8 +285,71 @@ impl Agent {
             .find(|k| k.public_blob == key_blob)
             .ok_or_else(|| anyhow::anyhow!("Key not found"))?;
 
-        // Get target hostname
-        let hostname = current_target_host();
+        if let Some(db) = self.audit_db.as_ref().as_ref() {
+            match persona_core::PersonaService::ssh_key_reference_is_active_on(
+                db,
+                &key.identity_id,
+                &key.credential_id,
+            )
+            .await
+            {
+                Ok(true) => {}
+                Ok(false) | Err(_) => {
+                    warn!(
+                        credential_id = %key.credential_id,
+                        "Signature refused because the SSH key reference is no longer active"
+                    );
+                    return Ok(failure_packet());
+                }
+            }
+        }
+
+        // A key with a configured target requires the authenticated
+        // session-bind context and OpenSSH's host-bound userauth request.
+        // Process environment hints remain advisory for unbound keys only.
+        let (binding, target_binding_matches) = {
+            let mut policy_enforcer = self
+                .policy
+                .lock()
+                .map_err(|_| anyhow!("Policy lock poisoned"))?;
+            let refreshed = policy_enforcer.refresh_key_bindings().is_ok();
+            let identity_matches =
+                policy_enforcer.key_identity_binding_matches(&key.credential_id, &key.identity_id);
+            let binding = policy_enforcer.key_binding_for(&key.credential_id);
+            let matches = if !refreshed || !identity_matches {
+                false
+            } else if let Some(binding) = binding.as_ref() {
+                let request_context_matches = session.is_some_and(|session| {
+                    !session.is_forwarding
+                        && session_matches_userauth_request(session, &data_to_sign)
+                });
+                let known_host_key_matches = session.is_some_and(|session| {
+                    host_key_matches_known_hosts(&binding.target_host, &session.host_key)
+                });
+                if !request_context_matches || !known_host_key_matches {
+                    warn!(
+                        request_context_matches,
+                        known_host_key_matches,
+                        "SSH destination binding rejected the sign request"
+                    );
+                }
+                request_context_matches && known_host_key_matches
+            } else {
+                true
+            };
+            (binding, matches)
+        };
+        let hostname = binding
+            .map(|binding| binding.target_host)
+            .or_else(current_target_host);
+        if !target_binding_matches {
+            warn!(
+                credential_id = %key.credential_id,
+                target = ?hostname,
+                "Signature refused because the SSH key target binding changed or did not match"
+            );
+            return Ok(failure_packet());
+        }
 
         // Unified authorization entry (architecture-correction batch 1): the
         // only action an agent key may take is signing, and only its own key

@@ -153,6 +153,8 @@ pub enum ConfirmBindRejection {
     /// after A was confirmed — a request carrying A's id is rejected; B is
     /// never injected
     TargetChanged,
+    /// A different top-level window became foreground after confirmation.
+    ForegroundChanged,
 }
 
 /// Binds "user confirmation" to a specific snapshot (tightened in P1; a
@@ -309,6 +311,20 @@ pub fn execute_fill(
     self_pid: u32,
     slot_recheck: &dyn Fn() -> Result<(), ConfirmBindRejection>,
 ) -> Result<(bool, bool, String), FillError> {
+    execute_fill_with_foreground(target, username, password, self_pid, slot_recheck, &|| {
+        win::foreground_matches(target)
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn execute_fill_with_foreground(
+    target: &FillTarget,
+    username: &str,
+    password: &str,
+    self_pid: u32,
+    slot_recheck: &dyn Fn() -> Result<(), ConfirmBindRejection>,
+    foreground_check: &dyn Fn() -> bool,
+) -> Result<(bool, bool, String), FillError> {
     if !win::validate_target(target, self_pid) {
         return Err(FillError::Rejected("CAPTURED_TARGET_INVALID".to_string()));
     }
@@ -331,6 +347,9 @@ pub fn execute_fill(
         password_filled,
         title: target.title.clone(),
     };
+    if !foreground_check() {
+        return Err(FillError::Rejected("CAPTURED_TARGET_NOT_FOREGROUND".to_string()));
+    }
     let mut username_filled = false;
     if let Some(user_hwnd) = classified.username_hwnd {
         if !username.is_empty() {
@@ -343,6 +362,9 @@ pub fn execute_fill(
             slot_recheck().map_err(|reason| aborted(reason, false, false))?;
             win::revalidate_field(user_hwnd, target.hwnd, target.pid, false)
                 .map_err(FillError::Rejected)?;
+            if !foreground_check() {
+                return Err(aborted(ConfirmBindRejection::ForegroundChanged, false, false));
+            }
             username_filled = win::inject_settext(user_hwnd, username).is_ok();
         }
     }
@@ -358,6 +380,13 @@ pub fn execute_fill(
     slot_recheck().map_err(|reason| aborted(reason, username_filled, false))?;
     win::revalidate_field(classified.password_hwnd, target.hwnd, target.pid, true)
         .map_err(FillError::Rejected)?;
+    if !foreground_check() {
+        return Err(aborted(
+            ConfirmBindRejection::ForegroundChanged,
+            username_filled,
+            false,
+        ));
+    }
     let password_filled = win::inject_settext(classified.password_hwnd, password).is_ok();
     Ok((username_filled, password_filled, target.title.clone()))
 }

@@ -29,7 +29,7 @@ export async function getSuggestions(
 export async function requestFill(
     origin: string,
     itemId: string,
-    userGesture = true,
+    userGesture = false,
     host = defaultNativeHost()
 ): Promise<NativeBridgeResponse<FillPayload>> {
     return sendAuthedNativeMessage<FillPayload>(
@@ -49,7 +49,7 @@ export async function requestFill(
 export async function getTotp(
     origin: string,
     itemId: string,
-    userGesture = true,
+    userGesture = false,
     host = defaultNativeHost()
 ): Promise<NativeBridgeResponse<{ code: string; remaining_seconds: number; period: number }>> {
     return sendAuthedNativeMessage(
@@ -91,7 +91,7 @@ export async function copyToClipboard(
     origin: string,
     itemId: string,
     field: CopyField,
-    userGesture = true,
+    userGesture = false,
     host = defaultNativeHost()
 ): Promise<NativeBridgeResponse<{ copied: boolean; clear_after_seconds?: number }>> {
     return sendAuthedNativeMessage(

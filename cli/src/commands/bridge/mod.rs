@@ -37,6 +37,7 @@ mod create;
 mod detail;
 mod edit;
 mod fill;
+mod vault_fill;
 mod health;
 mod list;
 mod lock;

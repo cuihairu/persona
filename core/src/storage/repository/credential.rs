@@ -20,6 +20,31 @@ impl CredentialRepository {
         Self { db }
     }
 
+    /// Replace the encrypted payload only while its credential row still has
+    /// the version the caller read. This is used for rotating provider
+    /// credentials after network I/O, where a second device may have updated
+    /// the row in the meantime.
+    pub async fn update_payload_if_version(
+        &self,
+        credential: &Credential,
+        expected_updated_at: &chrono::DateTime<chrono::Utc>,
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            r#"UPDATE credentials
+               SET encrypted_data = ?, wrapped_item_key = ?, updated_at = ?
+               WHERE id = ? AND updated_at = ?"#,
+        )
+        .bind(&credential.encrypted_data)
+        .bind(&credential.wrapped_item_key)
+        .bind(credential.updated_at.to_rfc3339())
+        .bind(credential.id.to_string())
+        .bind(expected_updated_at.to_rfc3339())
+        .execute(self.db.pool())
+        .await
+        .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Find credentials by identity
     pub async fn find_by_identity(&self, identity_id: &Uuid) -> Result<Vec<Credential>> {
         let rows = sqlx::query(

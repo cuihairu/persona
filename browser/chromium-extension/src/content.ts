@@ -64,19 +64,19 @@ function init() {
         }
 
         if (message?.type === 'persona_popup_fill_password') {
-            void requestFill(message.itemId);
+            void requestFill(message.itemId, undefined, true);
             sendResponse({ ok: true });
         }
 
         // Card fill rides the same request_fill round-trip as logins; the
         // CLI marks the response with a `card` payload and no CVV.
         if (message?.type === 'persona_popup_fill_card') {
-            void requestFill(message.itemId);
+            void requestFill(message.itemId, undefined, true);
             sendResponse({ ok: true });
         }
 
         if (message?.type === 'persona_popup_fill_totp') {
-            void requestTotp(message.itemId);
+            void requestTotp(message.itemId, undefined, true);
             sendResponse({ ok: true });
         }
 
@@ -120,7 +120,7 @@ function init() {
                     sendResponse({ ok: false });
                     return;
                 }
-                await requestFill(best.item_id);
+                await requestFill(best.item_id, undefined, true);
                 sendResponse({ ok: true });
             })();
             return true;

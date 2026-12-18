@@ -78,7 +78,7 @@ export interface InlineMenuOptions {
     /** document to attach global listeners to (default: mount's document) */
     doc?: Document;
     /** picks an item (click or Enter); the menu closes afterwards */
-    onPick: (candidate: InlineCandidate) => void;
+    onPick: (candidate: InlineCandidate, userGesture: boolean) => void;
     /** header title; defaults to the product name */
     title?: string;
     /** the focused field: closing on blur (pointer over the menu survives) */
@@ -128,7 +128,7 @@ export function renderInlineMenu(
         s.textContent = candidate.username_hint || '';
         item.appendChild(t);
         item.appendChild(s);
-        item.addEventListener('click', () => pick(index));
+        item.addEventListener('click', (event) => pick(index, event.isTrusted));
         menu.appendChild(item);
         optionEls.push(item);
     });
@@ -169,10 +169,10 @@ export function renderInlineMenu(
         doc.removeEventListener('scroll', onScroll, true);
     };
 
-    const pick = (index: number) => {
+    const pick = (index: number, userGesture: boolean) => {
         close();
         const candidate = candidates[index];
-        if (candidate) options.onPick(candidate);
+        if (candidate) options.onPick(candidate, userGesture);
     };
 
     const onKeydown = (event: KeyboardEvent) => {
@@ -187,7 +187,7 @@ export function renderInlineMenu(
         if (event.key === 'Enter') {
             if (selected >= 0) {
                 event.preventDefault();
-                pick(selected);
+                pick(selected, event.isTrusted);
             }
             return;
         }

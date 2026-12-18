@@ -115,13 +115,13 @@ gitlab.com,192.0.2.1 ssh-rsa AAAA
     assert!(!is_host_in_known_hosts("example.com"));
 }
 
-#[test]
-fn identities_answer_encodes_count_and_comments() {
+#[tokio::test]
+async fn identities_answer_encodes_count_and_comments() {
     let (k1, _) = make_ed25519_key("Key One");
     let (k2, _) = make_ed25519_key("Key Two");
     let agent = make_test_agent(vec![k1.clone(), k2.clone()]);
 
-    let pkt = agent.identities_answer().unwrap();
+    let pkt = agent.identities_answer().await.unwrap();
     assert!(pkt.len() >= 4 + 1 + 4);
     let len = u32::from_be_bytes(pkt[0..4].try_into().unwrap()) as usize;
     assert_eq!(len, pkt.len() - 4);
