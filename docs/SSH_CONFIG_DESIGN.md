@@ -28,9 +28,9 @@ CLI:`persona ssh config render|enable|list|search|init`,嵌在 `commands::ssh`(�
 
 ## 数据模型(两个 TOML 文件)
 
-| 文件 | 内容 | 提交策略 |
-|---|---|---|
-| `~/.persona/ssh-config.toml` | `[defaults]`(Host *)+ `[vars]` + `[[templates]]` + `[[hosts]]` | 共享,提交 |
+| 文件                          | 内容                                                                           | 提交策略             |
+| ----------------------------- | ------------------------------------------------------------------------------ | -------------------- |
+| `~/.persona/ssh-config.toml`  | `[defaults]`(Host \*)+ `[vars]` + `[[templates]]` + `[[hosts]]`                | 共享,提交            |
 | `~/.persona/ssh-machine.toml` | `[machine]` facts + `[vars]` 覆盖 + `[hostvars.<host>]` + `[overrides.<host>]` | 本机,单独提交/不提交 |
 
 - `defaults` = `Host *` 的全局字段。
@@ -62,13 +62,13 @@ CLI:`persona ssh config render|enable|list|search|init`,嵌在 `commands::ssh`(�
 
 ## CLI
 
-| 命令 | 行为 |
-|---|---|
+| 命令                                                                      | 行为                                                                          |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `persona ssh config render [--write\|--check] [--source P] [--machine P]` | 无参=打印 stdout;`--write`=写片段;`--check`=与现有片段比较,变更则非零退出(CI) |
-| `persona ssh config enable` | 写片段 + 确保 `~/.ssh/config` 有 `Include` |
-| `persona ssh config list [--host <substr>]` | 列出解析后的 hosts(User@Host:Port + IdentityFile) |
-| `persona ssh config search <kw>` | 搜 host 名 / 字段值 |
-| `persona ssh config init [--out P]` | 写 starter `ssh-config.toml`(已存在则拒绝覆盖) |
+| `persona ssh config enable`                                               | 写片段 + 确保 `~/.ssh/config` 有 `Include`                                    |
+| `persona ssh config list [--host <substr>]`                               | 列出解析后的 hosts(User@Host:Port + IdentityFile)                             |
+| `persona ssh config search <kw>`                                          | 搜 host 名 / 字段值                                                           |
+| `persona ssh config init [--out P]`                                       | 写 starter `ssh-config.toml`(已存在则拒绝覆盖)                                |
 
 ## 非目标(L2 之外)
 

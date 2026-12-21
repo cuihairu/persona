@@ -47,15 +47,15 @@
 
 对齐 Vaultwarden 的 **Organization → Collection → Group/Member** 三层协作模型：
 
-| 概念 | 用途 | 说明 |
-| --- | --- | --- |
-| `organizations` | 租户/组织实体（`family`、`team`、`enterprise`） | 含 `tier`、`status`（`active`/`suspended`）、`seats_limit`、`collections_limit`、`storage_quota_bytes` |
-| `org_members` | 成员与角色（`owner`、`admin`、`manager`、`user`、`custom`） | 存 `status`（`invited`/`accepted`/`confirmed`/`revoked`）、`key_envelope`、`epoch` 与自定义权限掩码/JSON |
-| `collections` | 组织内共享凭据集合 | 归属 `org_id`；元数据密文或 `org_key` 封装名称 |
-| `org_groups` | 企业部门/小组（如 `engineering`、`finance`） | 企业级批量授权单元，避免逐人分配集合权限 |
-| `collection_access` | 成员或分组对集合的访问授权 | `permission ∈ {'read_only', 'hide_passwords', 'manage'}` |
-| `org_policies` | 组织级安全策略 | `require_passkey_or_2fa`、`disable_personal_export`、`min_password_strength`、`session_timeout_mins` |
-| `org_events` | 组织级审计事件流 | 成员邀请/确认/吊销、角色变更、集合授权变更、密钥轮换、策略修改 |
+| 概念                | 用途                                                        | 说明                                                                                                     |
+| ------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `organizations`     | 租户/组织实体（`family`、`team`、`enterprise`）             | 含 `tier`、`status`（`active`/`suspended`）、`seats_limit`、`collections_limit`、`storage_quota_bytes`   |
+| `org_members`       | 成员与角色（`owner`、`admin`、`manager`、`user`、`custom`） | 存 `status`（`invited`/`accepted`/`confirmed`/`revoked`）、`key_envelope`、`epoch` 与自定义权限掩码/JSON |
+| `collections`       | 组织内共享凭据集合                                          | 归属 `org_id`；元数据密文或 `org_key` 封装名称                                                           |
+| `org_groups`        | 企业部门/小组（如 `engineering`、`finance`）                | 企业级批量授权单元，避免逐人分配集合权限                                                                 |
+| `collection_access` | 成员或分组对集合的访问授权                                  | `permission ∈ {'read_only', 'hide_passwords', 'manage'}`                                                 |
+| `org_policies`      | 组织级安全策略                                              | `require_passkey_or_2fa`、`disable_personal_export`、`min_password_strength`、`session_timeout_mins`     |
+| `org_events`        | 组织级审计事件流                                            | 成员邀请/确认/吊销、角色变更、集合授权变更、密钥轮换、策略修改                                           |
 
 - **与 `core/src/authz.rs` 衔接**：`hide_passwords`（允许填充但禁止查看/复制明文）可直接映射到 Persona 现有的 `AuthzAction::RevealSecret` / `CopySecret` 拒绝与 `Autofill` 放行。
 
@@ -131,9 +131,9 @@
 
 ## 3. 分阶段实施路线
 
-| 阶段 | 范围 | 核心交付物 |
-| --- | --- | --- |
-| **Phase 1** | 多数据库抽象与多租户隔离（`server` + `core`） | `ServerDb` 抽象 + PG/MySQL/SQLite 三套迁移；`sync_*` 与 `backups` 增加 `(vault_type, vault_id)` 隔离；`accounts.public_key`；跨租户与三库集成测试 |
-| **Phase 2** | Organizations 核心后端（`server` + `core`） | `organizations`、`org_members`（含 `reset_password_key`）、`collections`、`org_groups`、`collection_access`、`org_policies`、`org_events`、组织附件、回收站同步与 `/api/v1/orgs/*` 接口 |
-| **Phase 3** | 企业级 `admin/` 独立后台 + `/api/v1/admin/*` | `server` 端 `/api/v1/admin/*` 接口 + 独立 `admin/` 工程（总览、组织/用户/配额/策略/审计/诊断） |
-| **Phase 4** | 协作生态、实时推送与企业 IAM | Send（`DR-7`）、Emergency Access（`DR-8`）、WebSocket Hub（`DR-9`）、服务端 2FA 与 SMTP（`DR-10`）、组织机器 API 与图标代理（`DR-11`）、客户端集成、SCIM/SSO |
+| 阶段        | 范围                                          | 核心交付物                                                                                                                                                                              |
+| ----------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 1** | 多数据库抽象与多租户隔离（`server` + `core`） | `ServerDb` 抽象 + PG/MySQL/SQLite 三套迁移；`sync_*` 与 `backups` 增加 `(vault_type, vault_id)` 隔离；`accounts.public_key`；跨租户与三库集成测试                                       |
+| **Phase 2** | Organizations 核心后端（`server` + `core`）   | `organizations`、`org_members`（含 `reset_password_key`）、`collections`、`org_groups`、`collection_access`、`org_policies`、`org_events`、组织附件、回收站同步与 `/api/v1/orgs/*` 接口 |
+| **Phase 3** | 企业级 `admin/` 独立后台 + `/api/v1/admin/*`  | `server` 端 `/api/v1/admin/*` 接口 + 独立 `admin/` 工程（总览、组织/用户/配额/策略/审计/诊断）                                                                                          |
+| **Phase 4** | 协作生态、实时推送与企业 IAM                  | Send（`DR-7`）、Emergency Access（`DR-8`）、WebSocket Hub（`DR-9`）、服务端 2FA 与 SMTP（`DR-10`）、组织机器 API 与图标代理（`DR-11`）、客户端集成、SCIM/SSO                            |

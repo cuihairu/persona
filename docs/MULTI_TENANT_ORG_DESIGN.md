@@ -39,15 +39,15 @@ Reuses Persona's X25519 envelope primitive (`persona-dev-env-1` in `core/src/syn
 
 Aligned with Vaultwarden's three-tier collaboration model:
 
-| Concept | Purpose | Notes |
-| --- | --- | --- |
-| `organizations` | Tenant unit (`family`, `team`, `enterprise`) | Carries `tier`, `status` (`active`/`suspended`), `seats_limit`, `collections_limit`, `storage_quota_bytes` |
-| `org_members` | Membership & role (`owner`, `admin`, `manager`, `user`, `custom`) | Stores `status` (`invited`/`accepted`/`confirmed`/`revoked`), `key_envelope`, `epoch`, and optional custom permission bitmask/JSON |
-| `collections` | Shared credential containers within an org | Scoped by `org_id`; encrypted metadata or org-key-wrapped name |
-| `org_groups` | Department/team groups (e.g., `engineering`, `finance`) | Enterprise/team feature for scalable permission assignment |
-| `collection_access` | Grants a member or group access to a collection | `permission ∈ {'read_only', 'hide_passwords', 'manage'}` |
-| `org_policies` | Org-wide security policies | `require_passkey_or_2fa`, `disable_personal_export`, `min_password_strength`, `session_timeout_mins` |
-| `org_events` | Organization-scoped audit log | Member invite/confirm/revoke, role change, collection access change, key rotation, policy update |
+| Concept             | Purpose                                                           | Notes                                                                                                                              |
+| ------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `organizations`     | Tenant unit (`family`, `team`, `enterprise`)                      | Carries `tier`, `status` (`active`/`suspended`), `seats_limit`, `collections_limit`, `storage_quota_bytes`                         |
+| `org_members`       | Membership & role (`owner`, `admin`, `manager`, `user`, `custom`) | Stores `status` (`invited`/`accepted`/`confirmed`/`revoked`), `key_envelope`, `epoch`, and optional custom permission bitmask/JSON |
+| `collections`       | Shared credential containers within an org                        | Scoped by `org_id`; encrypted metadata or org-key-wrapped name                                                                     |
+| `org_groups`        | Department/team groups (e.g., `engineering`, `finance`)           | Enterprise/team feature for scalable permission assignment                                                                         |
+| `collection_access` | Grants a member or group access to a collection                   | `permission ∈ {'read_only', 'hide_passwords', 'manage'}`                                                                           |
+| `org_policies`      | Org-wide security policies                                        | `require_passkey_or_2fa`, `disable_personal_export`, `min_password_strength`, `session_timeout_mins`                               |
+| `org_events`        | Organization-scoped audit log                                     | Member invite/confirm/revoke, role change, collection access change, key rotation, policy update                                   |
 
 - **Enforcement in `core/src/authz.rs`**: `hide_passwords` maps directly to Persona's existing reveal/copy vs. autofill distinction (`AuthzAction::RevealSecret` / `CopySecret` denied while `Autofill` allowed).
 
@@ -123,9 +123,9 @@ Aligned with Vaultwarden Emergency Access:
 
 ## 3. Implementation Phases
 
-| Phase | Scope | Key Deliverables |
-| --- | --- | --- |
-| **Phase 1** | Multi-DB & Multi-Tenant Data Isolation (`server` + `core`) | `ServerDb` abstraction + PG/MySQL/SQLite migrations; scoping `sync_*` & `backups` by `(vault_type, vault_id)`; `accounts.public_key`; cross-tenant & 3-DB integration tests |
-| **Phase 2** | Organizations Core Backend (`server` + `core`) | `organizations`, `org_members` (with `reset_password_key`), `collections`, `org_groups`, `collection_access`, `org_policies`, `org_events`, org attachments, trash sync & `/api/v1/orgs/*` API |
-| **Phase 3** | Enterprise `admin/` Console + `/api/v1/admin/*` | `server` `/api/v1/admin/*` API + standalone `admin/` workspace app (dashboard, tenant/org/user/policy/audit/diagnostics) |
-| **Phase 4** | Collaboration, Real-Time & Enterprise IAM | Send (`DR-7`), Emergency Access (`DR-8`), WebSocket Hub (`DR-9`), Server 2FA & SMTP (`DR-10`), Org Machine API & Favicon Proxy (`DR-11`), `core`/`desktop`/`cli` integration, SCIM/SSO |
+| Phase       | Scope                                                      | Key Deliverables                                                                                                                                                                               |
+| ----------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 1** | Multi-DB & Multi-Tenant Data Isolation (`server` + `core`) | `ServerDb` abstraction + PG/MySQL/SQLite migrations; scoping `sync_*` & `backups` by `(vault_type, vault_id)`; `accounts.public_key`; cross-tenant & 3-DB integration tests                    |
+| **Phase 2** | Organizations Core Backend (`server` + `core`)             | `organizations`, `org_members` (with `reset_password_key`), `collections`, `org_groups`, `collection_access`, `org_policies`, `org_events`, org attachments, trash sync & `/api/v1/orgs/*` API |
+| **Phase 3** | Enterprise `admin/` Console + `/api/v1/admin/*`            | `server` `/api/v1/admin/*` API + standalone `admin/` workspace app (dashboard, tenant/org/user/policy/audit/diagnostics)                                                                       |
+| **Phase 4** | Collaboration, Real-Time & Enterprise IAM                  | Send (`DR-7`), Emergency Access (`DR-8`), WebSocket Hub (`DR-9`), Server 2FA & SMTP (`DR-10`), Org Machine API & Favicon Proxy (`DR-11`), `core`/`desktop`/`cli` integration, SCIM/SSO         |
