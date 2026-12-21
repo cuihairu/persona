@@ -4,7 +4,7 @@
 
 > Status: **Design Draft (Stage 0 — Planned, 2026-12-18)**. This document supersedes the prior "multi-user vaults out of scope" boundary for the server/organization track, aligning Persona's server and client architecture with Vaultwarden-style multi-tenancy, Family/Team/Company Organizations, RBAC, and a **standalone `admin/` Enterprise Console**.
 >
-> Related documents: [`BOUNDARY.md`](https://github.com/cuihairu/persona/blob/main/BOUNDARY.md), [`SELF_HOST_SERVER.md`](./SELF_HOST_SERVER.md), [`E2EE_SYNC_DESIGN.md`](./E2EE_SYNC_DESIGN.md), [`KEY_HIERARCHY.md`](./KEY_HIERARCHY.md), [`FEATURE_GAP_ANALYSIS.md`](./FEATURE_GAP_ANALYSIS.md).
+> Related documents: [`BOUNDARY.md`](https://github.com/cuihairu/persona/blob/main/BOUNDARY.md), [`SELF_HOST_SERVER.md`](./SELF_HOST_SERVER.md), [`E2EE_SYNC_DESIGN.md`](./E2EE_SYNC_DESIGN.md), [`KEY_HIERARCHY.md`](./KEY_HIERARCHY.md), [`FEATURE_GAP_ANALYSIS.md`](https://github.com/cuihairu/persona/blob/main/docs/FEATURE_GAP_ANALYSIS.md).
 
 ## 1. Goals & Positioning
 

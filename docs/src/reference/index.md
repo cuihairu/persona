@@ -20,6 +20,7 @@ files (edited once, visible in both places).
 ## More reference documents
 
 [Wallet Design](./WALLET_DESIGN) · [Self-Host Server](./SELF_HOST_SERVER) ·
+[Multi-Tenant and Organizations](./MULTI_TENANT_ORG_DESIGN) ·
 [Bridge Protocol](./BRIDGE_PROTOCOL) · [SSH Agent Features](./SSH_AGENT_FEATURES) ·
 [Context-Aware Design](./CONTEXT_AWARE_DESIGN) · [Connect Automation](./CONNECT_AUTOMATION_DESIGN) ·
 [Local Service](./LOCAL_SERVICE) · [Monorepo](./MONOREPO) ·

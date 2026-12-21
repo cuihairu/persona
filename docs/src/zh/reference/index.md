@@ -19,6 +19,7 @@
 ## 更多参考文档
 
 [钱包设计](./WALLET_DESIGN.zh) · [自托管服务器](./SELF_HOST_SERVER.zh) ·
+[多人多租户与组织](./MULTI_TENANT_ORG_DESIGN.zh) ·
 [桥协议](./BRIDGE_PROTOCOL.zh) · [SSH Agent 功能](./SSH_AGENT_FEATURES.zh) ·
 [上下文感知设计](./CONTEXT_AWARE_DESIGN.zh) · [Connect 自动化](./CONNECT_AUTOMATION_DESIGN.zh) ·
 [本地服务](./LOCAL_SERVICE.zh) · [Monorepo](./MONOREPO.zh) ·

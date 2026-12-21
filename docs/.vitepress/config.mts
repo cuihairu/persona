@@ -109,6 +109,10 @@ const sidebarZh = [
         link: "/zh/reference/STORAGE_AND_SYNC.zh",
       },
       { text: "路线图", link: "/zh/reference/ROADMAP.zh" },
+      {
+        text: "多人多租户与组织",
+        link: "/zh/reference/MULTI_TENANT_ORG_DESIGN.zh",
+      },
     ],
   },
   {
@@ -226,6 +230,10 @@ const sidebar = [
       },
       { text: "Storage and Sync", link: "/reference/STORAGE_AND_SYNC" },
       { text: "Roadmap", link: "/reference/ROADMAP" },
+      {
+        text: "Multi-Tenant and Organizations",
+        link: "/reference/MULTI_TENANT_ORG_DESIGN",
+      },
     ],
   },
   {

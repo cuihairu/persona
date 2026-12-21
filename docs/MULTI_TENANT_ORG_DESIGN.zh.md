@@ -4,7 +4,7 @@
 
 > 状态：**设计稿（阶段 0 — 规划中，2026-12-18）**。本文正式替代此前「多用户保险库出界」的旧口径，将 Persona 服务端与客户端演进为对标 Vaultwarden 的多租户架构，支持家庭 / 团队 / 公司组织、集合权限（RBAC）以及**独立目录 `admin/` 的企业级管理后台**。
 >
-> 相关文档：[`BOUNDARY.md`](https://github.com/cuihairu/persona/blob/main/BOUNDARY.md)、[`SELF_HOST_SERVER.zh.md`](./SELF_HOST_SERVER.zh.md)、[`E2EE_SYNC_DESIGN.zh.md`](./E2EE_SYNC_DESIGN.zh.md)、[`KEY_HIERARCHY.zh.md`](./KEY_HIERARCHY.zh.md)、[`FEATURE_GAP_ANALYSIS.zh.md`](./FEATURE_GAP_ANALYSIS.zh.md)。
+> 相关文档：[`BOUNDARY.md`](https://github.com/cuihairu/persona/blob/main/BOUNDARY.md)、[`SELF_HOST_SERVER.zh.md`](./SELF_HOST_SERVER.zh.md)、[`E2EE_SYNC_DESIGN.zh.md`](./E2EE_SYNC_DESIGN.zh.md)、[`KEY_HIERARCHY.zh.md`](./KEY_HIERARCHY.zh.md)、[`FEATURE_GAP_ANALYSIS.zh.md`](https://github.com/cuihairu/persona/blob/main/docs/FEATURE_GAP_ANALYSIS.zh.md)。
 
 ## 1. 目标与定位
 
