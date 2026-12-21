@@ -1,6 +1,8 @@
 //! Render + IO tests: idempotency, structure, Include management.
 
-use persona_ssh_config::{ensure_include, render_config, write_snippet, MachineSource, SshConfigSource};
+use persona_ssh_config::{
+    ensure_include, render_config, write_snippet, MachineSource, SshConfigSource,
+};
 use tempfile::tempdir;
 
 fn sample_source() -> SshConfigSource {
@@ -51,11 +53,23 @@ fn render_is_idempotent() {
 #[test]
 fn render_has_managed_markers_and_blocks() {
     let text = render_config(&sample_source(), &sample_machine()).unwrap();
-    assert!(text.contains("# BEGIN persona"), "missing BEGIN marker:\n{}", text);
-    assert!(text.contains("# END persona"), "missing END marker:\n{}", text);
+    assert!(
+        text.contains("# BEGIN persona"),
+        "missing BEGIN marker:\n{}",
+        text
+    );
+    assert!(
+        text.contains("# END persona"),
+        "missing END marker:\n{}",
+        text
+    );
     assert!(text.contains("Host *\n"));
     assert!(text.contains("Host dev\n"));
-    assert!(text.contains("192.0.2.9"), "hostvar not substituted:\n{}", text);
+    assert!(
+        text.contains("192.0.2.9"),
+        "hostvar not substituted:\n{}",
+        text
+    );
 }
 
 #[test]
@@ -64,16 +78,31 @@ fn ensure_include_adds_at_top_then_idempotent() {
     let cfg_path = dir.path().join("config");
     std::fs::write(&cfg_path, "Host manual\n    User x\n").unwrap();
 
-    assert_eq!(ensure_include(&cfg_path).unwrap(), true, "first call should add the line");
+    assert_eq!(
+        ensure_include(&cfg_path).unwrap(),
+        true,
+        "first call should add the line"
+    );
     let after = std::fs::read_to_string(&cfg_path).unwrap();
     assert!(
-        after.lines().next().unwrap().starts_with("Include persona.conf"),
+        after
+            .lines()
+            .next()
+            .unwrap()
+            .starts_with("Include persona.conf"),
         "Include must be first line, got: {:?}",
         after
     );
-    assert!(after.contains("Host manual"), "original content must be preserved");
+    assert!(
+        after.contains("Host manual"),
+        "original content must be preserved"
+    );
 
-    assert_eq!(ensure_include(&cfg_path).unwrap(), false, "second call must be a no-op");
+    assert_eq!(
+        ensure_include(&cfg_path).unwrap(),
+        false,
+        "second call must be a no-op"
+    );
 }
 
 #[test]
@@ -82,7 +111,11 @@ fn ensure_include_detects_existing_regardless_of_path_form() {
     let cfg_path = dir.path().join("config");
     // user wrote it with an absolute-ish form; basename still matches persona.conf
     std::fs::write(&cfg_path, "Include ~/.ssh/persona.conf\n").unwrap();
-    assert_eq!(ensure_include(&cfg_path).unwrap(), false, "should detect existing include");
+    assert_eq!(
+        ensure_include(&cfg_path).unwrap(),
+        false,
+        "should detect existing include"
+    );
 }
 
 #[test]

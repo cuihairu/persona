@@ -375,7 +375,10 @@ async fn update_credential_data_if_version_rejects_second_device_stale_write() {
     let mut device_a = PersonaService::new(db_a.clone()).await.unwrap();
     device_a.initialize_user("master-pin").await.unwrap();
     let identity = device_a
-        .create_identity("Concurrent device owner".to_string(), IdentityType::Personal)
+        .create_identity(
+            "Concurrent device owner".to_string(),
+            IdentityType::Personal,
+        )
         .await
         .unwrap();
     let credential = seed_credential(
@@ -410,11 +413,7 @@ async fn update_credential_data_if_version_rejects_second_device_stale_write() {
         .await
         .unwrap();
     let conflict = device_b
-        .update_credential_data_if_version(
-            &credential.id,
-            &observed_by_device_b,
-            &device_b_value,
-        )
+        .update_credential_data_if_version(&credential.id, &observed_by_device_b, &device_b_value)
         .await
         .unwrap_err();
     assert!(

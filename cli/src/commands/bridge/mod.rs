@@ -37,7 +37,6 @@ mod create;
 mod detail;
 mod edit;
 mod fill;
-mod vault_fill;
 mod health;
 mod list;
 mod lock;
@@ -50,6 +49,7 @@ mod status;
 mod sync;
 mod sync_connect;
 mod totp;
+mod vault_fill;
 
 use self::account::*;
 use self::approval::*;

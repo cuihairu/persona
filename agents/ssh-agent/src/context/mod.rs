@@ -130,10 +130,7 @@ pub(crate) fn host_key_matches_known_hosts(host: &str, host_key: &[u8]) -> bool 
             }
             let host_matches = match entry.host_patterns() {
                 HostPatterns::HashedName { salt, hash } => candidates.iter().any(|candidate| {
-                    let key = ring::hmac::Key::new(
-                        ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY,
-                        salt,
-                    );
+                    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, salt);
                     ring::hmac::sign(&key, candidate.as_bytes()).as_ref() == hash
                 }),
                 HostPatterns::Patterns(patterns) => {

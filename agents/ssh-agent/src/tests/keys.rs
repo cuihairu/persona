@@ -208,7 +208,10 @@ async fn ssh_agent_enforces_bound_identity_and_target() {
     let known_hosts_file = known_hosts.path().join("known_hosts");
     std::fs::write(
         &known_hosts_file,
-        format!("github.com ssh-ed25519 {}\n", BASE64.encode(&host_key.public_blob)),
+        format!(
+            "github.com ssh-ed25519 {}\n",
+            BASE64.encode(&host_key.public_blob)
+        ),
     )
     .unwrap();
     std::env::set_var("PERSONA_KNOWN_HOSTS_FILE", &known_hosts_file);
@@ -233,7 +236,10 @@ async fn ssh_agent_enforces_bound_identity_and_target() {
         .sign_response_with_session(&sign_payload, Some(&session))
         .await
         .unwrap();
-    assert_eq!(response[4], 14, "verified host-bound destination should sign");
+    assert_eq!(
+        response[4], 14,
+        "verified host-bound destination should sign"
+    );
 
     let wrong_host = crate::protocol::SessionBinding {
         host_key: host_key.public_blob.clone(),

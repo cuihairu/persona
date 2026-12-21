@@ -17,7 +17,7 @@ pub mod merge;
 pub mod model;
 pub mod render;
 
-pub use merge::{FieldValue, ResolvedConfig, ResolvedHost, resolve};
+pub use merge::{resolve, FieldValue, ResolvedConfig, ResolvedHost};
 pub use model::{HostDef, MachineSource, SshConfigSource};
 pub use render::{render, BEGIN_MARKER, END_MARKER};
 
@@ -44,10 +44,7 @@ pub fn render_config(source: &SshConfigSource, machine: &MachineSource) -> Resul
 }
 
 /// Resolve and return the structured result plus any warnings (for `list`/`search`).
-pub fn resolve_config(
-    source: &SshConfigSource,
-    machine: &MachineSource,
-) -> Result<ResolvedConfig> {
+pub fn resolve_config(source: &SshConfigSource, machine: &MachineSource) -> Result<ResolvedConfig> {
     resolve(source, machine)
 }
 
@@ -138,7 +135,9 @@ pub fn ensure_include(config_path: &Path) -> Result<bool> {
     let existing = match std::fs::read_to_string(config_path) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error).with_context(|| format!("Failed to read {}", config_path.display())),
+        Err(error) => {
+            return Err(error).with_context(|| format!("Failed to read {}", config_path.display()))
+        }
     };
 
     // Already included?

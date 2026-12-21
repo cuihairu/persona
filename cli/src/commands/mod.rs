@@ -1,6 +1,6 @@
+pub mod add;
 #[cfg(feature = "automation")]
 pub mod ai;
-pub mod add;
 pub mod auto_lock;
 pub mod backup;
 #[cfg(any(feature = "browser-bridge", test))]

@@ -14,29 +14,13 @@ fn key_binding_reloads_and_invalidates_changed_targets() {
     std::fs::write(&path, policy("github.com")).unwrap();
     let mut enforcer = PolicyEnforcer::from_file(&path).unwrap();
     assert!(enforcer.key_identity_binding_matches(&credential_id, &identity_id));
-    assert!(enforcer.key_target_binding_matches(
-        &credential_id,
-        &identity_id,
-        Some("github.com")
-    ));
-    assert!(!enforcer.key_target_binding_matches(
-        &credential_id,
-        &identity_id,
-        Some("gitlab.com")
-    ));
+    assert!(enforcer.key_target_binding_matches(&credential_id, &identity_id, Some("github.com")));
+    assert!(!enforcer.key_target_binding_matches(&credential_id, &identity_id, Some("gitlab.com")));
 
     std::fs::write(&path, policy("gitlab.com")).unwrap();
     enforcer.refresh_key_bindings().unwrap();
-    assert!(!enforcer.key_target_binding_matches(
-        &credential_id,
-        &identity_id,
-        Some("github.com")
-    ));
-    assert!(enforcer.key_target_binding_matches(
-        &credential_id,
-        &identity_id,
-        Some("gitlab.com")
-    ));
+    assert!(!enforcer.key_target_binding_matches(&credential_id, &identity_id, Some("github.com")));
+    assert!(enforcer.key_target_binding_matches(&credential_id, &identity_id, Some("gitlab.com")));
     assert!(!enforcer.key_identity_binding_matches(&credential_id, &Uuid::new_v4()));
 
     std::fs::remove_file(&path).unwrap();
@@ -44,11 +28,7 @@ fn key_binding_reloads_and_invalidates_changed_targets() {
     std::fs::write(&path, "[global]\nrequire_confirm = false\n").unwrap();
     enforcer.refresh_key_bindings().unwrap();
     assert!(!enforcer.key_identity_binding_matches(&credential_id, &identity_id));
-    assert!(!enforcer.key_target_binding_matches(
-        &credential_id,
-        &identity_id,
-        Some("github.com")
-    ));
+    assert!(!enforcer.key_target_binding_matches(&credential_id, &identity_id, Some("github.com")));
 }
 
 #[test]

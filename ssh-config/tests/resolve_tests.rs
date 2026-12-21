@@ -24,7 +24,10 @@ fn list(host: &persona_ssh_config::ResolvedHost, key: &str) -> Vec<String> {
         other => panic!("expected list '{}', got {:?}", key, other),
     }
 }
-fn host<'c>(cfg: &'c persona_ssh_config::ResolvedConfig, name: &str) -> &'c persona_ssh_config::ResolvedHost {
+fn host<'c>(
+    cfg: &'c persona_ssh_config::ResolvedConfig,
+    name: &str,
+) -> &'c persona_ssh_config::ResolvedHost {
     cfg.hosts
         .iter()
         .find(|h| h.names.contains(&name.to_string()))
@@ -33,8 +36,7 @@ fn host<'c>(cfg: &'c persona_ssh_config::ResolvedConfig, name: &str) -> &'c pers
 
 #[test]
 fn defaults_render_globally_while_host_fields_keep_template_precedence() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [defaults]
 ServerAliveInterval = 120
 IdentitiesOnly = true
@@ -49,8 +51,7 @@ name = "dev"
 HostName = "203.0.113.10"
 User = "test-user"
 inherits = ["linux-box"]
-"#,
-    );
+"#);
     let cfg = resolve(&s, &empty_mach()).unwrap();
 
     // globals
@@ -72,8 +73,7 @@ inherits = ["linux-box"]
 
 #[test]
 fn later_template_wins_over_earlier() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [[templates]]
 name = "t1"
 User = "alice"
@@ -84,18 +84,16 @@ User = "bob"
 [[hosts]]
 name = "h"
 inherits = ["t1", "t2"]
-"#,
-    );
+"#);
     let cfg = resolve(&s, &empty_mach()).unwrap();
     let h = host(&cfg, "h");
-    assert_eq!(scalar(h, "User"), "bob");   // t2 (later) wins
-    assert_eq!(scalar(h, "Port"), "2222");  // only t1 sets it
+    assert_eq!(scalar(h, "User"), "bob"); // t2 (later) wins
+    assert_eq!(scalar(h, "Port"), "2222"); // only t1 sets it
 }
 
 #[test]
 fn identity_file_accumulates_and_dedups() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [vars]
 key_dir = "~/.ssh/keys"
 [defaults]
@@ -107,25 +105,28 @@ IdentityFile = ["{{ vars.key_dir }}/id_ed25519"]
 name = "h"
 inherits = ["k"]
 IdentityFile = ["~/.ssh/keys/default"]   # dup of globals -> should dedup
-"#,
-    );
+"#);
     let cfg = resolve(&s, &empty_mach()).unwrap();
     let ids = list(host(&cfg, "h"), "IdentityFile");
-    assert_eq!(ids, vec!["~/.ssh/keys/id_ed25519".to_string(), "~/.ssh/keys/default".to_string()]);
+    assert_eq!(
+        ids,
+        vec![
+            "~/.ssh/keys/id_ed25519".to_string(),
+            "~/.ssh/keys/default".to_string()
+        ]
+    );
 }
 
 #[test]
 fn hostvars_self_and_machine_var_override() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [vars]
 key_dir = "~/.ssh/keys"
 [[hosts]]
 name = "home-pve"
 HostName = "{{ hostvars.self.ip }}"
 IdentityFile = ["{{ vars.key_dir }}/id_ed25519"]
-"#,
-    );
+"#);
     let m = mach(
         r#"
 [vars]
@@ -137,18 +138,19 @@ ip = "192.0.2.9"
     let cfg = resolve(&s, &m).unwrap();
     let h = host(&cfg, "home-pve");
     assert_eq!(scalar(h, "HostName"), "192.0.2.9");
-    assert_eq!(list(h, "IdentityFile"), vec!["/custom/keys/id_ed25519".to_string()]); // machine var wins
+    assert_eq!(
+        list(h, "IdentityFile"),
+        vec!["/custom/keys/id_ed25519".to_string()]
+    ); // machine var wins
 }
 
 #[test]
 fn machine_overrides_are_highest_precedence() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [[hosts]]
 name = "dev"
 Port = 22
-"#,
-    );
+"#);
     let m = mach(
         r#"
 [overrides.dev]
@@ -161,8 +163,7 @@ Port = 2222
 
 #[test]
 fn gateways_translate_to_proxyjump() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [[hosts]]
 name = "direct-only"
 gateways = ["direct"]
@@ -175,23 +176,26 @@ gateways = ["direct", "home-jump"]
 [[hosts]]
 name = "multi-hop"
 gateways = ["jump1", "jump2"]
-"#,
-    );
+"#);
     let cfg = resolve(&s, &empty_mach()).unwrap();
 
     assert!(host(&cfg, "direct-only").fields.get("ProxyJump").is_none());
     assert_eq!(scalar(host(&cfg, "via-jump"), "ProxyJump"), "home-jump");
     // direct wins; fallback is L3 -> no ProxyJump, but warned
-    assert!(host(&cfg, "direct-then-jump").fields.get("ProxyJump").is_none());
+    assert!(host(&cfg, "direct-then-jump")
+        .fields
+        .get("ProxyJump")
+        .is_none());
     // multi-hop -> only first hop emitted
     assert_eq!(scalar(host(&cfg, "multi-hop"), "ProxyJump"), "jump1");
 
-    let warned: Vec<_> = cfg
-        .warnings
-        .iter()
-        .filter(|w| w.contains("L3"))
-        .collect();
-    assert_eq!(warned.len(), 2, "expected L3 warnings for fallback + multi-hop, got: {:?}", cfg.warnings);
+    let warned: Vec<_> = cfg.warnings.iter().filter(|w| w.contains("L3")).collect();
+    assert_eq!(
+        warned.len(),
+        2,
+        "expected L3 warnings for fallback + multi-hop, got: {:?}",
+        cfg.warnings
+    );
 }
 
 #[test]
@@ -217,8 +221,7 @@ tunnel_host = "gitlab-ssh.example.com"
 
 #[test]
 fn inheritance_cycle_is_rejected() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [[templates]]
 name = "a"
 inherits = ["b"]
@@ -228,46 +231,39 @@ inherits = ["a"]
 [[hosts]]
 name = "h"
 inherits = ["a"]
-"#,
-    );
+"#);
     assert!(resolve(&s, &empty_mach()).is_err());
 }
 
 #[test]
 fn missing_template_is_rejected() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [[hosts]]
 name = "h"
 inherits = ["nope"]
-"#,
-    );
+"#);
     let err = resolve(&s, &empty_mach()).unwrap_err().to_string();
     assert!(err.contains("nope"), "{}", err);
 }
 
 #[test]
 fn undefined_variable_is_rejected() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [[hosts]]
 name = "h"
 HostName = "{{ vars.missing }}"
-"#,
-    );
+"#);
     assert!(resolve(&s, &empty_mach()).is_err());
 }
 
 #[test]
 fn aliases_share_one_block() {
-    let s = src(
-        r#"
+    let s = src(r#"
 [[hosts]]
 name = "marvin"
 aliases = ["sad-robot", "bighead"]
 Port = 23
-"#,
-    );
+"#);
     let cfg = resolve(&s, &empty_mach()).unwrap();
     let h = host(&cfg, "marvin");
     assert_eq!(h.names, vec!["marvin", "sad-robot", "bighead"]);

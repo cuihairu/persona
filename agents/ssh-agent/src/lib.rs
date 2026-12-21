@@ -44,8 +44,8 @@ mod protocol;
 #[cfg(test)]
 use agent::audit_sign_with_digest;
 pub use agent::Agent;
-use context::{host_key_matches_known_hosts, is_host_in_known_hosts};
 use context::{current_target_host, detect_platform, resolve_persona_db_path};
+use context::{host_key_matches_known_hosts, is_host_in_known_hosts};
 use keys::{agent_key_from_ssh_data, build_signature_blob};
 #[cfg(test)]
 use keys::{parse_public_line_to_blob, public_key_algorithm};

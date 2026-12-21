@@ -237,7 +237,10 @@ async fn synced_newer_version_rejects_second_device_stale_write() {
     device_b
         .attach_sync_capture(Some(session_b.capture()))
         .await;
-    assert_eq!(session_b.run_cycle(&master_b).await.unwrap().materialized, 1);
+    assert_eq!(
+        session_b.run_cycle(&master_b).await.unwrap().materialized,
+        1
+    );
     let observed_by_b = device_b
         .get_credential(&credential.id)
         .await
@@ -258,7 +261,10 @@ async fn synced_newer_version_rejects_second_device_stale_write() {
         .await
         .unwrap();
     assert_eq!(session_a.run_cycle(&master_a).await.unwrap().pushed, 1);
-    assert_eq!(session_b.run_cycle(&master_b).await.unwrap().materialized, 1);
+    assert_eq!(
+        session_b.run_cycle(&master_b).await.unwrap().materialized,
+        1
+    );
 
     let synced_version = device_b
         .get_credential(&credential.id)
@@ -280,7 +286,9 @@ async fn synced_newer_version_rejects_second_device_stale_write() {
         .await
         .unwrap_err();
     assert!(
-        conflict.to_string().contains("Concurrent operation conflict"),
+        conflict
+            .to_string()
+            .contains("Concurrent operation conflict"),
         "sync-delivered newer version must reject B's stale write: {conflict}"
     );
     match device_b

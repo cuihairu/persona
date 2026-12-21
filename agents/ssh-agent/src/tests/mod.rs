@@ -284,8 +284,8 @@ mod audit;
 mod context;
 mod core;
 mod keys;
-mod pem;
-mod protocol;
 #[cfg(windows)]
 mod openssh;
+mod pem;
+mod protocol;
 mod sign;

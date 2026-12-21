@@ -225,10 +225,7 @@ impl Agent {
                 self.keys
                     .iter()
                     .map(|key| {
-                        policy.key_identity_binding_matches(
-                            &key.credential_id,
-                            &key.identity_id,
-                        )
+                        policy.key_identity_binding_matches(&key.credential_id, &key.identity_id)
                     })
                     .collect()
             }
@@ -329,8 +326,7 @@ impl Agent {
                 if !request_context_matches || !known_host_key_matches {
                     warn!(
                         request_context_matches,
-                        known_host_key_matches,
-                        "SSH destination binding rejected the sign request"
+                        known_host_key_matches, "SSH destination binding rejected the sign request"
                     );
                 }
                 request_context_matches && known_host_key_matches

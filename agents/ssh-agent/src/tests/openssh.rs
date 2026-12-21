@@ -145,7 +145,11 @@ async fn openssh_client_authenticates_with_verified_target() {
     let biometric: Arc<dyn BiometricProvider> =
         Arc::new(persona_core::MockBiometricProvider::default());
     let agent = agent_with_policy(vec![key], policy, biometric);
-    let pipe_id = format!("persona-ssh-bind-e2e-{}-{}", std::process::id(), uuid::Uuid::new_v4());
+    let pipe_id = format!(
+        "persona-ssh-bind-e2e-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    );
     let mut listener = crate::transport::AgentListener::bind(std::path::Path::new(&pipe_id))
         .await
         .unwrap();

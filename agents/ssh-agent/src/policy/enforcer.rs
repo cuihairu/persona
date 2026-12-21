@@ -180,7 +180,6 @@ impl PolicyEnforcer {
             .cloned()
     }
 
-
     /// Host-side override for the `PERSONA_AGENT_REQUIRE_CONFIRM` env var.
     /// Desktop apps run the agent in-process and inject policy through
     /// [`crate::AgentEnvOverrides`] instead of writing process-global

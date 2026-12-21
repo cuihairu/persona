@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn example_config_parses_reference_only_key_binding() {
-    let policy: SigningPolicy = toml::from_str(include_str!("../../../agent-policy.example.toml"))
-        .unwrap();
+    let policy: SigningPolicy =
+        toml::from_str(include_str!("../../../agent-policy.example.toml")).unwrap();
     let binding = policy
         .key_bindings
         .get("12345678-1234-5678-1234-567812345678")

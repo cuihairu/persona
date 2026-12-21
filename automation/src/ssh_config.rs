@@ -105,7 +105,12 @@ fn print_warnings(cfg: &psc::ResolvedConfig) {
     }
 }
 
-fn render(write: bool, check: bool, source: Option<PathBuf>, machine: Option<PathBuf>) -> Result<()> {
+fn render(
+    write: bool,
+    check: bool,
+    source: Option<PathBuf>,
+    machine: Option<PathBuf>,
+) -> Result<()> {
     let (s, m) = load_pair(source, machine)?;
     let resolved = psc::resolve_config(&s, &m)?;
     print_warnings(&resolved);
@@ -119,7 +124,11 @@ fn render(write: bool, check: bool, source: Option<PathBuf>, machine: Option<Pat
             println!("{}", "snippet is up to date".green());
             return Ok(());
         }
-        eprintln!("{} snippet at {} would change", "warning:".yellow().bold(), snip.display());
+        eprintln!(
+            "{} snippet at {} would change",
+            "warning:".yellow().bold(),
+            snip.display()
+        );
         std::process::exit(1);
     }
 
@@ -141,8 +150,8 @@ fn enable(source: Option<PathBuf>, machine: Option<PathBuf>) -> Result<()> {
     print_warnings(&resolved);
     let text = psc::render(&resolved);
 
-    let snip = psc::default_snippet_path()
-        .ok_or_else(|| anyhow!("could not determine home directory"))?;
+    let snip =
+        psc::default_snippet_path().ok_or_else(|| anyhow!("could not determine home directory"))?;
     psc::write_snippet(&snip, &text)?;
     println!("{} wrote snippet {}", "✓".green().bold(), snip.display());
 
@@ -159,7 +168,11 @@ fn enable(source: Option<PathBuf>, machine: Option<PathBuf>) -> Result<()> {
     Ok(())
 }
 
-fn list(host_filter: Option<String>, source: Option<PathBuf>, machine: Option<PathBuf>) -> Result<()> {
+fn list(
+    host_filter: Option<String>,
+    source: Option<PathBuf>,
+    machine: Option<PathBuf>,
+) -> Result<()> {
     let (s, m) = load_pair(source, machine)?;
     let resolved = psc::resolve_config(&s, &m)?;
     print_warnings(&resolved);
@@ -244,7 +257,11 @@ fn init(out: Option<PathBuf>) -> Result<()> {
             .with_context(|| format!("failed to create {}", parent.display()))?;
     }
     std::fs::write(&path, STARTER).context("failed to write starter config")?;
-    println!("{} wrote starter config to {}", "✓".green().bold(), path.display());
+    println!(
+        "{} wrote starter config to {}",
+        "✓".green().bold(),
+        path.display()
+    );
     println!(
         "{}",
         "Next: edit it, create ~/.persona/ssh-machine.toml, then `persona ssh config enable`."

@@ -12,8 +12,8 @@
 //! satisfied by construction (we never concatenate competing blocks). `IdentityFile` and
 //! other list-valued keywords accumulate across the layers, matching ssh semantics.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, bail, Context, Result};
 
@@ -162,7 +162,10 @@ fn resolve_template(
 /// - First entry `direct` → direct connection, no `ProxyJump`. Any further entries are
 ///   runtime fallback (L3) and are flagged.
 /// - First entry a named host → single-hop `ProxyJump = <host>`. Multi-hop chains are L3.
-fn apply_gateways(fields: &mut BTreeMap<String, FieldValue>, gateways: &[String]) -> std::result::Result<(), String> {
+fn apply_gateways(
+    fields: &mut BTreeMap<String, FieldValue>,
+    gateways: &[String],
+) -> std::result::Result<(), String> {
     if gateways.is_empty() {
         return Ok(());
     }
@@ -225,9 +228,7 @@ fn merge_field(dst: &mut BTreeMap<String, FieldValue>, key: String, value: Field
 /// Normalize a TOML value into a field value.
 fn normalize_field(v: toml::Value) -> FieldValue {
     match v {
-        toml::Value::Array(items) => {
-            FieldValue::List(items.iter().map(value_to_string).collect())
-        }
+        toml::Value::Array(items) => FieldValue::List(items.iter().map(value_to_string).collect()),
         other => FieldValue::Scalar(value_to_string(&other)),
     }
 }
@@ -317,7 +318,10 @@ fn resolve_expr(expr: &str, ctx: &SubstCtx, self_host: &str) -> Result<String> {
             .ok_or_else(|| anyhow!("undefined machine fact 'machine.{}'", rest)),
         "hostvars" => {
             let (host_seg, field) = rest.split_once('.').ok_or_else(|| {
-                anyhow!("invalid hostvars reference '{}': expected 'hostvars.<host>.<field>'", expr)
+                anyhow!(
+                    "invalid hostvars reference '{}': expected 'hostvars.<host>.<field>'",
+                    expr
+                )
             })?;
             let host = if host_seg == "self" {
                 self_host
