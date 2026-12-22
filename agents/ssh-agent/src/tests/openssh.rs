@@ -233,8 +233,7 @@ async fn openssh_client_authenticates_with_verified_target() {
             while let Ok(line) = line_rx.try_recv() {
                 ssh_output.push(line);
             }
-            assert!(
-                false,
+            panic!(
                 "OpenSSH exited before authentication ({status}):\n{}",
                 ssh_output.join("\n")
             );

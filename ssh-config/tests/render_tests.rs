@@ -6,7 +6,7 @@ use persona_ssh_config::{
 use tempfile::tempdir;
 
 fn sample_source() -> SshConfigSource {
-    SshConfigSource::from_str(
+    SshConfigSource::from_toml_str(
         r#"
 [defaults]
 ServerAliveInterval = 120
@@ -32,7 +32,7 @@ inherits = ["linux-box"]
 }
 
 fn sample_machine() -> MachineSource {
-    MachineSource::from_str(
+    MachineSource::from_toml_str(
         r#"
 [hostvars.home-pve]
 ip = "192.0.2.9"
@@ -78,9 +78,8 @@ fn ensure_include_adds_at_top_then_idempotent() {
     let cfg_path = dir.path().join("config");
     std::fs::write(&cfg_path, "Host manual\n    User x\n").unwrap();
 
-    assert_eq!(
+    assert!(
         ensure_include(&cfg_path).unwrap(),
-        true,
         "first call should add the line"
     );
     let after = std::fs::read_to_string(&cfg_path).unwrap();
@@ -98,9 +97,8 @@ fn ensure_include_adds_at_top_then_idempotent() {
         "original content must be preserved"
     );
 
-    assert_eq!(
-        ensure_include(&cfg_path).unwrap(),
-        false,
+    assert!(
+        !ensure_include(&cfg_path).unwrap(),
         "second call must be a no-op"
     );
 }
@@ -111,9 +109,8 @@ fn ensure_include_detects_existing_regardless_of_path_form() {
     let cfg_path = dir.path().join("config");
     // user wrote it with an absolute-ish form; basename still matches persona.conf
     std::fs::write(&cfg_path, "Include ~/.ssh/persona.conf\n").unwrap();
-    assert_eq!(
-        ensure_include(&cfg_path).unwrap(),
-        false,
+    assert!(
+        !ensure_include(&cfg_path).unwrap(),
         "should detect existing include"
     );
 }
@@ -122,7 +119,7 @@ fn ensure_include_detects_existing_regardless_of_path_form() {
 fn ensure_include_creates_config_when_absent() {
     let dir = tempdir().unwrap();
     let cfg_path = dir.path().join("config");
-    assert_eq!(ensure_include(&cfg_path).unwrap(), true);
+    assert!(ensure_include(&cfg_path).unwrap());
     let after = std::fs::read_to_string(&cfg_path).unwrap();
     assert!(after.contains("Include persona.conf"));
 }

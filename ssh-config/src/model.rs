@@ -92,7 +92,7 @@ pub struct HostDef {
 
 impl SshConfigSource {
     /// Parse from a TOML string.
-    pub fn from_str(s: &str) -> Result<Self> {
+    pub fn from_toml_str(s: &str) -> Result<Self> {
         toml::from_str(s).context("Failed to parse ssh-config.toml")
     }
 
@@ -100,13 +100,13 @@ impl SshConfigSource {
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("Failed to read ssh-config: {}", path.display()))?;
-        Self::from_str(&content)
+        Self::from_toml_str(&content)
     }
 }
 
 impl MachineSource {
     /// Parse from a TOML string.
-    pub fn from_str(s: &str) -> Result<Self> {
+    pub fn from_toml_str(s: &str) -> Result<Self> {
         toml::from_str(s).context("Failed to parse ssh-machine.toml")
     }
 
@@ -117,6 +117,6 @@ impl MachineSource {
         }
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("Failed to read ssh-machine: {}", path.display()))?;
-        Self::from_str(&content)
+        Self::from_toml_str(&content)
     }
 }

@@ -101,45 +101,6 @@ fn parse_session_bind(payload: &[u8]) -> Result<SessionBinding> {
     })
 }
 
-#[cfg(test)]
-mod session_bind_tests {
-    use super::*;
-    use ed25519_dalek::Signer;
-
-    #[test]
-    fn session_bind_verifies_host_signature_and_rejects_tampering() {
-        let signer = ed25519_dalek::SigningKey::from_bytes(&[73u8; 32]);
-        let mut host_key = Vec::new();
-        write_ssh_string(&mut host_key, b"ssh-ed25519").unwrap();
-        write_ssh_string(&mut host_key, &signer.verifying_key().to_bytes()).unwrap();
-        let session_id = b"exchange-hash";
-        let signature = signer.sign(session_id);
-        let mut signature_blob = Vec::new();
-        write_ssh_string(&mut signature_blob, b"ssh-ed25519").unwrap();
-        write_ssh_string(&mut signature_blob, &signature.to_bytes()).unwrap();
-
-        let mut payload = Vec::new();
-        write_ssh_string(&mut payload, b"session-bind@openssh.com").unwrap();
-        write_ssh_string(&mut payload, &host_key).unwrap();
-        write_ssh_string(&mut payload, session_id).unwrap();
-        write_ssh_string(&mut payload, &signature_blob).unwrap();
-        payload.push(0);
-        let binding = parse_session_bind(&payload).unwrap();
-        assert_eq!(binding.host_key, host_key);
-        assert_eq!(binding.session_id, session_id);
-        assert!(!binding.is_forwarding);
-
-        let tampered_id = b"different-session";
-        let mut tampered = Vec::new();
-        write_ssh_string(&mut tampered, b"session-bind@openssh.com").unwrap();
-        write_ssh_string(&mut tampered, &host_key).unwrap();
-        write_ssh_string(&mut tampered, tampered_id).unwrap();
-        write_ssh_string(&mut tampered, &signature_blob).unwrap();
-        tampered.push(0);
-        assert!(parse_session_bind(&tampered).is_err());
-    }
-}
-
 /// Check the host-bound public-key authentication request the agent was asked
 /// to sign. Ordinary publickey authentication has no destination host key and
 /// therefore cannot satisfy a Persona key-to-host binding.
@@ -213,4 +174,43 @@ pub(super) fn failure_packet() -> Vec<u8> {
     BigEndian::write_u32(&mut out[0..4], 1);
     out[4] = 5u8;
     out
+}
+
+#[cfg(test)]
+mod session_bind_tests {
+    use super::*;
+    use ed25519_dalek::Signer;
+
+    #[test]
+    fn session_bind_verifies_host_signature_and_rejects_tampering() {
+        let signer = ed25519_dalek::SigningKey::from_bytes(&[73u8; 32]);
+        let mut host_key = Vec::new();
+        write_ssh_string(&mut host_key, b"ssh-ed25519").unwrap();
+        write_ssh_string(&mut host_key, &signer.verifying_key().to_bytes()).unwrap();
+        let session_id = b"exchange-hash";
+        let signature = signer.sign(session_id);
+        let mut signature_blob = Vec::new();
+        write_ssh_string(&mut signature_blob, b"ssh-ed25519").unwrap();
+        write_ssh_string(&mut signature_blob, &signature.to_bytes()).unwrap();
+
+        let mut payload = Vec::new();
+        write_ssh_string(&mut payload, b"session-bind@openssh.com").unwrap();
+        write_ssh_string(&mut payload, &host_key).unwrap();
+        write_ssh_string(&mut payload, session_id).unwrap();
+        write_ssh_string(&mut payload, &signature_blob).unwrap();
+        payload.push(0);
+        let binding = parse_session_bind(&payload).unwrap();
+        assert_eq!(binding.host_key, host_key);
+        assert_eq!(binding.session_id, session_id);
+        assert!(!binding.is_forwarding);
+
+        let tampered_id = b"different-session";
+        let mut tampered = Vec::new();
+        write_ssh_string(&mut tampered, b"session-bind@openssh.com").unwrap();
+        write_ssh_string(&mut tampered, &host_key).unwrap();
+        write_ssh_string(&mut tampered, tampered_id).unwrap();
+        write_ssh_string(&mut tampered, &signature_blob).unwrap();
+        tampered.push(0);
+        assert!(parse_session_bind(&tampered).is_err());
+    }
 }

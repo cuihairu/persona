@@ -75,7 +75,7 @@ impl PolicyEnforcer {
 
         if let Some(path) = policy_path.as_ref() {
             if path.exists() {
-                if let Ok(enforcer) = Self::from_file(&path) {
+                if let Ok(enforcer) = Self::from_file(path) {
                     tracing::info!("Loaded policy from {}", path.display());
                     return enforcer;
                 }

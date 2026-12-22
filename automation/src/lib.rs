@@ -26,13 +26,16 @@ pub enum Action {
     Listed,
 }
 
+/// Environment variable `(name, value)` pairs passed to the client process.
+type EnvPairs = Vec<(String, String)>;
+
 pub struct Client {
     command: Vec<OsString>,
-    settings: Vec<(String, String)>,
+    settings: EnvPairs,
 }
 
 impl Client {
-    fn prepare_command(self, secrets: Vec<(String, String)>) -> Result<tokio::process::Command> {
+    fn prepare_command(self, secrets: EnvPairs) -> Result<tokio::process::Command> {
         const AI_ENV_VARS: &[&str] = &[
             "OPENAI_BASE_URL",
             "OPENAI_API_BASE",
@@ -248,7 +251,7 @@ impl AiProfile {
         Ok(())
     }
 
-    fn run_env(&self) -> Result<(Vec<String>, Vec<(String, String)>)> {
+    fn run_env(&self) -> Result<(Vec<String>, EnvPairs)> {
         let secret_env = format!("{}={}", self.api_key_env, self.credential);
         let mut plain = Vec::new();
         if let (Some(env), Some(value)) = (&self.base_url_env, &self.base_url) {

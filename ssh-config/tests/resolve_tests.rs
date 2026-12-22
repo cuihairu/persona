@@ -3,10 +3,10 @@
 use persona_ssh_config::{resolve, FieldValue, MachineSource, SshConfigSource};
 
 fn src(s: &str) -> SshConfigSource {
-    SshConfigSource::from_str(s).expect("source should parse")
+    SshConfigSource::from_toml_str(s).expect("source should parse")
 }
 fn mach(s: &str) -> MachineSource {
-    MachineSource::from_str(s).expect("machine should parse")
+    MachineSource::from_toml_str(s).expect("machine should parse")
 }
 fn empty_mach() -> MachineSource {
     MachineSource::default()
@@ -179,13 +179,12 @@ gateways = ["jump1", "jump2"]
 "#);
     let cfg = resolve(&s, &empty_mach()).unwrap();
 
-    assert!(host(&cfg, "direct-only").fields.get("ProxyJump").is_none());
+    assert!(!host(&cfg, "direct-only").fields.contains_key("ProxyJump"));
     assert_eq!(scalar(host(&cfg, "via-jump"), "ProxyJump"), "home-jump");
     // direct wins; fallback is L3 -> no ProxyJump, but warned
-    assert!(host(&cfg, "direct-then-jump")
+    assert!(!host(&cfg, "direct-then-jump")
         .fields
-        .get("ProxyJump")
-        .is_none());
+        .contains_key("ProxyJump"));
     // multi-hop -> only first hop emitted
     assert_eq!(scalar(host(&cfg, "multi-hop"), "ProxyJump"), "jump1");
 
@@ -200,7 +199,8 @@ gateways = ["jump1", "jump2"]
 
 #[test]
 fn shipped_example_resolves_machine_specific_tunnel_host() {
-    let source = SshConfigSource::from_str(include_str!("../ssh-config.example.toml")).unwrap();
+    let source =
+        SshConfigSource::from_toml_str(include_str!("../ssh-config.example.toml")).unwrap();
     let machine = mach(
         r#"
 [vars]
