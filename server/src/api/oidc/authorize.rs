@@ -125,7 +125,7 @@ async fn authorize_inner(
     // The client must exist AND be active (the zero-trust review gate — a
     // pending or revoked client gets a uniform rejection, and the operator
     // sees the attempt in the audit).
-    let client = sqlx::query(
+    let client = state.db.query(
         "SELECT client_id, client_name, redirect_uris, status FROM oidc_clients WHERE client_id = ?",
     )
     .bind(&query.client_id)
@@ -178,7 +178,9 @@ async fn authorize_inner(
 
     // The account being logged into must exist (the queue is per-account).
     let account_name = query.login_hint.as_deref().unwrap_or_default();
-    let account: Option<(String,)> = sqlx::query_as("SELECT id FROM accounts WHERE username = ?")
+    let account: Option<(String,)> = state
+        .db
+        .query_as("SELECT id FROM accounts WHERE username = ?")
         .bind(account_name)
         .fetch_optional(state.db.pool())
         .await
@@ -198,25 +200,27 @@ async fn authorize_inner(
     // bloat the row.
     let state_param = query.state.filter(|s| s.len() <= 256);
     let nonce = query.nonce.filter(|n| n.len() <= 256);
-    let result = sqlx::query(
-        "INSERT INTO oidc_authorizations
+    let result = state
+        .db
+        .query(
+            "INSERT INTO oidc_authorizations
          (id, account_id, client_id, client_name, redirect_uri, state_param, nonce,
           code_challenge, requesting_ip, status, created_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-    )
-    .bind(&id)
-    .bind(&account_id)
-    .bind(&query.client_id)
-    .bind(&client_name)
-    .bind(&query.redirect_uri)
-    .bind(&state_param)
-    .bind(&nonce)
-    .bind(challenge)
-    .bind(ip)
-    .bind(&now)
-    .bind(&expires_at)
-    .execute(state.db.pool())
-    .await;
+        )
+        .bind(&id)
+        .bind(&account_id)
+        .bind(&query.client_id)
+        .bind(&client_name)
+        .bind(&query.redirect_uri)
+        .bind(&state_param)
+        .bind(&nonce)
+        .bind(challenge)
+        .bind(ip)
+        .bind(&now)
+        .bind(&expires_at)
+        .execute(state.db.pool())
+        .await;
     if result.is_err() {
         return Err(RfcError::server("authorization insert failed"));
     }
@@ -340,31 +344,35 @@ fn percent_encode(value: &str) -> String {
 }
 
 pub(super) async fn fetch_authorization(state: &AppState, id: &str) -> Option<sqlx::any::AnyRow> {
-    sqlx::query(
-        "SELECT id, account_id, client_id, client_name, redirect_uri, state_param, nonce,
+    state
+        .db
+        .query(
+            "SELECT id, account_id, client_id, client_name, redirect_uri, state_param, nonce,
                 code_challenge, requesting_ip, status, nm_txid, created_at, expires_at,
                 decided_at, code_hash, code_expires_at
          FROM oidc_authorizations WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(state.db.pool())
-    .await
-    .ok()
-    .flatten()
+        )
+        .bind(id)
+        .fetch_optional(state.db.pool())
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Lazily flip a due pending authorization to `expired`. RFC 3339 UTC strings
 /// compare correctly lexicographically (same offset, fixed-width fields) —
 /// the same idiom the NM relay's rate window uses.
 async fn expire_if_due(state: &AppState, id: &str) {
-    let _ = sqlx::query(
-        "UPDATE oidc_authorizations SET status = 'expired'
+    let _ = state
+        .db
+        .query(
+            "UPDATE oidc_authorizations SET status = 'expired'
          WHERE id = ? AND status = 'pending' AND expires_at <= ?",
-    )
-    .bind(id)
-    .bind(now_rfc3339())
-    .execute(state.db.pool())
-    .await;
+        )
+        .bind(id)
+        .bind(now_rfc3339())
+        .execute(state.db.pool())
+        .await;
 }
 
 // ---- Redirect code hop ----
@@ -410,23 +418,27 @@ pub async fn pending_authorizations(
     expire_all_due(&state).await;
     let rows = match query.account_id.as_deref() {
         Some(account_id) => {
-            sqlx::query(
-                "SELECT id, client_id, client_name, requesting_ip, created_at, expires_at
+            state
+                .db
+                .query(
+                    "SELECT id, client_id, client_name, requesting_ip, created_at, expires_at
                  FROM oidc_authorizations
                  WHERE account_id = ? AND status = 'pending' ORDER BY created_at",
-            )
-            .bind(account_id)
-            .fetch_all(state.db.pool())
-            .await
+                )
+                .bind(account_id)
+                .fetch_all(state.db.pool())
+                .await
         }
         None => {
-            sqlx::query(
-                "SELECT id, client_id, client_name, requesting_ip, created_at, expires_at
+            state
+                .db
+                .query(
+                    "SELECT id, client_id, client_name, requesting_ip, created_at, expires_at
                  FROM oidc_authorizations
                  WHERE status = 'pending' ORDER BY created_at",
-            )
-            .fetch_all(state.db.pool())
-            .await
+                )
+                .fetch_all(state.db.pool())
+                .await
         }
     }
     .unwrap_or_default();
@@ -451,13 +463,15 @@ pub struct PendingQuery {
 
 /// Sweep every due pending authorization (the queue poll's hygiene step).
 async fn expire_all_due(state: &AppState) {
-    let _ = sqlx::query(
-        "UPDATE oidc_authorizations SET status = 'expired'
+    let _ = state
+        .db
+        .query(
+            "UPDATE oidc_authorizations SET status = 'expired'
          WHERE status = 'pending' AND expires_at <= ?",
-    )
-    .bind(now_rfc3339())
-    .execute(state.db.pool())
-    .await;
+        )
+        .bind(now_rfc3339())
+        .execute(state.db.pool())
+        .await;
 }
 
 #[derive(serde::Deserialize)]
@@ -513,7 +527,9 @@ pub async fn authorization_decision(
         return RfcError::grant("authorization is no longer pending").into_response_basic();
     }
     if expires_at.as_str() <= now_rfc3339().as_str() {
-        let _ = sqlx::query("UPDATE oidc_authorizations SET status = 'expired' WHERE id = ?")
+        let _ = state
+            .db
+            .query("UPDATE oidc_authorizations SET status = 'expired' WHERE id = ?")
             .bind(&id)
             .execute(state.db.pool())
             .await;
@@ -521,14 +537,16 @@ pub async fn authorization_decision(
     }
 
     if req.decision == "deny" {
-        let result = sqlx::query(
-            "UPDATE oidc_authorizations SET status = 'denied', decided_at = ?
+        let result = state
+            .db
+            .query(
+                "UPDATE oidc_authorizations SET status = 'denied', decided_at = ?
              WHERE id = ? AND status = 'pending'",
-        )
-        .bind(now_rfc3339())
-        .bind(&id)
-        .execute(state.db.pool())
-        .await;
+            )
+            .bind(now_rfc3339())
+            .bind(&id)
+            .execute(state.db.pool())
+            .await;
         if result.map(|r| r.rows_affected()).unwrap_or(0) == 1 {
             audit(
                 &state,
@@ -550,12 +568,14 @@ pub async fn authorization_decision(
         return RfcError::invalid("approve requires nm_txid (the number-matching challenge)")
             .into_response_basic();
     };
-    let nm = sqlx::query_as::<_, (String, String)>(
-        "SELECT requesting_device, status FROM nm_challenges WHERE txid = ?",
-    )
-    .bind(txid)
-    .fetch_optional(state.db.pool())
-    .await;
+    let nm = state
+        .db
+        .query_as::<(String, String)>(
+            "SELECT requesting_device, status FROM nm_challenges WHERE txid = ?",
+        )
+        .bind(txid)
+        .fetch_optional(state.db.pool())
+        .await;
     let (nm_requester, nm_status) = match nm {
         Ok(Some(pair)) => pair,
         Ok(None) => {
@@ -586,18 +606,20 @@ pub async fn authorization_decision(
     let code_hash = proto::hash_secret(&code);
     let code_expires_at =
         (chrono::Utc::now() + chrono::Duration::seconds(CODE_TTL_SECS)).to_rfc3339();
-    let result = sqlx::query(
-        "UPDATE oidc_authorizations
+    let result = state
+        .db
+        .query(
+            "UPDATE oidc_authorizations
          SET status = 'approved', decided_at = ?, nm_txid = ?, code_hash = ?, code_expires_at = ?
          WHERE id = ? AND status = 'pending'",
-    )
-    .bind(now_rfc3339())
-    .bind(txid)
-    .bind(&code_hash)
-    .bind(&code_expires_at)
-    .bind(&id)
-    .execute(state.db.pool())
-    .await;
+        )
+        .bind(now_rfc3339())
+        .bind(txid)
+        .bind(&code_hash)
+        .bind(&code_expires_at)
+        .bind(&id)
+        .execute(state.db.pool())
+        .await;
     if result.map(|r| r.rows_affected()).unwrap_or(0) != 1 {
         return RfcError::grant("authorization is no longer pending").into_response_basic();
     }

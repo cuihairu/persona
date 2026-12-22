@@ -134,15 +134,17 @@ pub async fn token(
         }
     };
 
-    let client: Option<(String, Option<String>, String)> = sqlx::query_as(
-        "SELECT status, client_secret_hash, token_endpoint_auth_method
+    let client: Option<(String, Option<String>, String)> = state
+        .db
+        .query_as(
+            "SELECT status, client_secret_hash, token_endpoint_auth_method
          FROM oidc_clients WHERE client_id = ?",
-    )
-    .bind(&client_id)
-    .fetch_optional(state.db.pool())
-    .await
-    .ok()
-    .flatten();
+        )
+        .bind(&client_id)
+        .fetch_optional(state.db.pool())
+        .await
+        .ok()
+        .flatten();
     let Some((client_status, secret_hash, auth_method)) = client else {
         return invalid_client(&state, &client_id, Some(&ip), "unknown client").await;
     };
@@ -215,16 +217,18 @@ pub async fn token(
     // ---- code validation ----
     let now = now_rfc3339();
     let code_hash = proto::hash_secret(&req.code);
-    let row: Option<sqlx::any::AnyRow> = sqlx::query(
-        "SELECT id, account_id, client_id, redirect_uri, nonce, code_challenge,
+    let row: Option<sqlx::any::AnyRow> = state
+        .db
+        .query(
+            "SELECT id, account_id, client_id, redirect_uri, nonce, code_challenge,
                 status, code_expires_at, decided_at
          FROM oidc_authorizations WHERE code_hash = ?",
-    )
-    .bind(&code_hash)
-    .fetch_optional(state.db.pool())
-    .await
-    .ok()
-    .flatten();
+        )
+        .bind(&code_hash)
+        .fetch_optional(state.db.pool())
+        .await
+        .ok()
+        .flatten();
     let Some(row) = row else {
         return rejected(&state, &client_id, None, Some(&ip), "unknown code").await;
     };
@@ -301,14 +305,16 @@ pub async fn token(
     }
 
     // ---- single-use consume (atomic: one UPDATE wins, replay loses) ----
-    let consumed = sqlx::query(
-        "UPDATE oidc_authorizations SET status = 'consumed'
+    let consumed = state
+        .db
+        .query(
+            "UPDATE oidc_authorizations SET status = 'consumed'
          WHERE code_hash = ? AND status = 'approved' AND code_expires_at > ?",
-    )
-    .bind(&code_hash)
-    .bind(&now)
-    .execute(state.db.pool())
-    .await;
+        )
+        .bind(&code_hash)
+        .bind(&now)
+        .execute(state.db.pool())
+        .await;
     if consumed.map(|r| r.rows_affected()).unwrap_or(0) != 1 {
         return rejected(
             &state,
@@ -344,7 +350,7 @@ pub async fn token(
     let access_token = proto::generate_secret();
     let access_expires_at =
         (chrono::Utc::now() + chrono::Duration::seconds(ACCESS_TOKEN_TTL_SECS)).to_rfc3339();
-    let stored = sqlx::query(
+    let stored = state.db.query(
         "INSERT INTO oidc_access_tokens (token_hash, authorization_id, account_id, client_id, expires_at)
          VALUES (?, ?, ?, ?, ?)",
     )
@@ -455,14 +461,14 @@ pub async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Resp
         return unauthorized_userinfo("bearer token required");
     };
     let token_hash = proto::hash_secret(token);
-    let row: Option<(String, String)> = sqlx::query_as(
-        "SELECT account_id, expires_at FROM oidc_access_tokens WHERE token_hash = ?",
-    )
-    .bind(&token_hash)
-    .fetch_optional(state.db.pool())
-    .await
-    .ok()
-    .flatten();
+    let row: Option<(String, String)> = state
+        .db
+        .query_as("SELECT account_id, expires_at FROM oidc_access_tokens WHERE token_hash = ?")
+        .bind(&token_hash)
+        .fetch_optional(state.db.pool())
+        .await
+        .ok()
+        .flatten();
     let Some((account_id, expires_at)) = row else {
         return unauthorized_userinfo("unknown token");
     };

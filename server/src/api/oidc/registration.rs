@@ -47,21 +47,23 @@ pub async fn register(
     };
     let now = now_rfc3339();
     let secret = proto::generate_secret();
-    let result = sqlx::query(
-        "INSERT INTO oidc_clients
+    let result = state
+        .db
+        .query(
+            "INSERT INTO oidc_clients
          (client_id, client_name, redirect_uris, token_endpoint_auth_method,
           client_secret_hash, status, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(&client.client_id)
-    .bind(&client.client_name)
-    .bind(serde_json::to_string(&client.redirect_uris).expect("redirect_uris serialize"))
-    .bind(&client.token_endpoint_auth_method)
-    .bind(proto::hash_secret(&secret))
-    .bind(status)
-    .bind(&now)
-    .execute(state.db.pool())
-    .await;
+        )
+        .bind(&client.client_id)
+        .bind(&client.client_name)
+        .bind(serde_json::to_string(&client.redirect_uris).expect("redirect_uris serialize"))
+        .bind(&client.token_endpoint_auth_method)
+        .bind(proto::hash_secret(&secret))
+        .bind(status)
+        .bind(&now)
+        .execute(state.db.pool())
+        .await;
 
     match result {
         Ok(_) => {
@@ -128,30 +130,34 @@ pub async fn list_clients(
     axum::extract::Query(query): axum::extract::Query<ClientListQuery>,
 ) -> Response {
     let clients: Vec<serde_json::Value> = if let Some(status) = &query.status {
-        sqlx::query(
-            "SELECT client_id, client_name, redirect_uris, token_endpoint_auth_method,
+        state
+            .db
+            .query(
+                "SELECT client_id, client_name, redirect_uris, token_endpoint_auth_method,
                     status, created_at, reviewed_at
              FROM oidc_clients WHERE status = ? ORDER BY created_at",
-        )
-        .bind(status)
-        .fetch_all(state.db.pool())
-        .await
-        .unwrap_or_default()
-        .iter()
-        .map(client_row_to_json)
-        .collect()
+            )
+            .bind(status)
+            .fetch_all(state.db.pool())
+            .await
+            .unwrap_or_default()
+            .iter()
+            .map(client_row_to_json)
+            .collect()
     } else {
-        sqlx::query(
-            "SELECT client_id, client_name, redirect_uris, token_endpoint_auth_method,
+        state
+            .db
+            .query(
+                "SELECT client_id, client_name, redirect_uris, token_endpoint_auth_method,
                     status, created_at, reviewed_at
              FROM oidc_clients ORDER BY created_at",
-        )
-        .fetch_all(state.db.pool())
-        .await
-        .unwrap_or_default()
-        .iter()
-        .map(client_row_to_json)
-        .collect()
+            )
+            .fetch_all(state.db.pool())
+            .await
+            .unwrap_or_default()
+            .iter()
+            .map(client_row_to_json)
+            .collect()
     };
     Json(serde_json::json!({ "clients": clients })).into_response()
 }
@@ -185,13 +191,14 @@ pub async fn set_client_status(
     if !matches!(req.status.as_str(), "active" | "revoked") {
         return RfcError::invalid("status must be active or revoked").into_response_basic();
     }
-    let result =
-        sqlx::query("UPDATE oidc_clients SET status = ?, reviewed_at = ? WHERE client_id = ?")
-            .bind(&req.status)
-            .bind(now_rfc3339())
-            .bind(&client_id)
-            .execute(state.db.pool())
-            .await;
+    let result = state
+        .db
+        .query("UPDATE oidc_clients SET status = ?, reviewed_at = ? WHERE client_id = ?")
+        .bind(&req.status)
+        .bind(now_rfc3339())
+        .bind(&client_id)
+        .execute(state.db.pool())
+        .await;
     match result {
         Ok(result) if result.rows_affected() == 1 => {
             let event = if req.status == "active" {

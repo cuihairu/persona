@@ -21,7 +21,9 @@ pub async fn authorize_device(
     Json(req): Json<AuthorizeDeviceRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     // Verify account exists
-    let _ = sqlx::query("SELECT id FROM accounts WHERE id = ?")
+    let _ = state
+        .db
+        .query("SELECT id FROM accounts WHERE id = ?")
         .bind(&account_id)
         .fetch_optional(state.db.pool())
         .await
@@ -29,18 +31,19 @@ pub async fn authorize_device(
         .ok_or_else(ApiError::not_found)?;
 
     // Verify sync device exists
-    let sync_device =
-        sqlx::query("SELECT id, device_name, public_key FROM sync_devices WHERE id = ?")
-            .bind(&req.device_id)
-            .fetch_optional(state.db.pool())
-            .await
-            .map_err(ApiError::internal)?
-            .ok_or_else(|| {
-                ApiError::validation(
-                    "device not found",
-                    vec![ErrorItem::batch("device_id", "not enrolled")],
-                )
-            })?;
+    let sync_device = state
+        .db
+        .query("SELECT id, device_name, public_key FROM sync_devices WHERE id = ?")
+        .bind(&req.device_id)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| {
+            ApiError::validation(
+                "device not found",
+                vec![ErrorItem::batch("device_id", "not enrolled")],
+            )
+        })?;
 
     let device_name: String = sync_device.get("device_name");
     let public_key: Vec<u8> = sync_device.get("public_key");
@@ -65,16 +68,17 @@ pub async fn authorize_device(
     let id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
 
-    sqlx::query(
-        "INSERT INTO account_devices (id, account_id, device_id, device_name, public_key, status, authorized_by, authorized_at, created_at)
-         VALUES (?, ?, ?, ?, ?, 'authorized', ?, ?, ?)
-         ON CONFLICT(account_id, device_id) DO UPDATE SET
-             status = 'authorized',
-             authorized_by = excluded.authorized_by,
-             authorized_at = excluded.authorized_at,
-             device_name = excluded.device_name,
-             public_key = excluded.public_key",
-    )
+    state.db.query(&state.db.dialect().upsert_stmt(
+        "account_devices",
+        "id, account_id, device_id, device_name, public_key, status, authorized_by, authorized_at, created_at",
+        "?, ?, ?, ?, ?, 'authorized', ?, ?, ?",
+        "account_id, device_id",
+        "status = 'authorized', \
+         authorized_by = excluded.authorized_by, \
+         authorized_at = excluded.authorized_at, \
+         device_name = excluded.device_name, \
+         public_key = excluded.public_key",
+    ))
     .bind(&id)
     .bind(&account_id)
     .bind(&req.device_id)
@@ -103,7 +107,7 @@ pub async fn list_account_devices(
     Extension(_device): Extension<crate::auth::DeviceName>,
     Path(account_id): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let rows = sqlx::query(
+    let rows = state.db.query(
         "SELECT id, device_id, device_name, public_key, status, authorized_by, authorized_at, revoked_at, revoked_by, created_at
          FROM account_devices WHERE account_id = ? ORDER BY created_at",
     )
@@ -154,17 +158,19 @@ pub async fn revoke_account_device(
 ) -> Result<impl IntoResponse, ApiError> {
     let now = Utc::now().to_rfc3339();
 
-    let result = sqlx::query(
-        "UPDATE account_devices SET status = 'revoked', revoked_by = ?, revoked_at = ?
+    let result = state
+        .db
+        .query(
+            "UPDATE account_devices SET status = 'revoked', revoked_by = ?, revoked_at = ?
          WHERE account_id = ? AND device_id = ? AND status = 'authorized'",
-    )
-    .bind(&device.0)
-    .bind(&now)
-    .bind(&account_id)
-    .bind(&device_id)
-    .execute(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+        )
+        .bind(&device.0)
+        .bind(&now)
+        .bind(&account_id)
+        .bind(&device_id)
+        .execute(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
 
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found());

@@ -82,10 +82,10 @@ fn decode_b64(field: &str, value: &str, max_bytes: usize) -> Result<Vec<u8>, Api
 
 /// Lazy cleanup: delete expired sessions (their messages go with them via ON DELETE CASCADE).
 /// Runs opportunistically whenever a new session is created, so the table cannot grow without bound.
-async fn sweep_expired(pool: &sqlx::AnyPool) -> Result<(), ApiError> {
-    sqlx::query("DELETE FROM pairing_sessions WHERE expires_at <= ?")
+async fn sweep_expired(db: &crate::db::ServerDb) -> Result<(), ApiError> {
+    db.query("DELETE FROM pairing_sessions WHERE expires_at <= ?")
         .bind(Utc::now().to_rfc3339())
-        .execute(pool)
+        .execute(db.pool())
         .await
         .map_err(ApiError::internal)?;
     Ok(())
@@ -98,16 +98,19 @@ async fn live_session(
     session_id: &str,
 ) -> Result<(String, Vec<u8>, i64), ApiError> {
     let now = Utc::now().to_rfc3339();
-    let row: Option<AnyRow> =
-        sqlx::query("SELECT salt, expires_at FROM pairing_sessions WHERE id = ?")
-            .bind(session_id)
-            .fetch_optional(state.db.pool())
-            .await
-            .map_err(ApiError::internal)?;
+    let row: Option<AnyRow> = state
+        .db
+        .query("SELECT salt, expires_at FROM pairing_sessions WHERE id = ?")
+        .bind(session_id)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     let row = row.ok_or_else(ApiError::not_found)?;
     let expires_at: String = row.get("expires_at");
     if expires_at <= now {
-        sqlx::query("DELETE FROM pairing_sessions WHERE id = ?")
+        state
+            .db
+            .query("DELETE FROM pairing_sessions WHERE id = ?")
             .bind(session_id)
             .execute(state.db.pool())
             .await
@@ -128,20 +131,22 @@ pub async fn create_session(
     Json(req): Json<CreatePairingSessionRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let salt = decode_b64("salt", &req.salt, MAX_SALT_BYTES)?;
-    sweep_expired(state.db.pool()).await?;
+    sweep_expired(&state.db).await?;
 
     let id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now();
-    sqlx::query(
-        "INSERT INTO pairing_sessions (id, salt, created_at, expires_at) VALUES (?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(&salt)
-    .bind(now.to_rfc3339())
-    .bind((now + chrono::Duration::seconds(PAIRING_TTL_SECS)).to_rfc3339())
-    .execute(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+    state
+        .db
+        .query(
+            "INSERT INTO pairing_sessions (id, salt, created_at, expires_at) VALUES (?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(&salt)
+        .bind(now.to_rfc3339())
+        .bind((now + chrono::Duration::seconds(PAIRING_TTL_SECS)).to_rfc3339())
+        .execute(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
 
     Ok((
         StatusCode::CREATED,
@@ -172,7 +177,9 @@ pub async fn delete_session(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    sqlx::query("DELETE FROM pairing_sessions WHERE id = ?")
+    state
+        .db
+        .query("DELETE FROM pairing_sessions WHERE id = ?")
         .bind(&session_id)
         .execute(state.db.pool())
         .await
@@ -181,16 +188,18 @@ pub async fn delete_session(
 }
 
 async fn queue_lengths(state: &AppState, session_id: &str) -> Result<(i64, i64), ApiError> {
-    let row: AnyRow = sqlx::query(
-        "SELECT
+    let row: AnyRow = state
+        .db
+        .query(
+            "SELECT
             COALESCE(SUM(CASE WHEN direction = 'to_host' THEN 1 ELSE 0 END), 0) AS to_host,
             COALESCE(SUM(CASE WHEN direction = 'to_guest' THEN 1 ELSE 0 END), 0) AS to_guest
          FROM pairing_messages WHERE session_id = ?",
-    )
-    .bind(session_id)
-    .fetch_one(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+        )
+        .bind(session_id)
+        .fetch_one(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     Ok((row.get("to_host"), row.get("to_guest")))
 }
 
@@ -206,22 +215,24 @@ async fn post_message(
     // audit round 2 #5): with the old COUNT->INSERT two-step, a concurrent POST inside the
     // window could exceed MAX_MESSAGES_PER_DIRECTION. SQLite's single-writer semantics make
     // this statement naturally atomic; 0 rows affected = queue full.
-    let result = sqlx::query(
-        "INSERT INTO pairing_messages (session_id, direction, payload, created_at)
+    let result = state
+        .db
+        .query(
+            "INSERT INTO pairing_messages (session_id, direction, payload, created_at)
          SELECT ?, ?, ?, ?
          WHERE (SELECT COUNT(*) FROM pairing_messages
                 WHERE session_id = ? AND direction = ?) < ?",
-    )
-    .bind(session_id)
-    .bind(direction)
-    .bind(&payload)
-    .bind(Utc::now().to_rfc3339())
-    .bind(session_id)
-    .bind(direction)
-    .bind(MAX_MESSAGES_PER_DIRECTION)
-    .execute(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+        )
+        .bind(session_id)
+        .bind(direction)
+        .bind(&payload)
+        .bind(Utc::now().to_rfc3339())
+        .bind(session_id)
+        .bind(direction)
+        .bind(MAX_MESSAGES_PER_DIRECTION)
+        .execute(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     if result.rows_affected() == 0 {
         return Err(ApiError::validation(
             "pairing queue full",

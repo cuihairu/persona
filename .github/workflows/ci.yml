@@ -149,6 +149,55 @@ jobs:
       - name: check (windows msvc)
         run: cargo check --manifest-path desktop/src-tauri/Cargo.toml --all-targets
 
+  # MT-DB-002: run the server migration + dialect suite against real
+  # PostgreSQL and MySQL. The test binary is env-gated and skips cleanly when
+  # the URLs are unset, so this job is the only place it executes live.
+  server-multi-db:
+    name: Server DB engines (PostgreSQL/MySQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: persona
+          POSTGRES_PASSWORD: persona
+          POSTGRES_DB: persona_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: persona
+          MYSQL_DATABASE: persona_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -ppersona"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - name: Cache cargo
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Multi-engine migration + dialect suite
+        env:
+          PERSONA_TEST_POSTGRES_URL: postgres://persona:persona@127.0.0.1:5432/persona_test
+          PERSONA_TEST_MYSQL_URL: mysql://root:persona@127.0.0.1:3306/persona_test
+        run: cargo test -p persona-server --all-features --test multi_db -- --nocapture
+
   security:
     name: Security Audit
     runs-on: ubuntu-latest

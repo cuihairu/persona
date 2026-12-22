@@ -414,23 +414,27 @@ fn account_path_id(path: &str) -> Option<&str> {
 /// comparison of `expires_at > now`).
 #[cfg(feature = "full")]
 async fn live_account_session_owner(state: &AppState, token: &str) -> Option<String> {
-    sqlx::query_scalar::<_, String>(
-        "SELECT account_id FROM account_sessions
+    state
+        .db
+        .query_scalar::<String>(
+            "SELECT account_id FROM account_sessions
          WHERE session_token = ? AND expires_at > ? LIMIT 1",
-    )
-    .bind(token)
-    .bind(chrono::Utc::now().to_rfc3339())
-    .fetch_optional(state.db.pool())
-    .await
-    .ok()
-    .flatten()
+        )
+        .bind(token)
+        .bind(chrono::Utc::now().to_rfc3339())
+        .fetch_optional(state.db.pool())
+        .await
+        .ok()
+        .flatten()
 }
 
 /// The consumption-side activity touch for session tokens (last_activity_at; a failure
 /// does not block the request).
 #[cfg(feature = "full")]
 async fn touch_session_activity(state: &AppState, token: &str) {
-    let _ = sqlx::query("UPDATE account_sessions SET last_activity_at = ? WHERE session_token = ?")
+    let _ = state
+        .db
+        .query("UPDATE account_sessions SET last_activity_at = ? WHERE session_token = ?")
         .bind(chrono::Utc::now().to_rfc3339())
         .bind(token)
         .execute(state.db.pool())

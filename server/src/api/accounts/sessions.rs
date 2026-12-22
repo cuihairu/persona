@@ -53,7 +53,7 @@ pub async fn create_account_session(
     let expires_at = Utc::now() + chrono::Duration::hours(24);
     let now = Utc::now().to_rfc3339();
 
-    sqlx::query(
+    state.db.query(
         "INSERT INTO account_sessions (id, account_id, session_token, expires_at, created_at, last_activity_at)
          VALUES (?, ?, ?, ?, ?, ?)",
     )
@@ -83,16 +83,18 @@ async fn verify_srp_evidence(
     if token.is_empty() {
         return Err(ApiError::unauthorized());
     }
-    let found: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM account_sessions
+    let found: Option<i64> = state
+        .db
+        .query_scalar(
+            "SELECT 1 FROM account_sessions
          WHERE account_id = ? AND session_token = ? AND expires_at > ? LIMIT 1",
-    )
-    .bind(account_id)
-    .bind(token)
-    .bind(Utc::now().to_rfc3339())
-    .fetch_optional(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+        )
+        .bind(account_id)
+        .bind(token)
+        .bind(Utc::now().to_rfc3339())
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     if found.is_none() {
         return Err(ApiError::unauthorized());
     }
@@ -116,7 +118,7 @@ async fn verify_passkey_evidence(
         return Err(ApiError::unauthorized());
     };
 
-    let row = sqlx::query(
+    let row = state.db.query(
         "SELECT id, public_key, sign_count FROM account_passkeys WHERE id = ? AND account_id = ?",
     )
     .bind(assertion.credential_id.trim())
@@ -183,7 +185,7 @@ async fn verify_passkey_evidence(
     }
 
     let now = Utc::now().to_rfc3339();
-    sqlx::query("UPDATE account_passkeys SET sign_count = ?, last_used_at = ? WHERE id = ? AND account_id = ?")
+    state.db.query("UPDATE account_passkeys SET sign_count = ?, last_used_at = ? WHERE id = ? AND account_id = ?")
         .bind(new_count as i64)
         .bind(&now)
         .bind(assertion.credential_id.trim())
@@ -200,7 +202,9 @@ pub async fn revoke_account_session(
     State(state): State<AppState>,
     Path((account_id, session_token)): Path<(String, String)>,
 ) -> Result<impl IntoResponse, ApiError> {
-    sqlx::query("DELETE FROM account_sessions WHERE account_id = ? AND session_token = ?")
+    state
+        .db
+        .query("DELETE FROM account_sessions WHERE account_id = ? AND session_token = ?")
         .bind(&account_id)
         .bind(&session_token)
         .execute(state.db.pool())

@@ -38,13 +38,14 @@ pub async fn register_device(
         }
     };
     let device_id = Uuid::new_v4();
-    if let Err(error) =
-        sqlx::query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")
-            .bind(device_id.to_string())
-            .bind(name)
-            .bind(&public_key)
-            .execute(state.db.pool())
-            .await
+    if let Err(error) = state
+        .db
+        .query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")
+        .bind(device_id.to_string())
+        .bind(name)
+        .bind(&public_key)
+        .execute(state.db.pool())
+        .await
     {
         if format!("{error}").contains("UNIQUE") {
             return ApiError::conflict(format!("device_name {name:?} is already registered"))
@@ -61,7 +62,7 @@ pub async fn register_device(
 
 /// GET /sync/devices: list all registered devices.
 pub async fn list_devices(State(state): State<AppState>) -> Response {
-    let rows = match sqlx::query(
+    let rows = match state.db.query(
         "SELECT id, device_name, public_key, created_at, remark FROM sync_devices ORDER BY created_at, id",
     )
     .fetch_all(state.db.pool())
@@ -101,7 +102,9 @@ pub async fn put_device_remark(
         )
         .into_response();
     }
-    match sqlx::query("UPDATE sync_devices SET remark = ? WHERE device_name = ?")
+    match state
+        .db
+        .query("UPDATE sync_devices SET remark = ? WHERE device_name = ?")
         .bind(remark)
         .bind(&device.0)
         .execute(state.db.pool())
@@ -135,7 +138,9 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
     // a mid-way failure can be retried as a whole (idempotent).
     #[cfg(feature = "full")]
     let name = if state.srp.is_some() {
-        match sqlx::query_scalar::<_, String>("SELECT device_name FROM sync_devices WHERE id = ?")
+        match state
+            .db
+            .query_scalar::<String>("SELECT device_name FROM sync_devices WHERE id = ?")
             .bind(&device_id)
             .fetch_optional(state.db.pool())
             .await
@@ -149,16 +154,22 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
     let result: Result<(), sqlx::Error> = async {
         #[cfg(feature = "full")]
         if let Some(name) = &name {
-            sqlx::query("DELETE FROM auth_devices WHERE device_name = ?")
+            state
+                .db
+                .query("DELETE FROM auth_devices WHERE device_name = ?")
                 .bind(name)
                 .execute(state.db.pool())
                 .await?;
         }
-        sqlx::query("DELETE FROM sync_group_keys WHERE device_id = ?")
+        state
+            .db
+            .query("DELETE FROM sync_group_keys WHERE device_id = ?")
             .bind(&device_id)
             .execute(state.db.pool())
             .await?;
-        sqlx::query("DELETE FROM sync_devices WHERE id = ?")
+        state
+            .db
+            .query("DELETE FROM sync_devices WHERE id = ?")
             .bind(&device_id)
             .execute(state.db.pool())
             .await?;
@@ -189,23 +200,25 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
 /// device_id; an unauthorized device cannot open someone else's envelope even if it fetches
 /// it (see the module docs for the fail-closed stance).
 pub async fn get_group_keys(State(state): State<AppState>) -> Response {
-    let rows = match sqlx::query(
-        "SELECT k.device_id, k.envelope, k.sealed_by, k.created_at
+    let rows = match state
+        .db
+        .query(
+            "SELECT k.device_id, k.envelope, k.sealed_by, k.created_at
          FROM sync_group_keys k
          JOIN sync_devices d ON d.id = k.device_id
          ORDER BY k.device_id",
-    )
-    .fetch_all(state.db.pool())
-    .await
+        )
+        .fetch_all(state.db.pool())
+        .await
     {
         Ok(rows) => rows,
         Err(error) => return ApiError::internal(error).into_response(),
     };
-    let epoch: i64 = match sqlx::query_scalar(
-        "SELECT COALESCE((SELECT epoch FROM sync_group_epoch WHERE id = 1), 0)",
-    )
-    .fetch_one(state.db.pool())
-    .await
+    let epoch: i64 = match state
+        .db
+        .query_scalar("SELECT COALESCE((SELECT epoch FROM sync_group_epoch WHERE id = 1), 0)")
+        .fetch_one(state.db.pool())
+        .await
     {
         Ok(epoch) => epoch,
         Err(error) => return ApiError::internal(error).into_response(),
@@ -248,16 +261,18 @@ pub async fn rotate_begin(
     let result: Result<Option<u64>, String> = async {
         let mut tx = state.db.begin().await.map_err(|e| e.to_string())?;
         // Read the current generation inside the transaction and CAS: increment only on a hit
-        let current: i64 = sqlx::query_scalar(
-            "SELECT COALESCE((SELECT epoch FROM sync_group_epoch WHERE id = 1), 0)",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
+        let current: i64 = state
+            .db
+            .query_scalar("SELECT COALESCE((SELECT epoch FROM sync_group_epoch WHERE id = 1), 0)")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
         if current.max(0) as u64 != request.if_epoch {
             return Ok(None);
         }
-        sqlx::query("UPDATE sync_group_epoch SET epoch = epoch + 1 WHERE id = 1")
+        state
+            .db
+            .query("UPDATE sync_group_epoch SET epoch = epoch + 1 WHERE id = 1")
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
@@ -324,7 +339,9 @@ pub async fn put_group_key(
         Db(String),
     }
     let result: Result<(), GkError> = async {
-        let enrolled: Option<String> = sqlx::query("SELECT id FROM sync_devices WHERE id = ?")
+        let enrolled: Option<String> = state
+            .db
+            .query("SELECT id FROM sync_devices WHERE id = ?")
             .bind(&device_id)
             .fetch_optional(state.db.pool())
             .await

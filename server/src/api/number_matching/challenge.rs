@@ -82,27 +82,29 @@ pub async fn create_challenge(
     let expires_at = (Utc::now() + chrono::Duration::seconds(nm::NM_TTL_SECS as i64)).to_rfc3339();
     let context_json = serde_json::to_string(&req.context)
         .map_err(|e| ApiError::validation(format!("context: {e}"), Vec::new()))?;
-    let inserted = sqlx::query(
-        "INSERT INTO nm_challenges
+    let inserted = state
+        .db
+        .query(
+            "INSERT INTO nm_challenges
             (txid, requesting_device, approver_device, number_hash, context_digest,
              context_json, sealed_challenge, same_device, digits, attempts_left,
              created_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(&req.txid)
-    .bind(&device)
-    .bind(&req.approver_device)
-    .bind(&req.number_hash)
-    .bind(&req.context_digest)
-    .bind(&context_json)
-    .bind(&sealed)
-    .bind(same_device as i64)
-    .bind(if same_device { 0i64 } else { req.digits as i64 })
-    .bind(nm::NM_MAX_ATTEMPTS as i64)
-    .bind(&created_at)
-    .bind(&expires_at)
-    .execute(state.db.pool())
-    .await;
+        )
+        .bind(&req.txid)
+        .bind(&device)
+        .bind(&req.approver_device)
+        .bind(&req.number_hash)
+        .bind(&req.context_digest)
+        .bind(&context_json)
+        .bind(&sealed)
+        .bind(same_device as i64)
+        .bind(if same_device { 0i64 } else { req.digits as i64 })
+        .bind(nm::NM_MAX_ATTEMPTS as i64)
+        .bind(&created_at)
+        .bind(&expires_at)
+        .execute(state.db.pool())
+        .await;
     if inserted
         .as_ref()
         .map_err(|e| e.to_string())
@@ -132,15 +134,17 @@ pub async fn inbox(
 ) -> Result<impl IntoResponse, ApiError> {
     let device = device.0;
     sweep_expired(&state).await?;
-    let rows: Vec<AnyRow> = sqlx::query(
-        "SELECT txid, sealed_challenge, expires_at FROM nm_challenges
+    let rows: Vec<AnyRow> = state
+        .db
+        .query(
+            "SELECT txid, sealed_challenge, expires_at FROM nm_challenges
          WHERE approver_device = ? AND status = 'pending'
          ORDER BY created_at",
-    )
-    .bind(&device)
-    .fetch_all(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+        )
+        .bind(&device)
+        .fetch_all(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     let items: Vec<serde_json::Value> = rows
         .iter()
         .map(|row| {
@@ -164,15 +168,17 @@ pub async fn challenge_status(
 ) -> Result<impl IntoResponse, ApiError> {
     let device = device.0;
     sweep_expired(&state).await?;
-    let row: Option<AnyRow> = sqlx::query(
-        "SELECT requesting_device, status, attempts_left, expires_at,
+    let row: Option<AnyRow> = state
+        .db
+        .query(
+            "SELECT requesting_device, status, attempts_left, expires_at,
                 response_payload, response_signature, decided_at
          FROM nm_challenges WHERE txid = ?",
-    )
-    .bind(&txid)
-    .fetch_optional(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+        )
+        .bind(&txid)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     let row = row.ok_or_else(|| ApiError::absent("no such challenge"))?;
     if row.get::<String, _>("requesting_device") != device {
         return Err(ApiError::forbidden(

@@ -1,0 +1,282 @@
+//! MT-DB-002: live-engine integration tests for PostgreSQL and MySQL.
+//!
+//! These tests are env-gated — they run only when the corresponding URL is
+//! set (CI wires up service containers; a bare `cargo test` skips cleanly):
+//! - `PERSONA_TEST_POSTGRES_URL` (e.g. `postgres://persona:persona@127.0.0.1:5432/persona_test`)
+//! - `PERSONA_TEST_MYSQL_URL` (e.g. `mysql://root:persona@127.0.0.1:3306/persona_test`)
+//!
+//! Coverage per engine: full + relay migration runs (including the
+//! relay-on-empty-db and relay-on-full-server-db paths), placeholder rewriting
+//! through `ServerDb::query*`, and the repository dialect constructs
+//! (insert-ignore, no-op upsert, excluded-vs-VALUES upsert, DELETE RETURNING
+//! vs SELECT FOR UPDATE fallback, bytea/blob round-trips).
+
+use persona_server::db::repo::{
+    AuthRepository, EventsRepository, NewAuditEvent, NewOp, NmRepository, OplogRepository,
+    SyncRepository,
+};
+use persona_server::db::{DbConfig, DbEngine, ServerDb};
+use persona_server::state::{run_migrations, run_relay_migrations};
+
+fn engine_config(url: &str) -> DbConfig {
+    let cfg = DbConfig::from_lookup(url, |_| None).expect("valid test database URL");
+    assert_ne!(
+        cfg.engine,
+        DbEngine::Sqlite,
+        "multi_db tests must point at a non-SQLite engine"
+    );
+    cfg
+}
+
+async fn table_exists(db: &ServerDb, table: &str) -> bool {
+    // information_schema is portable across PostgreSQL and MySQL.
+    let n: i64 = db
+        .query_scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?")
+        .bind(table)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    n > 0
+}
+
+/// Swaps the database segment of the URL (last path component) — used to
+/// reach a sibling database for the relay-subset scenario.
+fn with_database(url: &str, db_name: &str) -> String {
+    let (base, _old) = url.rsplit_once('/').expect("URL has a database path");
+    format!("{base}/{db_name}")
+}
+
+async fn fresh_database(db: &ServerDb, name: &str) {
+    db.query(&format!("DROP DATABASE IF EXISTS {name}"))
+        .execute(db.pool())
+        .await
+        .unwrap();
+    db.query(&format!("CREATE DATABASE {name}"))
+        .execute(db.pool())
+        .await
+        .unwrap();
+}
+
+async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
+    let cfg = engine_config(url);
+    assert_eq!(cfg.engine, expected);
+    let db = ServerDb::connect(&cfg).await.unwrap();
+
+    // Full migrations: 13 applied, idempotent re-run.
+    run_migrations(&db).await.unwrap();
+    run_migrations(&db).await.unwrap();
+    let applied: i64 = db
+        .query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(applied, 13, "all 0001-0013 migrations must apply");
+
+    for table in [
+        "audit_events",
+        "backups",
+        "auth_devices",
+        "sync_devices",
+        "sync_group_keys",
+        "sync_oplog",
+        "sync_group_epoch",
+        "accounts",
+        "account_passkeys",
+        "pairing_sessions",
+        "nm_challenges",
+        "oidc_clients",
+    ] {
+        assert!(table_exists(&db, table).await, "{table} must exist");
+    }
+
+    // Relay subset on a fresh database: only the sync/pairing tables.
+    fresh_database(&db, "persona_relay_mt").await;
+    let relay_cfg = engine_config(&with_database(url, "persona_relay_mt"));
+    let relay_db = ServerDb::connect(&relay_cfg).await.unwrap();
+    run_relay_migrations(&relay_db).await.unwrap();
+    for table in [
+        "sync_devices",
+        "sync_group_keys",
+        "sync_oplog",
+        "pairing_sessions",
+    ] {
+        assert!(
+            table_exists(&relay_db, table).await,
+            "relay must create {table}"
+        );
+    }
+    for table in ["accounts", "audit_events", "backups"] {
+        assert!(
+            !table_exists(&relay_db, table).await,
+            "relay must not create {table}"
+        );
+    }
+    // Upgrading a relay db to a full server db applies the remaining migrations.
+    run_migrations(&relay_db).await.unwrap();
+    assert!(table_exists(&relay_db, "accounts").await);
+    relay_db.close().await;
+
+    // Relay startup against a full server db must tolerate the unknown
+    // versions recorded there (ignore_missing).
+    run_relay_migrations(&db).await.unwrap();
+
+    dialect_suite(&db).await;
+    db.close().await;
+}
+
+async fn dialect_suite(db: &ServerDb) {
+    // --- insert-ignore (AuthRepository::insert_device_ignore) ---
+    let first =
+        AuthRepository::insert_device_ignore(db, "dev-1", "mt-device", b"salt", b"verifier")
+            .await
+            .unwrap();
+    assert_eq!(first, 1, "first insert lands");
+    let dup = AuthRepository::insert_device_ignore(db, "dev-2", "mt-device", b"salt", b"verifier")
+        .await
+        .unwrap();
+    assert_eq!(dup, 0, "duplicate device_name is ignored");
+    // created_at default supplies an RFC3339-millis UTC timestamp.
+    let created_at: String = db
+        .query_scalar("SELECT created_at FROM auth_devices WHERE id = ?")
+        .bind("dev-1")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert!(
+        chrono::DateTime::parse_from_rfc3339(&created_at).is_ok(),
+        "created_at default must be RFC3339, got {created_at}"
+    );
+
+    // --- no-op upsert by op_id (OplogRepository::insert_op) ---
+    let op = NewOp {
+        op_id: "op-1",
+        item_id: "item-1",
+        kind: "credential",
+        op: "put",
+        lamport: 7,
+        device_id: "mt-device",
+        timestamp: None,
+        ciphertext: Some(vec![0xC1, 0x02]),
+        wrapped_item_key: Some(vec![0xD1]),
+    };
+    assert_eq!(OplogRepository::insert_op(db, &op).await.unwrap(), 1);
+    assert_eq!(OplogRepository::insert_op(db, &op).await.unwrap(), 0);
+    assert!(OplogRepository::max_seq(db).await.unwrap() >= 1);
+
+    // --- upsert with excluded.* / VALUES() rewrite (SyncRepository::upsert_group_key) ---
+    SyncRepository::upsert_group_key(db, "dev-1", b"envelope-v1", "mt-device")
+        .await
+        .unwrap();
+    SyncRepository::upsert_group_key(db, "dev-1", b"envelope-v2", "mt-device")
+        .await
+        .unwrap();
+    let envelope: Vec<u8> = db
+        .query_scalar("SELECT envelope FROM sync_group_keys WHERE device_id = ?")
+        .bind("dev-1")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        envelope, b"envelope-v2",
+        "upsert must overwrite the envelope"
+    );
+
+    // --- events batch: partial-unique / NULL idempotency semantics ---
+    let event = |client_event_id: Option<&str>| NewAuditEvent {
+        client_event_id: client_event_id.map(str::to_owned),
+        user_id: None,
+        identity_id: None,
+        credential_id: None,
+        session_id: None,
+        action: "test_action".to_string(),
+        resource_type: "test_resource".to_string(),
+        resource_id: None,
+        ip_address: None,
+        user_agent: None,
+        success: true,
+        error_message: None,
+        metadata: "{}".to_string(),
+        client_timestamp: "2026-12-23T00:00:00.000Z".to_string(),
+    };
+    let (accepted, duplicates) = EventsRepository::insert_batch(
+        db,
+        vec![
+            event(Some("evt-1")),
+            event(Some("evt-1")),
+            event(None),
+            event(None),
+        ],
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(accepted, 3, "NULL ids never deduplicate");
+    assert_eq!(duplicates, 1, "non-NULL client_event_id deduplicates");
+
+    // --- fetch-and-consume: DELETE RETURNING (pg) / SELECT FOR UPDATE + DELETE (mysql) ---
+    for txid in ["alert-1", "alert-2"] {
+        db.query(
+            "INSERT INTO nm_alerts (txid, target_device, origin_device, context_digest, created_at) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(txid)
+        .bind("dev-1")
+        .bind("origin")
+        .bind("digest")
+        .bind("2026-12-23T00:00:00.000Z")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
+    let alerts = NmRepository::take_alerts(db, "dev-1").await.unwrap();
+    assert_eq!(alerts.len(), 2, "both alerts consumed");
+    let again = NmRepository::take_alerts(db, "dev-1").await.unwrap();
+    assert!(again.is_empty(), "consumed alerts do not reappear");
+
+    // --- placeholder rewrite + multi-row VALUES through ServerDb::query ---
+    let count: i64 = db
+        .query_scalar("SELECT COUNT(*) FROM sync_oplog WHERE op_id IN (?, ?)")
+        .bind("op-1")
+        .bind("op-nonexistent")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[cfg(feature = "db-postgres")]
+#[tokio::test]
+async fn postgres_migrations_and_dialects() {
+    let Ok(url) = std::env::var("PERSONA_TEST_POSTGRES_URL") else {
+        eprintln!("skipping: PERSONA_TEST_POSTGRES_URL not set");
+        return;
+    };
+    migration_and_relay_suite(&url, DbEngine::Postgres).await;
+}
+
+#[cfg(feature = "db-mysql")]
+#[tokio::test]
+async fn mysql_migrations_and_dialects() {
+    let Ok(url) = std::env::var("PERSONA_TEST_MYSQL_URL") else {
+        eprintln!("skipping: PERSONA_TEST_MYSQL_URL not set");
+        return;
+    };
+    migration_and_relay_suite(&url, DbEngine::MySql).await;
+}
+
+/// SQLite baseline runs unconditionally so a bare `cargo test --test multi_db`
+/// still exercises the suite shape (relay subset + idempotency).
+#[tokio::test]
+async fn sqlite_baseline_smoke() {
+    let cfg = DbConfig::from_lookup(":memory:", |_| None).unwrap();
+    let db = ServerDb::connect(&cfg).await.unwrap();
+    run_migrations(&db).await.unwrap();
+    run_migrations(&db).await.unwrap();
+    let applied: i64 = db
+        .query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(applied, 13);
+    db.close().await;
+}

@@ -75,7 +75,7 @@ pub async fn account_srp_challenge(
     let name = validate_device_name(&req.device_name)?;
     let client_public = decode_field("client_public", &req.client_public, 768)?;
 
-    let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(
+    let row = state.db.query_as::<(Vec<u8>, Vec<u8>)>(
         "SELECT salt, verifier FROM account_srp_credentials WHERE account_id = ? AND device_name = ?",
     )
     .bind(&account_id)
@@ -182,7 +182,7 @@ pub async fn account_srp_verify(
             let session_token = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
             let expires_at = Utc::now() + chrono::Duration::minutes(15);
             let now = Utc::now().to_rfc3339();
-            sqlx::query(
+            state.db.query(
                 "INSERT INTO account_sessions (id, account_id, session_token, expires_at, created_at, last_activity_at)
                  VALUES (?, ?, ?, ?, ?, ?)",
             )

@@ -158,19 +158,22 @@ pub async fn init_pool(path: &str) -> anyhow::Result<ServerDb> {
     ServerDb::connect(&config).await
 }
 
+/// Returns the engine-appropriate migrator (embedded by sqlx at compile
+/// time from `server/migrations/{sqlite,postgres,mysql}/`; re-running is
+/// idempotent). Each engine ships native DDL — see MT-DB-002.
+fn migrator_for(engine: DbEngine) -> sqlx::migrate::Migrator {
+    match engine {
+        DbEngine::Sqlite => sqlx::migrate!("./migrations/sqlite"),
+        DbEngine::Postgres => sqlx::migrate!("./migrations/postgres"),
+        DbEngine::MySql => sqlx::migrate!("./migrations/mysql"),
+    }
+}
+
 /// Runs the engine-appropriate migrations (embedded by sqlx at compile time;
 /// re-running is idempotent).
 pub async fn run_migrations(db: &ServerDb) -> anyhow::Result<()> {
-    match db.engine() {
-        DbEngine::Sqlite => {
-            sqlx::migrate!("./migrations").run(db.pool()).await?;
-            Ok(())
-        }
-        engine => anyhow::bail!(
-            "{} migrations are not bundled in this build yet (tracked by MT-DB-002)",
-            engine.as_str()
-        ),
-    }
+    migrator_for(db.engine()).run(db.pool()).await?;
+    Ok(())
 }
 
 /// Migration versions needed to build only the sync/pairing surfaces that
@@ -187,13 +190,7 @@ const RELAY_MIGRATION_VERSIONS: &[i64] = &[4, 5, 6, 9, 10, 11];
 /// persona-server — those versions (1/2/3/7/8) are already recorded in
 /// `_sqlx_migrations` but unknown to relay's set, and startup would fail without ignoring them.
 pub async fn run_relay_migrations(db: &ServerDb) -> anyhow::Result<()> {
-    if db.engine() != DbEngine::Sqlite {
-        anyhow::bail!(
-            "{} relay migrations are not bundled in this build yet (tracked by MT-DB-002)",
-            db.engine().as_str()
-        );
-    }
-    let all = sqlx::migrate!("./migrations");
+    let all = migrator_for(db.engine());
     let mut relay = sqlx::migrate::Migrator::with_migrations(
         all.iter()
             .filter(|m| RELAY_MIGRATION_VERSIONS.contains(&m.version))
@@ -337,7 +334,7 @@ mod tests {
     /// set and really does define a relay-surface table (a stale relay set is caught here).
     #[test]
     fn relay_migration_versions_cover_every_sync_pairing_migration() {
-        let all = sqlx::migrate!("./migrations");
+        let all = migrator_for(DbEngine::Sqlite);
         let surfaces = [
             "sync_devices",
             "sync_group_keys",

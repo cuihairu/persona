@@ -40,7 +40,7 @@ pub async fn register_account(
     let account_id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
 
-    let result = sqlx::query(
+    let result = state.db.query(
         "INSERT INTO accounts (id, username, display_name, created_at, updated_at, status, version)
          VALUES (?, ?, ?, ?, ?, 'active', 1)",
     )

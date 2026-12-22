@@ -14,7 +14,9 @@ pub async fn generate_recovery_codes(
     Path(account_id): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     // Verify account exists and user owns it (in real impl, check device authorization)
-    let _ = sqlx::query("SELECT id FROM accounts WHERE id = ?")
+    let _ = state
+        .db
+        .query("SELECT id FROM accounts WHERE id = ?")
         .bind(&account_id)
         .fetch_optional(state.db.pool())
         .await
@@ -22,7 +24,9 @@ pub async fn generate_recovery_codes(
         .ok_or_else(ApiError::not_found)?;
 
     // Delete existing unused recovery codes
-    sqlx::query("DELETE FROM account_recovery_codes WHERE account_id = ? AND used_at IS NULL")
+    state
+        .db
+        .query("DELETE FROM account_recovery_codes WHERE account_id = ? AND used_at IS NULL")
         .bind(&account_id)
         .execute(state.db.pool())
         .await
@@ -39,17 +43,19 @@ pub async fn generate_recovery_codes(
         // Hash with Argon2id using proper algorithm
         let hash = hash_recovery_code(&code)?;
 
-        sqlx::query(
-            "INSERT INTO account_recovery_codes (id, account_id, code_hash, created_at)
+        state
+            .db
+            .query(
+                "INSERT INTO account_recovery_codes (id, account_id, code_hash, created_at)
              VALUES (?, ?, ?, ?)",
-        )
-        .bind(Uuid::new_v4().to_string())
-        .bind(&account_id)
-        .bind(&hash)
-        .bind(&now)
-        .execute(state.db.pool())
-        .await
-        .map_err(ApiError::internal)?;
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&account_id)
+            .bind(&hash)
+            .bind(&now)
+            .execute(state.db.pool())
+            .await
+            .map_err(ApiError::internal)?;
     }
 
     Ok(Json(GenerateRecoveryCodesResponse { codes }))
@@ -98,7 +104,7 @@ pub async fn verify_recovery_code(
     })?;
 
     // Find unused recovery codes for this account
-    let rows = sqlx::query(
+    let rows = state.db.query(
         "SELECT id, code_hash FROM account_recovery_codes WHERE account_id = ? AND used_at IS NULL",
     )
     .bind(&account_id)
@@ -118,7 +124,9 @@ pub async fn verify_recovery_code(
         if verified {
             // Mark as used
             let now = Utc::now().to_rfc3339();
-            sqlx::query("UPDATE account_recovery_codes SET used_at = ? WHERE id = ?")
+            state
+                .db
+                .query("UPDATE account_recovery_codes SET used_at = ? WHERE id = ?")
                 .bind(&now)
                 .bind(&code_id)
                 .execute(state.db.pool())

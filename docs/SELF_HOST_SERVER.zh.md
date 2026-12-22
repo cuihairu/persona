@@ -96,6 +96,15 @@ UCI 只存非密路径与开关（`/etc/config/persona`）；令牌规格放在 
 | `PERSONA_HERALD_CHANNELS`                     | `log`                 | 登录 NOTICE/ALERT 外发目标的 Herald 渠道，逗号分隔                                                               |
 | `PERSONA_HERALD_API_KEY`                      | —                     | Herald 开启鉴权时随 `x-api-key` 头发送的 API key                                                                 |
 
+### 数据库引擎（MT-DB-002）
+
+服务端按引擎内置原生迁移：`server/migrations/{sqlite,postgres,mysql}/`，
+启动时按 `PERSONA_SERVER_DB_URL` 的 scheme 选择对应集合幂等执行。
+既有 SQLite 库不受影响——拆分只移动文件位置，内容与校验和与拆分前一致，
+`_sqlx_migrations` 台账照常匹配。`persona-relay` 只应用同一套迁移中的
+sync/pairing 子集，且能兼容曾被完整 `persona-server` 迁移过的数据库。
+PostgreSQL 要求 12+；MySQL 要求 8.0（`utf8mb4`，CHECK 约束已启用）。
+
 ## 客户端接线
 
 备份链（CLI）：`PERSONA_SERVER_URL` + `PERSONA_SERVER_TOKEN` 都非空才启用（fail-closed）；

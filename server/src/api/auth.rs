@@ -107,16 +107,18 @@ pub async fn challenge(
     let name = validate_device_name(&req.device_name)?;
     let client_public = decode_field("client_public", &req.client_public, MAX_PUBLIC_BYTES)?;
 
-    let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(
-        "SELECT salt, verifier FROM auth_devices WHERE device_name = ?",
-    )
-    .bind(&name)
-    .fetch_optional(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?
-    // A missing device is shaped like any other failure (401 with no distinguishing
-    // information) — the registration status is not exposed
-    .ok_or_else(ApiError::unauthorized)?;
+    let row = state
+        .db
+        .query_as::<(Vec<u8>, Vec<u8>)>(
+            "SELECT salt, verifier FROM auth_devices WHERE device_name = ?",
+        )
+        .bind(&name)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?
+        // A missing device is shaped like any other failure (401 with no distinguishing
+        // information) — the registration status is not exposed
+        .ok_or_else(ApiError::unauthorized)?;
 
     let hc = srp::server_challenge(&row.1).map_err(ApiError::internal)?;
     let session_id = Uuid::new_v4().to_string();

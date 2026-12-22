@@ -13,15 +13,17 @@ pub async fn submit_response(
 ) -> Result<impl IntoResponse, ApiError> {
     let device = device.0;
     sweep_expired(&state).await?;
-    let row: Option<AnyRow> = sqlx::query(
-        "SELECT requesting_device, approver_device, number_hash, context_digest,
+    let row: Option<AnyRow> = state
+        .db
+        .query(
+            "SELECT requesting_device, approver_device, number_hash, context_digest,
                 same_device, status, attempts_left, expires_at
          FROM nm_challenges WHERE txid = ?",
-    )
-    .bind(&txid)
-    .fetch_optional(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+        )
+        .bind(&txid)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     let row = row.ok_or_else(|| ApiError::absent("no such challenge"))?;
     if row.get::<String, _>("approver_device") != device {
         return Err(ApiError::forbidden(
@@ -41,7 +43,9 @@ pub async fn submit_response(
     }
     let expires_at: String = row.get("expires_at");
     if secs_since_rfc3339(&expires_at)? <= Utc::now().timestamp() {
-        sqlx::query("UPDATE nm_challenges SET status = 'expired' WHERE txid = ?")
+        state
+            .db
+            .query("UPDATE nm_challenges SET status = 'expired' WHERE txid = ?")
             .bind(&txid)
             .execute(state.db.pool())
             .await
@@ -53,12 +57,13 @@ pub async fn submit_response(
     let stored_digest: String = row.get("context_digest");
 
     // Signature verification against the enrolled verify key.
-    let enrolled: Option<String> =
-        sqlx::query_scalar("SELECT verify_key FROM nm_device_keys WHERE device = ?")
-            .bind(&device)
-            .fetch_optional(state.db.pool())
-            .await
-            .map_err(ApiError::internal)?;
+    let enrolled: Option<String> = state
+        .db
+        .query_scalar("SELECT verify_key FROM nm_device_keys WHERE device = ?")
+        .bind(&device)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
     let verify_key_b64 =
         enrolled.ok_or_else(|| ApiError::absent("this device has not enrolled a verify key"))?;
     let verify_key = nm::parse_verify_key(&verify_key_b64).map_err(ApiError::internal)?;
@@ -89,21 +94,25 @@ pub async fn submit_response(
         let attempts_left: i64 = row.get("attempts_left");
         if nm::number_hash(&payload.number) != stored_hash {
             if attempts_left <= 1 {
-                sqlx::query(
-                    "UPDATE nm_challenges SET status = 'failed', attempts_left = 0,
+                state
+                    .db
+                    .query(
+                        "UPDATE nm_challenges SET status = 'failed', attempts_left = 0,
                             decided_at = ? WHERE txid = ?",
-                )
-                .bind(now_rfc3339())
-                .bind(&txid)
-                .execute(state.db.pool())
-                .await
-                .map_err(ApiError::internal)?;
+                    )
+                    .bind(now_rfc3339())
+                    .bind(&txid)
+                    .execute(state.db.pool())
+                    .await
+                    .map_err(ApiError::internal)?;
                 return Err(ApiError::validation(
                     "challenge number mismatch: challenge invalidated",
                     Vec::new(),
                 ));
             }
-            sqlx::query("UPDATE nm_challenges SET attempts_left = ? WHERE txid = ?")
+            state
+                .db
+                .query("UPDATE nm_challenges SET attempts_left = ? WHERE txid = ?")
                 .bind(attempts_left - 1)
                 .bind(&txid)
                 .execute(state.db.pool())
@@ -126,20 +135,22 @@ pub async fn submit_response(
         nm::NmDecision::Deny => "denied",
         nm::NmDecision::Panic => "panicked",
     };
-    sqlx::query(
-        "UPDATE nm_challenges
+    state
+        .db
+        .query(
+            "UPDATE nm_challenges
          SET status = ?, attempts_left = 0, response_payload = ?, response_signature = ?,
              decided_at = ?
          WHERE txid = ?",
-    )
-    .bind(new_status)
-    .bind(&envelope.payload)
-    .bind(&envelope.signature)
-    .bind(now_rfc3339())
-    .bind(&txid)
-    .execute(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?;
+        )
+        .bind(new_status)
+        .bind(&envelope.payload)
+        .bind(&envelope.signature)
+        .bind(now_rfc3339())
+        .bind(&txid)
+        .execute(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
 
     if decision.is_rejection() {
         record_rejection_throttle(&state, &device).await?;
@@ -148,17 +159,20 @@ pub async fn submit_response(
         // resets. An armed silence window is left to run its course — it was
         // earned by the rejections, and a pending challenge approved during
         // the window does not un-ring that bell.
-        sqlx::query(
-            "INSERT INTO nm_throttle (device, consecutive_denials, silence_until, updated_at)
-             VALUES (?, 0, NULL, ?)
-             ON CONFLICT(device) DO UPDATE SET consecutive_denials = 0,
-                                             updated_at = excluded.updated_at",
-        )
-        .bind(&device)
-        .bind(now_rfc3339())
-        .execute(state.db.pool())
-        .await
-        .map_err(ApiError::internal)?;
+        state
+            .db
+            .query(&state.db.dialect().upsert_stmt(
+                "nm_throttle",
+                "device, consecutive_denials, silence_until, updated_at",
+                "?, 0, NULL, ?",
+                "device",
+                "consecutive_denials = 0, updated_at = excluded.updated_at",
+            ))
+            .bind(&device)
+            .bind(now_rfc3339())
+            .execute(state.db.pool())
+            .await
+            .map_err(ApiError::internal)?;
     }
     if decision == nm::NmDecision::Panic {
         fan_out_panic_alerts(&state, &txid, &device, &stored_digest).await?;
@@ -177,22 +191,24 @@ async fn fan_out_panic_alerts(
     digest: &str,
 ) -> Result<(), ApiError> {
     let now = now_rfc3339();
-    let rows: Vec<String> = sqlx::query(
-        "SELECT device FROM nm_device_keys
+    let rows: Vec<String> = state
+        .db
+        .query(
+            "SELECT device FROM nm_device_keys
          UNION SELECT requesting_device FROM nm_challenges
          UNION SELECT approver_device FROM nm_challenges",
-    )
-    .fetch_all(state.db.pool())
-    .await
-    .map_err(ApiError::internal)?
-    .into_iter()
-    .map(|row: AnyRow| row.get::<String, _>(0))
-    .collect();
+        )
+        .fetch_all(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .map(|row: AnyRow| row.get::<String, _>(0))
+        .collect();
     for device in rows {
         if device == origin {
             continue;
         }
-        sqlx::query(
+        state.db.query(
             "INSERT INTO nm_alerts (txid, target_device, origin_device, context_digest, created_at)
              VALUES (?, ?, ?, ?, ?)",
         )

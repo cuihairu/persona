@@ -106,6 +106,18 @@ leaves the service fail-closed (the process still starts and `/api/v1` answers
 | `PERSONA_HERALD_CHANNELS`                     | `log`                 | Comma-separated Herald channels the login NOTICE/ALERT fan-out targets                                                                                                  |
 | `PERSONA_HERALD_API_KEY`                      | —                     | API key sent as `x-api-key` when Herald auth is enabled                                                                                                                 |
 
+### Database engines (MT-DB-002)
+
+The server ships native migrations per engine under
+`server/migrations/{sqlite,postgres,mysql}/`; startup picks the set matching
+the `PERSONA_SERVER_DB_URL` scheme and applies it idempotently. Existing
+SQLite databases keep working unchanged — their `_sqlx_migrations` ledger is
+untouched by the split (file contents and checksums are identical to the
+pre-split layout). `persona-relay` applies only the sync/pairing subset of
+the same per-engine sets, and it tolerates a database previously migrated by
+a full `persona-server`. PostgreSQL requires version 12+; MySQL requires 8.0
+(`utf8mb4`, CHECK constraints enforced).
+
 ## Client wiring
 
 Backup chain (CLI): enabled only when both `PERSONA_SERVER_URL` and

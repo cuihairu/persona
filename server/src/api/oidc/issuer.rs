@@ -21,16 +21,18 @@ use persona_core::auth::oidc as proto;
 /// insert uses `INSERT OR IGNORE` on the derived kid, so two concurrent
 /// first boots converge on one key (loser re-reads).
 pub(super) async fn ensure_key(state: &AppState) -> Result<(String, [u8; 32]), RfcError> {
-    let row: Option<(String, Vec<u8>)> = sqlx::query_as(
-        "SELECT kid, secret_seed FROM oidc_keys WHERE retired_at IS NULL
+    let row: Option<(String, Vec<u8>)> = state
+        .db
+        .query_as(
+            "SELECT kid, secret_seed FROM oidc_keys WHERE retired_at IS NULL
          ORDER BY created_at DESC LIMIT 1",
-    )
-    .fetch_optional(state.db.pool())
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "oidc key read failed");
-        RfcError::server("issuer key unavailable")
-    })?;
+        )
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "oidc key read failed");
+            RfcError::server("issuer key unavailable")
+        })?;
 
     if let Some((kid, seed)) = row {
         return decode_seed(&kid, seed);
@@ -41,16 +43,16 @@ pub(super) async fn ensure_key(state: &AppState) -> Result<(String, [u8; 32]), R
     let _ =
         OidcRepository::insert_key_ignore(&state.db, &kid, seed.as_slice(), &now_rfc3339()).await;
     // Re-read: on a concurrent-insert race the winner's row is what sticks.
-    let row: (String, Vec<u8>) = sqlx::query_as(
-        "SELECT kid, secret_seed FROM oidc_keys WHERE kid = ? AND retired_at IS NULL",
-    )
-    .bind(&kid)
-    .fetch_one(state.db.pool())
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "oidc key write/read race failed");
-        RfcError::server("issuer key unavailable")
-    })?;
+    let row: (String, Vec<u8>) = state
+        .db
+        .query_as("SELECT kid, secret_seed FROM oidc_keys WHERE kid = ? AND retired_at IS NULL")
+        .bind(&kid)
+        .fetch_one(state.db.pool())
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "oidc key write/read race failed");
+            RfcError::server("issuer key unavailable")
+        })?;
     decode_seed(&row.0, row.1)
 }
 
