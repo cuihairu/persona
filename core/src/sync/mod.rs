@@ -39,6 +39,7 @@
 //! group key is wrapped with pairing-key AEAD and delivered via the relay,
 //! which stays zero-knowledge.
 
+pub mod account_key;
 pub mod capture;
 pub mod cursor;
 pub mod device;

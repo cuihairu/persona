@@ -13,6 +13,7 @@ use crate::sync::oplog::{item_view, ItemKind, OpType};
 use std::sync::Arc;
 
 use crate::models::PasskeyItem;
+use crate::sync::account_key::{AccountKeyRepository, AccountKeyRow, AccountKeySnapshot};
 use crate::sync::snapshot::{SyncItemSnapshot, SyncPasskeySnapshot};
 use crate::{Database, Result};
 
@@ -24,6 +25,7 @@ pub struct Materializer {
     pub(super) credential_repo: CredentialRepository,
     pub(super) identity_repo: IdentityRepository,
     pub(super) passkey_repo: PasskeyRepository,
+    pub(super) account_key_repo: AccountKeyRepository,
     pub(super) sync_repo: SyncRepository,
     pub(super) audit_repo: AuditLogRepository,
 }
@@ -34,6 +36,7 @@ impl Materializer {
             credential_repo: CredentialRepository::new(db.clone()),
             identity_repo: IdentityRepository::new(db.clone()),
             passkey_repo: PasskeyRepository::new(Arc::new(db.clone())),
+            account_key_repo: AccountKeyRepository::new(db.clone()),
             sync_repo: SyncRepository::new(db.clone()),
             audit_repo: AuditLogRepository::new(db),
         }
@@ -133,6 +136,42 @@ impl Materializer {
                         group,
                     )
                     .await
+                }
+            },
+            ItemKind::AccountKey => match primary.op {
+                OpType::Delete => {
+                    self.account_key_repo
+                        .delete_by_item_id(&item_id.to_string())
+                        .await?;
+                    Ok(MaterializeOutcome::Tombstoned)
+                }
+                OpType::Put => {
+                    let Some(payload) = primary.payload else {
+                        tracing::warn!(
+                            item_id = %item_id,
+                            "remote account-key put without payload; ignored"
+                        );
+                        return Ok(MaterializeOutcome::NoPrimary);
+                    };
+                    let item_key = unwrap_item_key_with_group(&payload.wrapped_item_key, group)?;
+                    let snapshot = AccountKeySnapshot::open(&payload.ciphertext, &item_key)?;
+                    // Rewrap: the same item key is now wrapped by the local primary key
+                    // (the private-key envelope invariant holds).
+                    let wrapped_local = master.encrypt(&item_key).map_err(|e| {
+                        crate::PersonaError::CryptographicError(format!(
+                            "failed to wrap item key: {e}"
+                        ))
+                    })?;
+                    self.account_key_repo
+                        .upsert(&AccountKeyRow {
+                            account_id: snapshot.account_id,
+                            item_id: item_id.to_string(),
+                            public_key: snapshot.public_key.to_vec(),
+                            ciphertext: payload.ciphertext.clone(),
+                            wrapped_item_key: wrapped_local,
+                        })
+                        .await?;
+                    Ok(MaterializeOutcome::Written)
                 }
             },
             // Identity capture and materialization land in a later batch; unknown kinds produce no local writes

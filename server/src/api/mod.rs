@@ -26,9 +26,10 @@ use serde::Serialize;
 #[cfg(feature = "full")]
 pub use accounts::{
     account_srp_challenge, account_srp_register, account_srp_verify, authorize_device,
-    create_account_session, generate_recovery_codes, list_account_devices, passkey_create_options,
-    passkey_login_options, passkey_register, register_account, revoke_account_device,
-    revoke_account_session, verify_recovery_code, AccountWebauthnState,
+    create_account_session, generate_recovery_codes, get_account, list_account_devices,
+    passkey_create_options, passkey_login_options, passkey_register, register_account,
+    revoke_account_device, revoke_account_session, set_account_public_key, verify_recovery_code,
+    AccountWebauthnState,
 };
 #[cfg(feature = "full")]
 pub use auth::{

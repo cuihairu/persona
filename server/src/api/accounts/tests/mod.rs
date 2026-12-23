@@ -279,4 +279,5 @@ mod account_srp;
 mod edge;
 mod flow;
 mod passkey_ep;
+mod public_key;
 mod sessions;

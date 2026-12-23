@@ -50,6 +50,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use sqlx::Row;
 
+mod account_key;
 mod attachments;
 mod audit;
 mod auth;

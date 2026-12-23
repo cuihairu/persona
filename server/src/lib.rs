@@ -139,6 +139,22 @@ fn full_api(state: &AppState) -> Router<AppState> {
             "/accounts",
             Router::new()
                 .route("/register", post(api::register_account))
+                // Account info + hosted X25519 public key (MT-003, DR-2): the public
+                // key is one-shot immutable (org enrollment fingerprints anchor on it).
+                .route(
+                    "/{account_id}",
+                    get(api::get_account).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/public-key",
+                    put(api::set_account_public_key).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_bearer,
+                    )),
+                )
                 // Passkey registration flow (public endpoints for WebAuthn ceremony)
                 .route(
                     "/{account_id}/passkeys/create-options",

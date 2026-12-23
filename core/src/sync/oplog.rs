@@ -42,6 +42,8 @@ pub enum ItemKind {
     Credential,
     Identity,
     Passkey,
+    /// MT-003: the account-level X25519 keypair envelope (DR-2).
+    AccountKey,
     #[serde(other)]
     Unknown,
 }

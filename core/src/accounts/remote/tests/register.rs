@@ -22,6 +22,7 @@ async fn register_posts_public_endpoint_and_relays_name_fields() {
         .register_account(&RegisterAccountRequest {
             username: "alice@example.com".to_string(),
             display_name: Some("Alice".to_string()),
+            public_key: None,
         })
         .await
         .unwrap();

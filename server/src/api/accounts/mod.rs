@@ -36,7 +36,7 @@ mod webauthn;
 pub use account_srp::{account_srp_challenge, account_srp_register, account_srp_verify};
 pub use devices::{authorize_device, list_account_devices, revoke_account_device};
 pub use recovery::{generate_recovery_codes, verify_recovery_code};
-pub use register::register_account;
+pub use register::{get_account, register_account, set_account_public_key};
 pub use sessions::{create_account_session, revoke_account_session};
 use sessions::{decode_field, validate_device_name};
 use webauthn::WebauthnCeremony;

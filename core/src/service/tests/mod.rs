@@ -570,6 +570,7 @@ mod favicon_tests {
     }
 }
 
+mod account_key;
 mod attachments;
 mod audit;
 mod auth;

@@ -8,6 +8,9 @@ pub struct RegisterAccountRequest {
     pub username: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// MT-003 (DR-2): base64 (STANDARD) X25519 account public key, 32 bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -16,6 +19,8 @@ pub struct RegisterAccountResponse {
     pub username: String,
     #[serde(default)]
     pub display_name: Option<String>,
+    #[serde(default)]
+    pub public_key: Option<String>,
 }
 
 impl AccountsApi {

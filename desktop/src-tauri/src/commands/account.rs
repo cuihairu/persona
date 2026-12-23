@@ -93,6 +93,7 @@ impl From<AccountRegisterRequest> for persona_core::accounts::remote::RegisterAc
         Self {
             username: req.username,
             display_name: req.display_name,
+            public_key: None,
         }
     }
 }
@@ -262,12 +263,36 @@ pub async fn account_register(
         Ok(api) => api,
         Err(message) => return Ok(ApiResponse::error(message)),
     };
-    match api.register_account(&request.into()).await {
-        Ok(resp) => Ok(ApiResponse::success(AccountRegistrationResponse {
-            account_id: resp.account_id,
-            username: resp.username,
-            display_name: resp.display_name,
-        })),
+    // MT-003 (DR-2): generate the account-level X25519 keypair before
+    // registration and host the public key with it; the private key is sealed
+    // into the local vault right after (and flows to the account's other
+    // devices as an `account_key` sync item).
+    let keypair = persona_core::sync::account_key::AccountKeyPair::generate();
+    let mut core_request: persona_core::accounts::remote::RegisterAccountRequest = request.into();
+    use base64::Engine as _;
+    core_request.public_key =
+        Some(base64::engine::general_purpose::STANDARD.encode(keypair.public_bytes()));
+    match api.register_account(&core_request).await {
+        Ok(resp) => {
+            {
+                let guard = state.service.lock().await;
+                if let Some(service) = guard.as_ref() {
+                    if let Err(e) = service
+                        .store_account_keypair(&resp.account_id, &keypair)
+                        .await
+                    {
+                        return Ok(ApiResponse::error(format!(
+                            "Account registered but storing the account key locally failed: {e}"
+                        )));
+                    }
+                }
+            }
+            Ok(ApiResponse::success(AccountRegistrationResponse {
+                account_id: resp.account_id,
+                username: resp.username,
+                display_name: resp.display_name,
+            }))
+        }
         Err(e) => Ok(ApiResponse::error(format!("Account register failed: {e}"))),
     }
 }

@@ -43,6 +43,7 @@ fn kind_to_wire(kind: ItemKind) -> String {
         ItemKind::Credential => "credential".to_string(),
         ItemKind::Identity => "identity".to_string(),
         ItemKind::Passkey => "passkey".to_string(),
+        ItemKind::AccountKey => "account_key".to_string(),
         // Round trip for forward compatibility: an unknown kind never produces a local write (see the oplog module docs)
         ItemKind::Unknown => "unknown".to_string(),
     }
@@ -53,6 +54,7 @@ pub(super) fn kind_from_wire(raw: &str) -> ItemKind {
         "credential" => ItemKind::Credential,
         "identity" => ItemKind::Identity,
         "passkey" => ItemKind::Passkey,
+        "account_key" => ItemKind::AccountKey,
         _ => ItemKind::Unknown,
     }
 }

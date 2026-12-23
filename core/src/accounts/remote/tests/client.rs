@@ -65,6 +65,7 @@ async fn trailing_slash_on_base_url_is_tolerated() {
         .register_account(&RegisterAccountRequest {
             username: "u".to_string(),
             display_name: None,
+            public_key: None,
         })
         .await
         .unwrap();
