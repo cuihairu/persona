@@ -12,6 +12,8 @@ mod events;
 mod number_matching;
 #[cfg(feature = "full")]
 mod oidc;
+#[cfg(feature = "full")]
+mod orgs;
 mod pairing;
 mod sync;
 
@@ -44,6 +46,13 @@ pub use events::{ingest, query};
 pub use number_matching::{
     alerts as nm_alerts, challenge_status as nm_challenge_status, create_challenge as nm_create,
     enroll_key as nm_enroll_key, inbox as nm_inbox, submit_response as nm_submit_response,
+};
+#[cfg(feature = "full")]
+pub use orgs::{
+    accept_invite as org_accept_invite, confirm_member as org_confirm_member, create_org,
+    delete_org, get_org, invite_member as org_invite_member, list_members as org_list_members,
+    list_my_orgs, remove_member as org_remove_member, update_member_role as org_update_member_role,
+    update_org,
 };
 // OIDC provider face (单3): routers instead of handlers — the browser face
 // mounts at the server root, management under /api/v1/oidc, discovery at

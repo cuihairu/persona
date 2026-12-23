@@ -138,6 +138,13 @@ impl AuthTokens {
 #[derive(Clone, Debug)]
 pub struct DeviceName(pub String);
 
+/// The account id injected by [`require_org_bearer`] (ORG-002): organization
+/// management is account-keyed, so the caller's account is derived from the
+/// winning token — never self-reported. A missing extension means the auth
+/// layer was bypassed, and extraction fails with 500.
+#[derive(Clone, Debug)]
+pub struct AccountId(pub String);
+
 /// The vault a sync/backups request operates in (MT-002, MULTI_TENANT_ORG_DESIGN DR-1).
 ///
 /// The scope is **derived from the authenticated identity, never self-reported** —
@@ -450,7 +457,17 @@ pub async fn require_sync_bearer(
 /// legacy is the most restrictive bucket still able to serve pre-account traffic.
 #[cfg(feature = "full")]
 async fn account_vault_for_device(state: &AppState, device_name: &str) -> VaultScope {
-    let owner: Option<String> = state
+    match account_for_authorized_device(state, device_name).await {
+        Some(account_id) => VaultScope::personal(account_id),
+        None => VaultScope::legacy(),
+    }
+}
+
+/// The owning account of a device (authorized `account_devices` enrollment only);
+/// None for unenrolled devices and on lookup failure (fail-closed).
+#[cfg(feature = "full")]
+async fn account_for_authorized_device(state: &AppState, device_name: &str) -> Option<String> {
+    state
         .db
         .query_scalar(
             "SELECT account_id FROM account_devices \
@@ -460,11 +477,66 @@ async fn account_vault_for_device(state: &AppState, device_name: &str) -> VaultS
         .fetch_optional(state.db.pool())
         .await
         .ok()
-        .flatten();
-    match owner {
-        Some(account_id) => VaultScope::personal(account_id),
-        None => VaultScope::legacy(),
+        .flatten()
+}
+
+/// The Bearer middleware for the organization management surface (ORG-002,
+/// MULTI_TENANT_ORG_DESIGN DR-2/DR-3). Org membership is account-keyed, so the
+/// caller's [`AccountId`] is derived from the winning token and injected:
+/// - SRP short-term device tokens → the owning account (authorized enrollment);
+/// - account session tokens → the session owner (any `/orgs/*` path — the org
+///   id, not an account id, lives in the path, so no path-ownership check applies).
+///
+/// Static tokens (`PERSONA_SERVER_TOKENS`) carry no account identity and are
+/// rejected, like every other failure, with the uniform 401.
+#[cfg(feature = "full")]
+pub async fn require_org_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(tokens) = state.auth.as_deref() else {
+        return ApiError::disabled().into_response();
+    };
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(extract_bearer);
+    // Static tokens authenticate but carry no account — orgs are account-keyed.
+    if provided
+        .and_then(|token| tokens.authenticate(token.as_bytes()))
+        .is_some()
+    {
+        return ApiError::unauthorized().into_response();
     }
+    // SRP short-term device tokens → the owning account (authorized enrollment).
+    if let Some(device) = state
+        .srp
+        .as_ref()
+        .and_then(|srp| provided.and_then(|t| srp.authenticate_token(t)))
+    {
+        return match account_for_authorized_device(&state, &device).await {
+            Some(owner) => {
+                let mut req = req;
+                req.extensions_mut().insert(DeviceName(device));
+                req.extensions_mut().insert(AccountId(owner));
+                next.run(req).await
+            }
+            None => ApiError::unauthorized().into_response(),
+        };
+    }
+    // Account session tokens → the session owner.
+    if let Some(token) = provided {
+        if let Some(owner) = live_account_session_owner(&state, token).await {
+            touch_session_activity(&state, token).await;
+            let mut req = req;
+            req.extensions_mut()
+                .insert(DeviceName(format!("account:{owner}")));
+            req.extensions_mut().insert(AccountId(owner));
+            return next.run(req).await;
+        }
+    }
+    ApiError::unauthorized().into_response()
 }
 
 /// The Bearer middleware dedicated to the account routes (M2: the consumer of

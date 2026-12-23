@@ -20,7 +20,7 @@ use axum::extract::{DefaultBodyLimit, MatchedPath, Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{middleware, Router};
 
 pub use state::AppState;
@@ -231,6 +231,40 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .layer(middleware::from_fn(api::peer_ip_guard)),
         )
         .nest("/sync", sync_routes(state, true))
+        // Organization management (ORG-002, DR-2/DR-3): org CRUD + two-step
+        // zero-knowledge enrollment. Account-keyed surface — the whole nest
+        // sits behind require_org_bearer, which derives the caller's
+        // AccountId from the winning token (static tokens carry no account
+        // identity and are rejected).
+        .nest(
+            "/orgs",
+            Router::new()
+                .route("/", post(api::create_org).get(api::list_my_orgs))
+                .route(
+                    "/{org_id}",
+                    get(api::get_org)
+                        .patch(api::update_org)
+                        .delete(api::delete_org),
+                )
+                .route(
+                    "/{org_id}/members",
+                    get(api::org_list_members).post(api::org_invite_member),
+                )
+                .route("/{org_id}/members/accept", post(api::org_accept_invite))
+                .route(
+                    "/{org_id}/members/{account_id}",
+                    patch(api::org_update_member_role).delete(api::org_remove_member),
+                )
+                .route(
+                    "/{org_id}/members/{account_id}/confirm",
+                    put(api::org_confirm_member),
+                )
+                .route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_org_bearer,
+                ))
+                .layer(DefaultBodyLimit::max(64 * 1024)),
+        )
         .nest("/pairing", pairing_routes())
         // OIDC management face (单3): the desktop's pending-authorization
         // queue + approval decisions + the client review toggle. Carries its
