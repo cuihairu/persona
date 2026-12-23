@@ -364,34 +364,37 @@ pub async fn desktop_fill_credential(
         let guard = state.fill_target.lock().unwrap_or_else(|p| p.into_inner());
         match crate::desktop_fill::bind_confirmed_snapshot(guard.as_ref(), snapshot_id.as_deref()) {
             Ok(t) => Ok(t),
-            Err(crate::desktop_fill::ConfirmBindRejection::SnapshotRequired) => {
-                return Err(ApiResponse::error_maybe_coded(
+            Err(crate::desktop_fill::ConfirmBindRejection::SnapshotRequired) => Err(
+                ApiResponse::error_maybe_coded(
                     Some("FILL_TARGET_SNAPSHOT_REQUIRED".to_string()),
                     "Desktop fill confirmation must carry the snapshot id it confirmed".to_string(),
-                ));
-            }
-            Err(crate::desktop_fill::ConfirmBindRejection::TargetDiscarded) => {
-                return Err(ApiResponse::error_maybe_coded(
+                ),
+            ),
+            Err(crate::desktop_fill::ConfirmBindRejection::TargetDiscarded) => Err(
+                ApiResponse::error_maybe_coded(
                     Some("FILL_TARGET_DISCARDED".to_string()),
                     "Confirmed fill target was discarded (floating window hidden or target cleared)"
                         .to_string(),
-                ));
-            }
-            Err(crate::desktop_fill::ConfirmBindRejection::TargetChanged) => {
-                return Err(ApiResponse::error_maybe_coded(
+                ),
+            ),
+            Err(crate::desktop_fill::ConfirmBindRejection::TargetChanged) => Err(
+                ApiResponse::error_maybe_coded(
                     Some("FILL_TARGET_CHANGED".to_string()),
                     "Fill target changed after confirmation (a new window was captured); refusing to fill into the new target"
                         .to_string(),
-                ));
-            }
-            Err(crate::desktop_fill::ConfirmBindRejection::ForegroundChanged) => {
-                return Err(ApiResponse::error_maybe_coded(
+                ),
+            ),
+            Err(crate::desktop_fill::ConfirmBindRejection::ForegroundChanged) => Err(
+                ApiResponse::error_maybe_coded(
                     Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
                     "The foreground window changed; refusing to fill".to_string(),
-                ));
-            }
+                ),
+            ),
         }
     };
+    // Non-Windows: this binding only feeds the Windows focus re-activation below;
+    // the value is re-bound after the vault read.
+    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
     let target = match confirmed_target() {
         Ok(target) => target,
         Err(response) => return Ok(response),
