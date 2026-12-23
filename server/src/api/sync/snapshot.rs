@@ -51,6 +51,7 @@ struct SnapshotResponse {
 /// ops).
 pub async fn put_snapshot(
     State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
     payload: Result<Json<PutSnapshotRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let request = match payload {
@@ -96,6 +97,7 @@ pub async fn put_snapshot(
 
     match SyncRepository::put_snapshot(
         &state.db,
+        &vault,
         request.seq,
         request.device_id.trim(),
         &ciphertext,
@@ -115,10 +117,13 @@ pub async fn put_snapshot(
     }
 }
 
-/// GET /sync/snapshot: the latest snapshot (the bootstrap starter package); 404 absent if
-/// none has been uploaded yet.
-pub async fn get_snapshot(State(state): State<AppState>) -> Response {
-    match SyncRepository::get_snapshot_row(&state.db).await {
+/// GET /sync/snapshot: the vault's latest snapshot (the bootstrap starter package);
+/// 404 absent if none has been uploaded yet (MT-002: per-vault singleton).
+pub async fn get_snapshot(
+    State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
+) -> Response {
+    match SyncRepository::get_snapshot_row(&state.db, &vault).await {
         Ok(Some((seq, device_id, ciphertext, created_at))) => (Json(SnapshotResponse {
             seq,
             device_id,

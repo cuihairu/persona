@@ -179,11 +179,12 @@ pub async fn run_migrations(db: &ServerDb) -> anyhow::Result<()> {
 /// Migration versions needed to build only the sync/pairing surfaces that
 /// persona-relay requires (0004 devices/envelope/oplog, 0005 oplog indexes,
 /// 0006 group epoch, 0009 pairing inbox, 0010 snapshots, 0011 device notes,
-/// 0014 vault scope columns on the sync tables).
+/// 0014 vault scope columns on the sync tables, 0016 per-vault unique
+/// narrowing + per-vault snapshot/epoch rows).
 /// **Any new migration added to the sync/pairing surfaces must add its version here as well** —
 /// [`crate::state::tests::relay_migration_versions_cover_every_sync_pairing_migration`]
 /// enforces this (matched by SQL content, not by file name).
-const RELAY_MIGRATION_VERSIONS: &[i64] = &[4, 5, 6, 9, 10, 11, 14];
+const RELAY_MIGRATION_VERSIONS: &[i64] = &[4, 5, 6, 9, 10, 11, 14, 16];
 
 /// Runs the relay subset of migrations: creates only the sync/pairing tables,
 /// not the events/backups/auth/accounts surfaces (persona-relay is a dumb relay).

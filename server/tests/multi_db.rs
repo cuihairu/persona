@@ -11,6 +11,7 @@
 //! (insert-ignore, no-op upsert, excluded-vs-VALUES upsert, DELETE RETURNING
 //! vs SELECT FOR UPDATE fallback, bytea/blob round-trips).
 
+use persona_server::auth::VaultScope;
 use persona_server::db::repo::{
     AuthRepository, EventsRepository, NewAuditEvent, NewOp, NmRepository, OplogRepository,
     SyncRepository,
@@ -83,7 +84,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 15, "all 0001-0015 migrations must apply");
+    assert_eq!(applied, 16, "all 0001-0016 migrations must apply");
 
     for table in [
         "audit_events",
@@ -169,13 +170,14 @@ async fn vault_scope_suite(db: &ServerDb) {
         "idx_sync_group_keys_vault",
         "idx_sync_oplog_vault_seq",
         "idx_sync_oplog_vault_item",
-        "idx_sync_snapshots_vault",
         "idx_backups_vault_order",
     ] {
         let present: i64 = match db.engine() {
+            // statistics is per-index-COLUMN in MySQL: a composite index yields one
+            // row per column, so count distinct index names (CI run 51367562674).
             DbEngine::MySql => db
                 .query_scalar(
-                    "SELECT COUNT(*) FROM information_schema.statistics \
+                    "SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics \
                      WHERE table_schema = DATABASE() AND index_name = ?",
                 )
                 .bind(index)
@@ -195,6 +197,64 @@ async fn vault_scope_suite(db: &ServerDb) {
         };
         assert_eq!(present, 1, "index {index} must exist");
     }
+
+    // MT-002 narrowing (0016): the same device name may register in two vaults.
+    db.query(
+        "INSERT INTO sync_devices (id, device_name, public_key, vault_type, vault_id) \
+         VALUES (?, ?, ?, 'personal', ?)",
+    )
+    .bind("00000000-0000-0000-0000-0000000000v1")
+    .bind("vault-scope-probe")
+    .bind(vec![1u8; 32])
+    .bind("account-a")
+    .execute(db.pool())
+    .await
+    .unwrap();
+    // ...but not twice in the SAME vault (composite unique still bites).
+    let dup = db
+        .query(
+            "INSERT INTO sync_devices (id, device_name, public_key, vault_type, vault_id) \
+             VALUES (?, ?, ?, 'personal', 'account-a')",
+        )
+        .bind("00000000-0000-0000-0000-0000000000v2")
+        .bind("vault-scope-probe")
+        .bind(vec![2u8; 32])
+        .execute(db.pool())
+        .await;
+    assert!(
+        dup.is_err(),
+        "same device_name in the same vault must conflict"
+    );
+    db.query("DELETE FROM sync_devices WHERE vault_id = ?")
+        .bind("account-a")
+        .execute(db.pool())
+        .await
+        .unwrap();
+
+    // Per-vault snapshot rows: the singleton is now keyed by (vault_type, vault_id).
+    for (vault_id, seq) in [("", 7i64), ("account-a", 3)] {
+        db.query(
+            "INSERT INTO sync_snapshots (vault_type, vault_id, seq, device_id, ciphertext, size) \
+             VALUES ('personal', ?, ?, 'dev', ?, ?)",
+        )
+        .bind(vault_id)
+        .bind(seq)
+        .bind(vec![9u8; 8])
+        .bind(8i64)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
+    let count: i64 = db
+        .query_scalar("SELECT COUNT(*) FROM sync_snapshots")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(count, 2, "each vault holds its own snapshot row");
+    db.query("DELETE FROM sync_snapshots")
+        .execute(db.pool())
+        .await
+        .unwrap();
 
     // CHECK constraint rejects unknown vault types.
     let rejected = db
@@ -246,15 +306,22 @@ async fn dialect_suite(db: &ServerDb) {
         ciphertext: Some(vec![0xC1, 0x02]),
         wrapped_item_key: Some(vec![0xD1]),
     };
-    assert_eq!(OplogRepository::insert_op(db, &op).await.unwrap(), 1);
-    assert_eq!(OplogRepository::insert_op(db, &op).await.unwrap(), 0);
+    let legacy = VaultScope::legacy();
+    assert_eq!(
+        OplogRepository::insert_op(db, &legacy, &op).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        OplogRepository::insert_op(db, &legacy, &op).await.unwrap(),
+        0
+    );
     assert!(OplogRepository::max_seq(db).await.unwrap() >= 1);
 
     // --- upsert with excluded.* / VALUES() rewrite (SyncRepository::upsert_group_key) ---
-    SyncRepository::upsert_group_key(db, "dev-1", b"envelope-v1", "mt-device")
+    SyncRepository::upsert_group_key(db, &legacy, "dev-1", b"envelope-v1", "mt-device")
         .await
         .unwrap();
-    SyncRepository::upsert_group_key(db, "dev-1", b"envelope-v2", "mt-device")
+    SyncRepository::upsert_group_key(db, &legacy, "dev-1", b"envelope-v2", "mt-device")
         .await
         .unwrap();
     let envelope: Vec<u8> = db
@@ -364,7 +431,7 @@ async fn sqlite_baseline_smoke() {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 15);
+    assert_eq!(applied, 16);
 
     // MT-001: legacy (unscoped) inserts default to the ('personal', '') bucket.
     db.query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")

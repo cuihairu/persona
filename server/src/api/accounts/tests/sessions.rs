@@ -370,9 +370,10 @@ async fn expired_account_session_token_is_rejected() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-/// Migration 0007 boundary: account sessions are not a Bearer for sync/events —
-/// require_bearer does not consult account_sessions, so no privilege escalation
-/// exists outside the account routes.
+/// Session-token boundary after MT-002: account sessions ARE a Bearer for the
+/// sync/backups surfaces (require_sync_bearer resolves them to the owning account's
+/// personal vault — that is the multi-tenant entry point), but remain invalid for
+/// events and all other require_bearer surfaces, which never consult account_sessions.
 #[tokio::test]
 async fn account_session_token_is_not_accepted_outside_account_routes() {
     let (router, state) = setup_state().await;
@@ -391,15 +392,35 @@ async fn account_session_token_is_not_accepted_outside_account_routes() {
     .await
     .unwrap();
 
-    // An unexpired token is invalid for sync/events alike (require_bearer has no such consumer)
-    for uri in ["/api/v1/sync/devices", "/api/v1/events"] {
-        let (status, _) = send(
-            router.clone(),
-            request("GET", uri, Some("Bearer live-session-token"), None, ""),
-        )
-        .await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
-    }
+    // require_bearer has no session consumer: events stays 401.
+    let (status, _) = send(
+        router.clone(),
+        request(
+            "GET",
+            "/api/v1/events",
+            Some("Bearer live-session-token"),
+            None,
+            "",
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // MT-002: sync admits the session token and scopes it to the account's personal
+    // vault (empty here — the account has no devices yet, which also proves the
+    // legacy bucket's rows are NOT visible to account-scoped access).
+    let (status, body) = send(
+        router.clone(),
+        request(
+            "GET",
+            "/api/v1/sync/devices",
+            Some("Bearer live-session-token"),
+            None,
+            "",
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["devices"].as_array().unwrap().len(), 0);
     // The same token remains valid on its owning account's path (control group confirming the inserted row works)
     let (status, _) = send(
         router.clone(),

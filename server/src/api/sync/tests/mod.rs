@@ -190,3 +190,4 @@ mod rotate;
 mod snapshot;
 mod status;
 mod tcp;
+mod vault;

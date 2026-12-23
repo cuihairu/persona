@@ -5,6 +5,7 @@ use super::*;
 /// IGNORE); appended in arrival order, with no sorting or adjudication.
 pub async fn push(
     State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
     payload: Result<Json<PushRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let request = match payload {
@@ -57,7 +58,7 @@ pub async fn push(
             ciphertext,
             wrapped_item_key,
         };
-        match OplogRepository::insert_op(&state.db, &op_row).await {
+        match OplogRepository::insert_op(&state.db, &vault, &op_row).await {
             Ok(done) => accepted += done,
             Err(error) => return ApiError::internal(error).into_response(),
         }
@@ -71,8 +72,13 @@ pub async fn push(
     .into_response()
 }
 
-/// GET /sync/oplog?since=cursor: pull the increment (seq-cursor pagination, following the events convention).
-pub async fn pull(State(state): State<AppState>, Query(params): Query<PullQuery>) -> Response {
+/// GET /sync/oplog?since=cursor: pull the increment within the request's vault
+/// (MT-002 cursor isolation; seq-cursor pagination, following the events convention).
+pub async fn pull(
+    State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
+    Query(params): Query<PullQuery>,
+) -> Response {
     let limit = match params.limit {
         None => PULL_DEFAULT_LIMIT,
         Some(0) => {
@@ -103,6 +109,7 @@ pub async fn pull(State(state): State<AppState>, Query(params): Query<PullQuery>
     };
     let rows = match OplogRepository::pull_page(
         &state.db,
+        &vault,
         cursor.as_ref().map(|(seq, id)| (*seq, id.as_str())),
         limit,
     )

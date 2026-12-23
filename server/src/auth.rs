@@ -138,6 +138,44 @@ impl AuthTokens {
 #[derive(Clone, Debug)]
 pub struct DeviceName(pub String);
 
+/// The vault a sync/backups request operates in (MT-002, MULTI_TENANT_ORG_DESIGN DR-1).
+///
+/// The scope is **derived from the authenticated identity, never self-reported** —
+/// cross-tenant access is structurally impossible rather than merely validated:
+/// - static tokens (`PERSONA_SERVER_TOKENS`) → the legacy bucket
+///   (`personal`, `""`), the pre-multi-tenant single-tenant path;
+/// - SRP short-term device tokens → the owning account's personal vault when the
+///   device is enrolled+authorized in `account_devices`, otherwise the legacy bucket;
+/// - account session tokens (`account_sessions`) → that account's personal vault.
+///
+/// `vault_id == ""` is the unattributed legacy bucket: it never matches a real
+/// account_id / org_id (UUID), so legacy data stays invisible to account-scoped
+/// access and vice versa (DR-1: 未归属数据不得通过多租户接口读取).
+/// Org vaults (`org`, org_id) arrive with the Phase-2 membership checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VaultScope {
+    pub vault_type: String,
+    pub vault_id: String,
+}
+
+impl VaultScope {
+    /// The legacy single-tenant bucket (`personal`, `""`).
+    pub fn legacy() -> Self {
+        Self {
+            vault_type: "personal".to_owned(),
+            vault_id: String::new(),
+        }
+    }
+
+    /// An account's personal vault (`personal`, account_id).
+    pub fn personal(account_id: String) -> Self {
+        Self {
+            vault_type: "personal".to_owned(),
+            vault_id: account_id,
+        }
+    }
+}
+
 /// The in-memory state for SRP sessions/tokens/lockouts (E2EE sync track phase 1).
 ///
 /// Everything is **deliberately not persisted**: a server restart = pending handshakes
@@ -341,6 +379,94 @@ pub async fn require_bearer(State(state): State<AppState>, req: Request, next: N
     next.run(req).await
 }
 
+/// Relay companion to [`require_bearer`]: every relay request operates in the legacy
+/// bucket — the relay schema has no account tables by construction
+/// (`run_relay_migrations`), so no richer scope can be resolved.
+pub async fn legacy_vault_scope(req: Request, next: Next) -> Response {
+    let mut req = req;
+    req.extensions_mut().insert(VaultScope::legacy());
+    next.run(req).await
+}
+
+/// The Bearer middleware for the sync/backups surfaces (MT-002): like
+/// [`require_bearer`] it accepts static and SRP short-term tokens, and additionally
+/// unexpired account session tokens (`account_sessions`). Beyond authentication it
+/// resolves the request's [`VaultScope`] from the identity (see the type's docs) and
+/// injects both extensions. Sync paths carry no account path segment — the identity
+/// itself is the scope, so no path-ownership comparison applies (unlike
+/// [`require_account_bearer`], which guards the `/accounts/{id}/*` shape).
+#[cfg(feature = "full")]
+pub async fn require_sync_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(tokens) = state.auth.as_deref() else {
+        return ApiError::disabled().into_response();
+    };
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(extract_bearer);
+    // 1. Static tokens: the pre-account single-tenant path → legacy bucket.
+    if let Some(device) =
+        provided.and_then(|token| tokens.authenticate(token.as_bytes()).map(str::to_owned))
+    {
+        let mut req = req;
+        req.extensions_mut().insert(DeviceName(device));
+        req.extensions_mut().insert(VaultScope::legacy());
+        return next.run(req).await;
+    }
+    // 2. SRP short-term device tokens: the vault follows the device's account
+    //    enrollment (an authorized account_devices row), else the legacy bucket.
+    if let Some(device) = state
+        .srp
+        .as_ref()
+        .and_then(|srp| provided.and_then(|t| srp.authenticate_token(t)))
+    {
+        let vault = account_vault_for_device(&state, &device).await;
+        let mut req = req;
+        req.extensions_mut().insert(DeviceName(device));
+        req.extensions_mut().insert(vault);
+        return next.run(req).await;
+    }
+    // 3. Account session tokens: the account's personal vault.
+    if let Some(token) = provided {
+        if let Some(owner) = live_account_session_owner(&state, token).await {
+            touch_session_activity(&state, token).await;
+            let mut req = req;
+            req.extensions_mut()
+                .insert(DeviceName(format!("account:{owner}")));
+            req.extensions_mut().insert(VaultScope::personal(owner));
+            return next.run(req).await;
+        }
+    }
+    ApiError::unauthorized().into_response()
+}
+
+/// Resolve the personal vault of a device's owning account (authorized enrollments
+/// only); unenrolled devices stay in the legacy bucket. A lookup failure also falls
+/// back to the legacy bucket — a transient DB error must not widen the scope, and
+/// legacy is the most restrictive bucket still able to serve pre-account traffic.
+#[cfg(feature = "full")]
+async fn account_vault_for_device(state: &AppState, device_name: &str) -> VaultScope {
+    let owner: Option<String> = state
+        .db
+        .query_scalar(
+            "SELECT account_id FROM account_devices \
+             WHERE device_name = ? AND status = 'authorized' LIMIT 1",
+        )
+        .bind(device_name)
+        .fetch_optional(state.db.pool())
+        .await
+        .ok()
+        .flatten();
+    match owner {
+        Some(account_id) => VaultScope::personal(account_id),
+        None => VaultScope::legacy(),
+    }
+}
+
 /// The Bearer middleware dedicated to the account routes (M2: the consumer of
 /// `account_sessions` tokens).
 ///
@@ -349,9 +475,10 @@ pub async fn require_bearer(State(state): State<AppState>, req: Request, next: N
 /// from `account_sessions` — the 15-minute tokens issued by srp/verify and the 24-hour
 /// tokens issued by the sessions endpoint — but lets them through only on their own
 /// account's paths (`/api/v1/accounts/{account_id}/...`; cross-account is always 401,
-/// shaped like any other failure). The migration-0007 boundary is unchanged: account
-/// sessions do not serve as the Bearer for sync/events/backups — those routes still go
-/// through [`require_bearer`] (which does not consult account_sessions).
+/// shaped like any other failure). Post-MT-002 boundary: account sessions also serve as
+/// the Bearer for the sync/backups surfaces via [`require_sync_bearer`] (scoped to the
+/// owning account's personal vault); events and other require_bearer routes still do
+/// not consult account_sessions.
 #[cfg(feature = "full")]
 pub async fn require_account_bearer(
     State(state): State<AppState>,

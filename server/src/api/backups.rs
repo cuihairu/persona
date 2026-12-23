@@ -27,7 +27,7 @@ use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 use super::{decode_cursor, encode_cursor, ApiError, ErrorItem};
-use crate::auth::DeviceName;
+use crate::auth::{DeviceName, VaultScope};
 use crate::db::repo::{BackupInsert, BackupsRepository};
 use crate::state::AppState;
 
@@ -69,6 +69,7 @@ struct UploadResult {
 pub async fn upload(
     State(state): State<AppState>,
     Extension(device): Extension<DeviceName>,
+    Extension(vault): Extension<VaultScope>,
     req: Request,
 ) -> Response {
     if let Err(error) = tokio::fs::create_dir_all(&state.backup_dir).await {
@@ -130,7 +131,9 @@ pub async fn upload(
 
     // Per-device deduplication: if the sha256 matches the device's newest version,
     // nothing lands in the official store.
-    if let Ok(Some(existing)) = BackupsRepository::latest_for_device(&state.db, &device.0).await {
+    if let Ok(Some(existing)) =
+        BackupsRepository::latest_for_device(&state.db, &vault, &device.0).await
+    {
         if existing.sha256 == sha256 {
             discard_file(&part_path).await;
             return (
@@ -157,6 +160,7 @@ pub async fn upload(
     let content_path = format!("{id}.persenc");
     if let Err(error) = BackupsRepository::insert(
         &state.db,
+        &vault,
         &BackupInsert {
             id: &id,
             device_name: &device.0,
@@ -174,9 +178,9 @@ pub async fn upload(
     }
     state.metrics.add_backups_created(1);
 
-    // Global retention policy (0 = unlimited): over the cap, the oldest versions are
-    // removed, file and row together.
-    if let Err(error) = enforce_retention(&state).await {
+    // Per-vault retention policy (0 = unlimited): over the cap, the oldest versions
+    // of the uploading vault are removed, file and row together (MT-002).
+    if let Err(error) = enforce_retention(&state, &vault).await {
         tracing::warn!(%error, "backup retention sweep failed");
     }
 
@@ -196,19 +200,19 @@ pub async fn upload(
 
 /// Delete the oldest versions beyond the retention cap (file first; the row is deleted even
 /// if the file is already gone, to avoid orphan metadata).
-async fn enforce_retention(state: &AppState) -> Result<(), sqlx::Error> {
+async fn enforce_retention(state: &AppState, vault: &VaultScope) -> Result<(), sqlx::Error> {
     let max_versions = state.backup_max_versions as i64;
     if max_versions == 0 {
         return Ok(());
     }
-    let count: i64 = BackupsRepository::count(&state.db).await?;
+    let count: i64 = BackupsRepository::count(&state.db, vault).await?;
     if count <= max_versions {
         return Ok(());
     }
-    let stale = BackupsRepository::oldest(&state.db, count - max_versions).await?;
+    let stale = BackupsRepository::oldest(&state.db, vault, count - max_versions).await?;
     for (id, content_path) in stale {
         discard_file(&state.backup_dir.join(&content_path)).await;
-        BackupsRepository::delete_by_id(&state.db, &id).await?;
+        BackupsRepository::delete_by_id(&state.db, vault, &id).await?;
         state.metrics.add_backups_deleted(1);
     }
     Ok(())
@@ -237,7 +241,11 @@ struct BackupPage {
     next_cursor: Option<String>,
 }
 
-pub async fn list(State(state): State<AppState>, Query(params): Query<ListQuery>) -> Response {
+pub async fn list(
+    State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
+    Query(params): Query<ListQuery>,
+) -> Response {
     let limit = match params.limit {
         None => DEFAULT_LIST_LIMIT,
         Some(0) => {
@@ -269,6 +277,7 @@ pub async fn list(State(state): State<AppState>, Query(params): Query<ListQuery>
 
     let rows = match BackupsRepository::list_page(
         &state.db,
+        &vault,
         cursor.as_ref().map(|(ms, id)| (*ms, id.as_str())),
         limit,
     )
@@ -313,8 +322,12 @@ pub async fn list(State(state): State<AppState>, Query(params): Query<ListQuery>
 
 // ---- GET /api/v1/backups/:id ----
 
-pub async fn download(State(state): State<AppState>, Path(id): Path<String>) -> Response {
-    let Ok(Some(row)) = BackupsRepository::find_by_id(&state.db, &id).await else {
+pub async fn download(
+    State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
+    Path(id): Path<String>,
+) -> Response {
+    let Ok(Some(row)) = BackupsRepository::find_by_id(&state.db, &vault, &id).await else {
         return ApiError::not_found().into_response();
     };
     let size_bytes: i64 = row.try_get("size_bytes").unwrap_or_default();
@@ -350,8 +363,12 @@ pub async fn download(State(state): State<AppState>, Path(id): Path<String>) -> 
 
 // ---- DELETE /api/v1/backups/:id ----
 
-pub async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Response {
-    let Ok(Some(row)) = BackupsRepository::find_by_id(&state.db, &id).await else {
+pub async fn delete(
+    State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
+    Path(id): Path<String>,
+) -> Response {
+    let Ok(Some(row)) = BackupsRepository::find_by_id(&state.db, &vault, &id).await else {
         return ApiError::not_found().into_response();
     };
     let content_path: String = row.try_get("content_path").unwrap_or_default();
@@ -363,7 +380,7 @@ pub async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Re
             return ApiError::internal(error).into_response();
         }
     }
-    if let Err(error) = BackupsRepository::delete_by_id(&state.db, &id).await {
+    if let Err(error) = BackupsRepository::delete_by_id(&state.db, &vault, &id).await {
         return ApiError::internal(error).into_response();
     }
     state.metrics.add_backups_deleted(1);

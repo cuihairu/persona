@@ -32,8 +32,9 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::{decode_cursor, encode_cursor, ApiError, ErrorItem};
-use crate::auth::DeviceName;
+use crate::auth::{DeviceName, VaultScope};
 use crate::db::repo::{NewOp, OplogRepository, PutSnapshotOutcome, SyncRepository};
+use crate::db::Dialect;
 use crate::AppState;
 
 /// Per-batch push entry limit (following events' convention of 500, design §5).

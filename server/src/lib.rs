@@ -55,7 +55,7 @@ pub fn build_relay_router(state: AppState) -> Router {
     #[cfg(feature = "full")]
     let state = AppState { srp: None, ..state };
     let api = Router::new()
-        .nest("/sync", sync_routes(&state))
+        .nest("/sync", sync_routes(&state, false))
         .nest("/pairing", pairing_routes());
     with_base(api, Router::new(), state)
 }
@@ -92,7 +92,7 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(state.max_backup_bytes))
                 .layer(middleware::from_fn_with_state(
                     state.clone(),
-                    auth::require_bearer,
+                    auth::require_sync_bearer,
                 ))
                 .layer(middleware::from_fn_with_state(
                     state.clone(),
@@ -214,7 +214,7 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 // login-awareness ledger too.
                 .layer(middleware::from_fn(api::peer_ip_guard)),
         )
-        .nest("/sync", sync_routes(state))
+        .nest("/sync", sync_routes(state, true))
         .nest("/pairing", pairing_routes())
         // OIDC management face (单3): the desktop's pending-authorization
         // queue + approval decisions + the client review toggle. Carries its
@@ -229,8 +229,8 @@ fn full_api(state: &AppState) -> Router<AppState> {
 /// a second decompression-bomb surface); body limit follows the events wire limit of
 /// 1 MiB — credential ciphertext is KB-sized, so 500 per batch is enough (attachments go
 /// through the backup channel, a §11 v2 topic).
-fn sync_routes(state: &AppState) -> Router<AppState> {
-    Router::new()
+fn sync_routes(state: &AppState, scoped: bool) -> Router<AppState> {
+    let routes = Router::new()
         .route(
             "/devices",
             post(api::sync_register_device).get(api::sync_list_devices),
@@ -248,7 +248,20 @@ fn sync_routes(state: &AppState) -> Router<AppState> {
             put(api::sync_put_snapshot).get(api::sync_get_snapshot),
         )
         .route("/status", get(api::sync_status))
-        .layer(DefaultBodyLimit::max(api::MAX_BODY_BYTES))
+        .layer(DefaultBodyLimit::max(api::MAX_BODY_BYTES));
+    // MT-002: the full server resolves the request's VaultScope from the
+    // authenticated identity (static/SRP/account-session Bearer); the relay has
+    // no account tables, so every relay request lands in the legacy bucket.
+    #[cfg(feature = "full")]
+    if scoped {
+        return routes.layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_sync_bearer,
+        ));
+    }
+    let _ = scoped;
+    routes
+        .layer(middleware::from_fn(auth::legacy_vault_scope))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_bearer,

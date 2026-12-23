@@ -1,5 +1,6 @@
 use sqlx::any::AnyRow;
 
+use crate::auth::VaultScope;
 use crate::db::{DbEngine, Dialect, ServerDb};
 
 pub struct NewOp<'a> {
@@ -17,12 +18,17 @@ pub struct NewOp<'a> {
 pub struct OplogRepository;
 
 impl OplogRepository {
-    /// Idempotent insert by `op_id`; returns 1 when newly appended, 0 on duplicate.
-    pub async fn insert_op(db: &ServerDb, op: &NewOp<'_>) -> Result<u64, sqlx::Error> {
+    /// Idempotent insert by `(vault_type, vault_id, op_id)` (MT-002 per-vault dedup
+    /// key); returns 1 when newly appended, 0 on duplicate.
+    pub async fn insert_op(
+        db: &ServerDb,
+        vault: &VaultScope,
+        op: &NewOp<'_>,
+    ) -> Result<u64, sqlx::Error> {
         let sql = db.dialect().insert_do_nothing_stmt(
             "sync_oplog",
-            "op_id, item_id, kind, op, lamport, device_id, timestamp, ciphertext, wrapped_item_key",
-            "?, ?, ?, ?, ?, ?, ?, ?, ?",
+            "op_id, item_id, kind, op, lamport, device_id, timestamp, ciphertext, wrapped_item_key, vault_type, vault_id",
+            "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
             "op_id",
         );
         let result = db
@@ -36,6 +42,8 @@ impl OplogRepository {
             .bind(op.timestamp)
             .bind(op.ciphertext.as_deref())
             .bind(op.wrapped_item_key.as_deref())
+            .bind(&vault.vault_type)
+            .bind(&vault.vault_id)
             .execute(db.pool())
             .await;
         // MySQL emits a plain INSERT (see Dialect::insert_do_nothing_stmt): a
@@ -52,8 +60,10 @@ impl OplogRepository {
         }
     }
 
+    /// Pull one page strictly within `vault` (MT-002 cursor isolation).
     pub async fn pull_page(
         db: &ServerDb,
+        vault: &VaultScope,
         cursor: Option<(i64, &str)>,
         limit: u32,
     ) -> Result<Vec<AnyRow>, sqlx::Error> {
@@ -62,11 +72,13 @@ impl OplogRepository {
         let query = if db.engine() == DbEngine::MySql {
             let sql = format!(
                 "SELECT {COLUMNS} FROM sync_oplog \
-                 WHERE (? IS NULL OR (seq, op_id) > (?, ?)) \
+                 WHERE vault_type = ? AND vault_id = ? \
+                 AND (? IS NULL OR (seq, op_id) > (?, ?)) \
                  ORDER BY seq ASC, op_id ASC \
                  LIMIT ?"
             );
             let mut q = db.query(&sql);
+            q = q.bind(&vault.vault_type).bind(&vault.vault_id);
             for _ in 0..2 {
                 q = q.bind(cursor.map(|(seq, _)| seq));
             }
@@ -77,11 +89,14 @@ impl OplogRepository {
         } else {
             let sql = format!(
                 "SELECT {COLUMNS} FROM sync_oplog \
-                 WHERE (?1 IS NULL OR (seq, op_id) > (?1, ?2)) \
+                 WHERE vault_type = ?1 AND vault_id = ?2 \
+                 AND (?3 IS NULL OR (seq, op_id) > (?3, ?4)) \
                  ORDER BY seq ASC, op_id ASC \
-                 LIMIT ?3"
+                 LIMIT ?5"
             );
             db.query(&sql)
+                .bind(&vault.vault_type)
+                .bind(&vault.vault_id)
                 .bind(cursor.map(|(seq, _)| seq))
                 .bind(cursor.map(|(_, id)| id))
                 .bind(i64::from(limit) + 1)
@@ -98,6 +113,8 @@ impl OplogRepository {
         Ok(done.rows_affected())
     }
 
+    /// Global max seq across ALL vaults — instance-level observability only; the
+    /// per-vault head water level lives in `SyncRepository::status_head_seq`.
     pub async fn max_seq(db: &ServerDb) -> Result<i64, sqlx::Error> {
         db.query_scalar("SELECT COALESCE(MAX(seq), 0) FROM sync_oplog")
             .fetch_one(db.pool())

@@ -7,6 +7,7 @@ use super::*;
 /// would hijack that device's envelope channel).
 pub async fn register_device(
     State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
     Json(request): Json<RegisterDeviceRequest>,
 ) -> Response {
     let name = request.device_name.trim();
@@ -40,16 +41,26 @@ pub async fn register_device(
     let device_id = Uuid::new_v4();
     if let Err(error) = state
         .db
-        .query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")
+        .query(
+            "INSERT INTO sync_devices (id, device_name, public_key, vault_type, vault_id) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
         .bind(device_id.to_string())
         .bind(name)
         .bind(&public_key)
+        .bind(&vault.vault_type)
+        .bind(&vault.vault_id)
         .execute(state.db.pool())
         .await
     {
-        if format!("{error}").contains("UNIQUE") {
-            return ApiError::conflict(format!("device_name {name:?} is already registered"))
-                .into_response();
+        // Uniqueness is per vault (MT-002): (vault_type, vault_id, device_name).
+        // Dialect-aware detection — the SQLite-era "UNIQUE" substring check never
+        // matched PostgreSQL's "duplicate key value" wording (latent 500-on-PG bug).
+        if Dialect::is_unique_violation(&error) {
+            return ApiError::conflict(format!(
+                "device_name {name:?} is already registered in this vault"
+            ))
+            .into_response();
         }
         return ApiError::internal(error).into_response();
     }
@@ -60,13 +71,21 @@ pub async fn register_device(
         .into_response()
 }
 
-/// GET /sync/devices: list all registered devices.
-pub async fn list_devices(State(state): State<AppState>) -> Response {
-    let rows = match state.db.query(
-        "SELECT id, device_name, public_key, created_at, remark FROM sync_devices ORDER BY created_at, id",
-    )
-    .fetch_all(state.db.pool())
-    .await
+/// GET /sync/devices: list the vault's registered devices (MT-002 vault isolation).
+pub async fn list_devices(
+    State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
+) -> Response {
+    let rows = match state
+        .db
+        .query(
+            "SELECT id, device_name, public_key, created_at, remark FROM sync_devices \
+         WHERE vault_type = ? AND vault_id = ? ORDER BY created_at, id",
+        )
+        .bind(&vault.vault_type)
+        .bind(&vault.vault_id)
+        .fetch_all(state.db.pool())
+        .await
     {
         Ok(rows) => rows,
         Err(error) => return ApiError::internal(error).into_response(),
@@ -92,6 +111,7 @@ pub async fn list_devices(State(state): State<AppState>) -> Response {
 pub async fn put_device_remark(
     State(state): State<AppState>,
     Extension(device): Extension<DeviceName>,
+    Extension(vault): Extension<VaultScope>,
     Json(request): Json<PutRemarkRequest>,
 ) -> Response {
     let remark = request.remark.trim();
@@ -104,9 +124,14 @@ pub async fn put_device_remark(
     }
     match state
         .db
-        .query("UPDATE sync_devices SET remark = ? WHERE device_name = ?")
+        .query(
+            "UPDATE sync_devices SET remark = ? \
+             WHERE device_name = ? AND vault_type = ? AND vault_id = ?",
+        )
         .bind(remark)
         .bind(&device.0)
+        .bind(&vault.vault_type)
+        .bind(&vault.vault_id)
         .execute(state.db.pool())
         .await
     {
@@ -127,7 +152,11 @@ pub async fn put_device_remark(
 /// registration (`auth_devices`, keyed by device name) is deleted as well, its issued
 /// short-lived tokens become invalid immediately and pending handshakes are dropped — a
 /// revoked device can no longer keep authenticating/pushing with its existing credentials.
-pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+pub async fn delete_device(
+    State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
+    Path(id): Path<String>,
+) -> Response {
     let device_id = match Uuid::parse_str(&id) {
         Ok(id) => id.to_string(),
         Err(_) => return StatusCode::NO_CONTENT.into_response(),
@@ -137,11 +166,18 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
     // safety-sensitive rows first — SRP row -> envelope -> registration —
     // a mid-way failure can be retried as a whole (idempotent).
     #[cfg(feature = "full")]
-    let name = if state.srp.is_some() {
+    let srp_name_lookup = state.srp.is_some() && vault.vault_id.is_empty();
+    #[cfg(feature = "full")]
+    let name = if srp_name_lookup {
         match state
             .db
-            .query_scalar::<String>("SELECT device_name FROM sync_devices WHERE id = ?")
+            .query_scalar::<String>(
+                "SELECT device_name FROM sync_devices \
+                 WHERE id = ? AND vault_type = ? AND vault_id = ?",
+            )
             .bind(&device_id)
+            .bind(&vault.vault_type)
+            .bind(&vault.vault_id)
             .fetch_optional(state.db.pool())
             .await
         {
@@ -163,14 +199,24 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
         }
         state
             .db
-            .query("DELETE FROM sync_group_keys WHERE device_id = ?")
+            .query(
+                "DELETE FROM sync_group_keys \
+                 WHERE device_id = ? AND vault_type = ? AND vault_id = ?",
+            )
             .bind(&device_id)
+            .bind(&vault.vault_type)
+            .bind(&vault.vault_id)
             .execute(state.db.pool())
             .await?;
         state
             .db
-            .query("DELETE FROM sync_devices WHERE id = ?")
+            .query(
+                "DELETE FROM sync_devices \
+                 WHERE id = ? AND vault_type = ? AND vault_id = ?",
+            )
             .bind(&device_id)
+            .bind(&vault.vault_type)
+            .bind(&vault.vault_id)
             .execute(state.db.pool())
             .await?;
         Ok(())
@@ -199,15 +245,21 @@ pub async fn delete_device(State(state): State<AppState>, Path(id): Path<String>
 /// GET /sync/group-keys: all device envelopes. Clients only honor the entry for their own
 /// device_id; an unauthorized device cannot open someone else's envelope even if it fetches
 /// it (see the module docs for the fail-closed stance).
-pub async fn get_group_keys(State(state): State<AppState>) -> Response {
+pub async fn get_group_keys(
+    State(state): State<AppState>,
+    Extension(vault): Extension<VaultScope>,
+) -> Response {
     let rows = match state
         .db
         .query(
             "SELECT k.device_id, k.envelope, k.sealed_by, k.created_at
          FROM sync_group_keys k
          JOIN sync_devices d ON d.id = k.device_id
+         WHERE k.vault_type = ? AND k.vault_id = ?
          ORDER BY k.device_id",
         )
+        .bind(&vault.vault_type)
+        .bind(&vault.vault_id)
         .fetch_all(state.db.pool())
         .await
     {
@@ -216,7 +268,12 @@ pub async fn get_group_keys(State(state): State<AppState>) -> Response {
     };
     let epoch: i64 = match state
         .db
-        .query_scalar("SELECT COALESCE((SELECT epoch FROM sync_group_epoch WHERE id = 1), 0)")
+        .query_scalar(
+            "SELECT COALESCE((SELECT epoch FROM sync_group_epoch \
+             WHERE vault_type = ? AND vault_id = ?), 0)",
+        )
+        .bind(&vault.vault_type)
+        .bind(&vault.vault_id)
         .fetch_one(state.db.pool())
         .await
     {
@@ -252,31 +309,57 @@ pub async fn get_group_keys(State(state): State<AppState>) -> Response {
 /// upsert + re-sealing, both judged against the primary store).
 pub async fn rotate_begin(
     State(state): State<AppState>,
-    // The device name does not take part in the CAS (the mutex covers the whole group, not a
-    // single device); holding the Extension keeps the middleware shape consistent with the
-    // other write endpoints (require_bearer has already authenticated).
+    // The device name does not take part in the CAS (the mutex covers the whole vault,
+    // not a single device); holding the Extension keeps the middleware shape consistent
+    // with the other write endpoints (require_sync_bearer has already authenticated).
     Extension(_device): Extension<DeviceName>,
+    Extension(vault): Extension<VaultScope>,
     Json(request): Json<RotateBeginRequest>,
 ) -> Response {
     let result: Result<Option<u64>, String> = async {
         let mut tx = state.db.begin().await.map_err(|e| e.to_string())?;
-        // Read the current generation inside the transaction and CAS: increment only on a hit
-        let current: i64 = state
+        // The epoch row is per-vault since MT-002 (PRIMARY KEY (vault_type, vault_id));
+        // the migration only seeded the legacy bucket, so lazily seed this vault first.
+        let seed = state.db.dialect().insert_do_nothing_stmt(
+            "sync_group_epoch",
+            "vault_type, vault_id, epoch",
+            "?, ?, 0",
+            "vault_type",
+        );
+        let seeded = state
             .db
-            .query_scalar("SELECT COALESCE((SELECT epoch FROM sync_group_epoch WHERE id = 1), 0)")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-        if current.max(0) as u64 != request.if_epoch {
-            return Ok(None);
+            .query(&seed)
+            .bind(&vault.vault_type)
+            .bind(&vault.vault_id)
+            .execute(&mut *tx)
+            .await;
+        if let Err(error) = seeded {
+            // MySQL: plain INSERT (see Dialect::insert_do_nothing_stmt) — an existing
+            // row arrives as a unique-violation error, which just means "already seeded".
+            let duplicate = state.db.engine() == crate::db::DbEngine::MySql
+                && Dialect::is_unique_violation(&error);
+            if !duplicate {
+                return Err(error.to_string());
+            }
         }
-        state
+        // Single-statement CAS: increment only when the stored epoch still equals
+        // if_epoch; 0 rows = a concurrent rotator won the window (409 fail-closed).
+        let updated = state
             .db
-            .query("UPDATE sync_group_epoch SET epoch = epoch + 1 WHERE id = 1")
+            .query(
+                "UPDATE sync_group_epoch SET epoch = epoch + 1 \
+                 WHERE vault_type = ? AND vault_id = ? AND epoch = ?",
+            )
+            .bind(&vault.vault_type)
+            .bind(&vault.vault_id)
+            .bind(request.if_epoch.min(i64::MAX as u64) as i64)
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
-        let next = (current + 1).max(0) as u64;
+        if updated.rows_affected() == 0 {
+            return Ok(None);
+        }
+        let next = request.if_epoch.saturating_add(1);
         // Commit explicitly: dropping the transaction rolls it back, which would make the
         // mutual exclusion meaningless
         tx.commit().await.map_err(|e| e.to_string())?;
@@ -302,6 +385,7 @@ pub async fn rotate_begin(
 pub async fn put_group_key(
     State(state): State<AppState>,
     Extension(device): Extension<DeviceName>,
+    Extension(vault): Extension<VaultScope>,
     Json(request): Json<PutGroupKeyRequest>,
 ) -> Response {
     let device_id = match Uuid::parse_str(&request.device_id) {
@@ -341,8 +425,13 @@ pub async fn put_group_key(
     let result: Result<(), GkError> = async {
         let enrolled: Option<String> = state
             .db
-            .query("SELECT id FROM sync_devices WHERE id = ?")
+            .query(
+                "SELECT id FROM sync_devices \
+                 WHERE id = ? AND vault_type = ? AND vault_id = ?",
+            )
             .bind(&device_id)
+            .bind(&vault.vault_type)
+            .bind(&vault.vault_id)
             .fetch_optional(state.db.pool())
             .await
             .map_err(|e| GkError::Db(e.to_string()))?
@@ -350,7 +439,7 @@ pub async fn put_group_key(
         if enrolled.is_none() {
             return Err(GkError::NotEnrolled);
         }
-        SyncRepository::upsert_group_key(&state.db, &device_id, &envelope, &device.0)
+        SyncRepository::upsert_group_key(&state.db, &vault, &device_id, &envelope, &device.0)
             .await
             .map_err(|e| GkError::Db(e.to_string()))?;
         Ok(())
