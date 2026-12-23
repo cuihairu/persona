@@ -84,7 +84,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 18, "all 0001-0018 migrations must apply");
+    assert_eq!(applied, 19, "all 0001-0019 migrations must apply");
 
     for table in [
         "audit_events",
@@ -107,6 +107,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         "collection_access",
         "org_policies",
         "org_events",
+        "org_attachments",
     ] {
         assert!(table_exists(&db, table).await, "{table} must exist");
     }
@@ -127,7 +128,14 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
             "relay must create {table}"
         );
     }
-    for table in ["accounts", "audit_events", "backups", "organizations", "org_members"] {
+    for table in [
+        "accounts",
+        "audit_events",
+        "backups",
+        "organizations",
+        "org_members",
+        "org_attachments",
+    ] {
         assert!(
             !table_exists(&relay_db, table).await,
             "relay must not create {table}"
@@ -202,10 +210,15 @@ async fn org_core_suite(db: &ServerDb) {
         .unwrap();
     // (org_id, name) is unique for groups.
     let dup_group = db
-        .query("INSERT INTO org_groups (id, org_id, name) VALUES ('grp-probe-2', 'org-probe', 'eng')")
+        .query(
+            "INSERT INTO org_groups (id, org_id, name) VALUES ('grp-probe-2', 'org-probe', 'eng')",
+        )
         .execute(db.pool())
         .await;
-    assert!(dup_group.is_err(), "org_groups UNIQUE(org_id, name) must bite");
+    assert!(
+        dup_group.is_err(),
+        "org_groups UNIQUE(org_id, name) must bite"
+    );
 
     db.query(
         "INSERT INTO collection_access (collection_id, grantee_type, grantee_id, permission) \
@@ -222,7 +235,10 @@ async fn org_core_suite(db: &ServerDb) {
         )
         .execute(db.pool())
         .await;
-    assert!(dup_grant.is_err(), "collection_access PK must dedupe grants");
+    assert!(
+        dup_grant.is_err(),
+        "collection_access PK must dedupe grants"
+    );
 
     db.query(
         "INSERT INTO org_policies (org_id, policy_key, policy_value) \
@@ -250,6 +266,29 @@ async fn org_core_suite(db: &ServerDb) {
         "org_events.created_at default must be RFC3339, got {created_at}"
     );
 
+    // ORG-004: an attachment row rides the same cascade chain; its
+    // collection link survives collection deletion (SET NULL).
+    db.query(
+        "INSERT INTO org_attachments (id, org_id, collection_id, file_name, size_bytes, sha256, uploaded_by) \
+         VALUES ('att-probe', 'org-probe', 'col-probe', 'sealed-name', 4, 'abcd', 'acct-org-probe')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query("DELETE FROM collections WHERE id = 'col-probe'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let collection_id: Option<String> = db
+        .query_scalar("SELECT collection_id FROM org_attachments WHERE id = 'att-probe'")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert!(
+        collection_id.is_none(),
+        "collection deletion must SET NULL the attachment's link"
+    );
+
     // Dropping the org cascades members/collections/grants/policies/events.
     db.query("DELETE FROM organizations WHERE id = 'org-probe'")
         .execute(db.pool())
@@ -262,6 +301,7 @@ async fn org_core_suite(db: &ServerDb) {
         "collection_access",
         "org_policies",
         "org_events",
+        "org_attachments",
     ] {
         let left: i64 = db
             .query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
@@ -568,7 +608,7 @@ async fn sqlite_baseline_smoke() {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 18);
+    assert_eq!(applied, 19);
 
     // MT-001: legacy (unscoped) inserts default to the ('personal', '') bucket.
     db.query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")

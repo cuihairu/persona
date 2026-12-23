@@ -289,6 +289,40 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .route("/{org_id}/policies", get(api::org_list_policies))
                 .route("/{org_id}/policies/{policy_key}", put(api::org_set_policy))
                 .route("/{org_id}/events", get(api::org_list_events))
+                // ORG-004 (DR-6): assisted password reset escrow.
+                .route(
+                    "/{org_id}/members/reset-password-key",
+                    put(api::org_escrow_reset_key).delete(api::org_withdraw_reset_key),
+                )
+                .route(
+                    "/{org_id}/members/{account_id}/reset-password",
+                    post(api::org_perform_password_reset),
+                )
+                // ORG-004 (DR-11): org attachments + recycle bin. The upload
+                // route overrides the nest's 64 KiB body limit with the
+                // per-file cap; the handler's stream counter is the backstop.
+                .route(
+                    "/{org_id}/attachments",
+                    post(api::org_upload_attachment)
+                        .route_layer(DefaultBodyLimit::max(api::MAX_ATTACHMENT_BYTES))
+                        .get(api::org_list_attachments),
+                )
+                .route(
+                    "/{org_id}/attachments/{attachment_id}/download",
+                    get(api::org_download_attachment),
+                )
+                .route(
+                    "/{org_id}/attachments/{attachment_id}",
+                    delete(api::org_trash_attachment),
+                )
+                .route(
+                    "/{org_id}/attachments/{attachment_id}/restore",
+                    post(api::org_restore_attachment),
+                )
+                .route(
+                    "/{org_id}/attachments/{attachment_id}/purge",
+                    delete(api::org_purge_attachment),
+                )
                 .route_layer(middleware::from_fn_with_state(
                     state.clone(),
                     auth::require_org_bearer,
