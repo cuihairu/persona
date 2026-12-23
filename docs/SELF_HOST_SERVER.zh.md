@@ -79,23 +79,23 @@ UCI 只存非密路径与开关（`/etc/config/persona`）；令牌规格放在 
 
 ## 环境变量全表
 
-| 变量                                          | 默认                  | 说明                                                                                                             |
-| --------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `PERSONA_SERVER_TOKEN`                        | —（必填其一）         | legacy 单令牌；未配且 TOKENS 未配 → `/api/v1` 整体 503（fail-closed），`/health` 仍 200                          |
-| `PERSONA_SERVER_TOKENS`                       | —                     | 多设备 `name:token,…`；非法格式启动即错                                                                          |
-| `PERSONA_SERVER_HOST` / `PERSONA_SERVER_PORT` | `0.0.0.0` / `3000`    | 监听面；只放内网/127.0.0.1 时按需改 HOST                                                                         |
-| `PERSONA_SERVER_DB_URL`                       | —                     | 服务端数据库 URL（`sqlite:…`、`postgres://…` / `postgresql://…`、`mysql://…`）；设置后优先于 `PERSONA_SERVER_DB` |
-| `PERSONA_SERVER_DB`                           | `./persona-server.db` | 兼容保留的 SQLite 路径别名（WAL，与 core 身份库分离）；未设 `PERSONA_SERVER_DB_URL` 时生效                       |
-| `PERSONA_SERVER_DB_MAX_CONNECTIONS`           | `5`                   | 服务端数据库连接池上限（须 ≥ 1）                                                                                 |
-| `PERSONA_SERVER_DB_ACQUIRE_TIMEOUT_SECS`      | `10`                  | 从连接池获取连接的超时秒数（须 ≥ 1）                                                                             |
-| `PERSONA_SERVER_BACKUP_DIR`                   | `./backups`           | 加密备份落盘目录（`{uuid}.persenc`）                                                                             |
-| `PERSONA_SERVER_BACKUP_MAX_VERSIONS`          | `0`（不限）           | 超出删最旧（全局跨设备）                                                                                         |
-| `PERSONA_SERVER_OPS_RETENTION_DAYS`           | `0`（不清理）         | 同步 oplog 窗口：开窗 = 放弃向离线超窗设备补发历史；窗口须 ≥ 最慢设备的离线周期                                  |
-| `PERSONA_SERVER_EVENTS_RETENTION_DAYS`        | `0`（不清理）         | 审计事件副本保留，按 SIEM 摘取周期定                                                                             |
-| `PERSONA_HERALD_URL`                          | —（未设）             | Herald 网关 base URL（如 `http://127.0.0.1:8080`）；未设 = 登录感知台账照常，通知关闭                            |
-| `PERSONA_HERALD_CHANNELS`                     | `log`                 | 登录 NOTICE/ALERT 外发目标的 Herald 渠道，逗号分隔                                                               |
-| `PERSONA_HERALD_API_KEY`                      | —                     | Herald 开启鉴权时随 `x-api-key` 头发送的 API key                                                                 |
-| `PERSONA_ADMIN_TOKEN`                         | —（未设）             | `/api/v1/admin/*` 应急/初始化令牌（ADMIN-001）；未设 = 令牌轨关闭（仅当不存在任何管理主体时管理面才 fail-closed 503） |
+| 变量                                          | 默认                  | 说明                                                                                                                                                        |
+| --------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PERSONA_SERVER_TOKEN`                        | —（必填其一）         | legacy 单令牌；未配且 TOKENS 未配 → `/api/v1` 整体 503（fail-closed），`/health` 仍 200                                                                     |
+| `PERSONA_SERVER_TOKENS`                       | —                     | 多设备 `name:token,…`；非法格式启动即错                                                                                                                     |
+| `PERSONA_SERVER_HOST` / `PERSONA_SERVER_PORT` | `0.0.0.0` / `3000`    | 监听面；只放内网/127.0.0.1 时按需改 HOST                                                                                                                    |
+| `PERSONA_SERVER_DB_URL`                       | —                     | 服务端数据库 URL（`sqlite:…`、`postgres://…` / `postgresql://…`、`mysql://…`）；设置后优先于 `PERSONA_SERVER_DB`                                            |
+| `PERSONA_SERVER_DB`                           | `./persona-server.db` | 兼容保留的 SQLite 路径别名（WAL，与 core 身份库分离）；未设 `PERSONA_SERVER_DB_URL` 时生效                                                                  |
+| `PERSONA_SERVER_DB_MAX_CONNECTIONS`           | `5`                   | 服务端数据库连接池上限（须 ≥ 1）                                                                                                                            |
+| `PERSONA_SERVER_DB_ACQUIRE_TIMEOUT_SECS`      | `10`                  | 从连接池获取连接的超时秒数（须 ≥ 1）                                                                                                                        |
+| `PERSONA_SERVER_BACKUP_DIR`                   | `./backups`           | 加密备份落盘目录（`{uuid}.persenc`）                                                                                                                        |
+| `PERSONA_SERVER_BACKUP_MAX_VERSIONS`          | `0`（不限）           | 超出删最旧（全局跨设备）                                                                                                                                    |
+| `PERSONA_SERVER_OPS_RETENTION_DAYS`           | `0`（不清理）         | 同步 oplog 窗口：开窗 = 放弃向离线超窗设备补发历史；窗口须 ≥ 最慢设备的离线周期                                                                             |
+| `PERSONA_SERVER_EVENTS_RETENTION_DAYS`        | `0`（不清理）         | 审计事件副本保留，按 SIEM 摘取周期定                                                                                                                        |
+| `PERSONA_HERALD_URL`                          | —（未设）             | Herald 网关 base URL（如 `http://127.0.0.1:8080`）；未设 = 登录感知台账照常，通知关闭                                                                       |
+| `PERSONA_HERALD_CHANNELS`                     | `log`                 | 登录 NOTICE/ALERT 外发目标的 Herald 渠道，逗号分隔                                                                                                          |
+| `PERSONA_HERALD_API_KEY`                      | —                     | Herald 开启鉴权时随 `x-api-key` 头发送的 API key                                                                                                            |
+| `PERSONA_ADMIN_TOKEN`                         | —（未设）             | `/api/v1/admin/*` 应急/初始化令牌（ADMIN-001）；未设 = 令牌轨关闭（仅当不存在任何管理主体时管理面才 fail-closed 503）                                       |
 | `PERSONA_ADMIN_ACCOUNTS`                      | —（未设）             | OIDC/Passkey 管理轨的 Super-Admin 引导白名单（账号 id 或用户名，逗号分隔）；库内授予由 `PUT /api/v1/admin/super-admins/{id}` 写入 `accounts.is_super_admin` |
 
 ### 数据库引擎（MT-DB-002）
