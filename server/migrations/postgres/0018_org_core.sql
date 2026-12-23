@@ -27,10 +27,10 @@ CREATE TABLE IF NOT EXISTS org_members (
     account_id TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('owner', 'admin', 'manager', 'user', 'custom')),
     status TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited', 'accepted', 'confirmed', 'revoked')),
-    key_envelope BLOB,                            -- org_key 信封（X25519 密封，DR-2）
+    key_envelope BYTEA,                           -- org_key 信封（X25519 密封，DR-2）
     epoch INTEGER NOT NULL DEFAULT 0,             -- 信封对应的 org_key 代数（0 = 尚未封装）
     permissions TEXT,                             -- custom 角色的权限掩码/JSON
-    reset_password_key BLOB,                      -- DR-6 组织协助重置托管（自愿加入才写入）
+    reset_password_key BYTEA,                     -- DR-6 组织协助重置托管（自愿加入才写入）
     invited_at TEXT NOT NULL DEFAULT (to_char(timezone('UTC', now()), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
     accepted_at TEXT,
     confirmed_at TEXT,
