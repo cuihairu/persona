@@ -179,12 +179,29 @@ pub async fn account_srp_verify(
         Ok(outcome) => {
             srp_state.clear_failures(&entry.device_name);
 
+            // ADMIN-001: a locked account must not obtain a fresh session even
+            // after passing SRP proof.
+            let account_status: Option<String> = state
+                .db
+                .query_scalar("SELECT status FROM accounts WHERE id = ?")
+                .bind(&account_id)
+                .fetch_optional(state.db.pool())
+                .await
+                .map_err(ApiError::internal)?
+                .flatten();
+            if account_status.as_deref() != Some("active") {
+                return Err(ApiError::rejection(
+                    StatusCode::LOCKED,
+                    "account is locked or inactive",
+                ));
+            }
+
             let session_token = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
             let expires_at = Utc::now() + chrono::Duration::minutes(15);
             let now = Utc::now().to_rfc3339();
             state.db.query(
-                "INSERT INTO account_sessions (id, account_id, session_token, expires_at, created_at, last_activity_at)
-                 VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO account_sessions (id, account_id, session_token, expires_at, created_at, last_activity_at, auth_method)
+                 VALUES (?, ?, ?, ?, ?, ?, 'srp')",
             )
             .bind(Uuid::new_v4().to_string())
             .bind(&account_id)

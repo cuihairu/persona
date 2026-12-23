@@ -35,9 +35,15 @@ pub async fn create_account_session(
     let Json(req) = payload.map_err(|r| ApiError::rejection(r.status(), r.body_text()))?;
 
     // Exactly one piece of evidence: none = 422; both given = 422 (ambiguous semantics, don't guess).
-    match (&req.srp_token, &req.passkey_assertion) {
-        (Some(token), None) => verify_srp_evidence(&state, &account_id, token).await?,
-        (None, Some(assertion)) => verify_passkey_evidence(&state, &account_id, assertion).await?,
+    let auth_method = match (&req.srp_token, &req.passkey_assertion) {
+        (Some(token), None) => {
+            verify_srp_evidence(&state, &account_id, token).await?;
+            "srp"
+        }
+        (None, Some(assertion)) => {
+            verify_passkey_evidence(&state, &account_id, assertion).await?;
+            "passkey"
+        }
         _ => {
             return Err(ApiError::validation(
                 "exactly one evidence required",
@@ -47,6 +53,23 @@ pub async fn create_account_session(
                 )],
             ))
         }
+    };
+
+    // ADMIN-001: an administrator-locked account cannot mint new sessions,
+    // regardless of valid SRP/passkey evidence.
+    let account_status: Option<String> = state
+        .db
+        .query_scalar("SELECT status FROM accounts WHERE id = ?")
+        .bind(&account_id)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?
+        .flatten();
+    if account_status.as_deref() != Some("active") {
+        return Err(ApiError::rejection(
+            axum::http::StatusCode::LOCKED,
+            "account is locked or inactive",
+        ));
     }
 
     let session_token = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
@@ -54,8 +77,8 @@ pub async fn create_account_session(
     let now = Utc::now().to_rfc3339();
 
     state.db.query(
-        "INSERT INTO account_sessions (id, account_id, session_token, expires_at, created_at, last_activity_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO account_sessions (id, account_id, session_token, expires_at, created_at, last_activity_at, auth_method)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(&account_id)
@@ -63,6 +86,7 @@ pub async fn create_account_session(
     .bind(expires_at.to_rfc3339())
     .bind(&now)
     .bind(&now)
+    .bind(auth_method)
     .execute(state.db.pool())
     .await
     .map_err(ApiError::internal)?;

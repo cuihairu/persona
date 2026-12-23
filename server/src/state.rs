@@ -62,6 +62,14 @@ pub struct AppState {
     /// toggle. Only sane for single-operator deployments that pre-share the
     /// device tokens; never enable on a multi-tenant server.
     pub oidc_auto_approve: bool,
+    /// Instance admin token (ADMIN-001, `PERSONA_ADMIN_TOKEN`): guards the
+    /// `/api/v1/admin/*` management surface. `None` = the surface is disabled
+    /// (fail-closed 503, same discipline as `auth: None`).
+    pub admin_token: Option<Arc<String>>,
+    /// Bootstrap Super-Admin allowlist (ADMIN-001 rail 2, `PERSONA_ADMIN_ACCOUNTS`):
+    /// account ids or lowercased usernames allowed to use the OIDC/Passkey admin
+    /// rail alongside `accounts.is_super_admin = 1` grants in the database.
+    pub admin_accounts: Vec<String>,
     /// Uptime origin (monotonic clock).
     pub started_at: Instant,
     /// Used for `process_start_time_seconds` (Unix seconds).
@@ -95,6 +103,8 @@ impl AppState {
             events_retention_days: 0,
             oidc_issuer: None,
             oidc_auto_approve: false,
+            admin_token: None,
+            admin_accounts: Vec::new(),
             started_at: Instant::now(),
             start_time_unix,
         }
@@ -105,6 +115,27 @@ impl AppState {
     pub fn with_oidc(mut self, issuer: &str, auto_approve: bool) -> Self {
         self.oidc_issuer = Some(Arc::new(issuer.to_string()));
         self.oidc_auto_approve = auto_approve;
+        self
+    }
+
+    /// Enables the admin management surface (main reads PERSONA_ADMIN_TOKEN
+    /// from env; an empty token is treated as unconfigured — fail-closed).
+    pub fn with_admin_token(mut self, token: &str) -> Self {
+        self.admin_token = (!token.trim().is_empty()).then(|| Arc::new(token.to_string()));
+        self
+    }
+
+    /// Seeds the OIDC/Passkey Super-Admin allowlist (main reads
+    /// `PERSONA_ADMIN_ACCOUNTS`, comma-separated account ids or usernames).
+    pub fn with_admin_accounts(mut self, entries: &[&str]) -> Self {
+        let mut list: Vec<String> = entries
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        list.sort();
+        list.dedup();
+        self.admin_accounts = list;
         self
     }
 

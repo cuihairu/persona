@@ -125,6 +125,24 @@ async fn main() {
     .with_backup_settings(backup_dir, backup_max_versions)
     .with_retention_settings(oplog_retention_days, events_retention_days);
 
+    // Instance admin surface (ADMIN-001): PERSONA_ADMIN_TOKEN guards
+    // /api/v1/admin/*; unset/empty = the surface stays disabled (fail-closed).
+    let app_state = match std::env::var("PERSONA_ADMIN_TOKEN") {
+        Ok(token) if !token.trim().is_empty() => {
+            info!("PERSONA_ADMIN_TOKEN set: /api/v1/admin/* enabled");
+            app_state.with_admin_token(token.trim())
+        }
+        _ => {
+            info!(
+                "PERSONA_ADMIN_TOKEN unset: admin token rail off (OIDC/Passkey rail needs Super-Admin grants or PERSONA_ADMIN_ACCOUNTS)"
+            );
+            app_state
+        }
+    };
+    let admin_accounts_raw = std::env::var("PERSONA_ADMIN_ACCOUNTS").unwrap_or_default();
+    let admin_accounts: Vec<&str> = admin_accounts_raw.split(',').collect();
+    let app_state = app_state.with_admin_accounts(&admin_accounts);
+
     // OIDC provider face (docs/src/zh/design/oidc-provider.md). Issuer unset
     // = the face stays disabled (fail-closed 503 on all /oidc + /.well-known
     // routes). Auto-approve defaults OFF: registrations wait for operator

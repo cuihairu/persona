@@ -159,6 +159,24 @@ async fn membership_of(
     }))
 }
 
+/// A suspended org (ADMIN-001 tenant freeze) fails closed on the whole
+/// member API surface: every member operation — reads included — gets 403
+/// until an instance admin unsuspends it.
+async fn ensure_org_active(state: &AppState, org_id: &str) -> Result<(), ApiError> {
+    let status: Option<String> = state
+        .db
+        .query_scalar("SELECT status FROM organizations WHERE id = ?")
+        .bind(org_id)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
+    match status.as_deref() {
+        Some("active") => Ok(()),
+        Some("suspended") => Err(ApiError::forbidden("organization is suspended")),
+        _ => Err(ApiError::absent("organization not found")),
+    }
+}
+
 /// The caller must be a confirmed owner/admin of the org (membership
 /// management privilege). Returns the membership for further checks.
 async fn require_org_admin(
@@ -175,6 +193,7 @@ async fn require_org_admin(
             "membership management requires a confirmed owner or admin",
         ));
     }
+    ensure_org_active(state, org_id).await?;
     Ok(membership)
 }
 
@@ -190,6 +209,7 @@ async fn require_org_member(
     if membership.status == "revoked" {
         return Err(ApiError::absent("organization not found"));
     }
+    ensure_org_active(state, org_id).await?;
     Ok(membership)
 }
 

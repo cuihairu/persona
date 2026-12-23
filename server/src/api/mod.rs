@@ -3,6 +3,8 @@
 #[cfg(feature = "full")]
 mod accounts;
 #[cfg(feature = "full")]
+mod admin;
+#[cfg(feature = "full")]
 mod auth;
 #[cfg(feature = "full")]
 mod backups;
@@ -32,6 +34,15 @@ pub use accounts::{
     passkey_create_options, passkey_login_options, passkey_register, register_account,
     revoke_account_device, revoke_account_session, set_account_public_key, verify_recovery_code,
     AccountWebauthnState,
+};
+#[cfg(feature = "full")]
+pub use admin::{
+    admin_get_policies, admin_grant_super_admin, admin_list_super_admins, admin_list_user_devices,
+    admin_login_watch, admin_revoke_super_admin, admin_revoke_user_device, admin_update_policy,
+    audit_export as admin_audit_export, audit_search as admin_audit_search,
+    list_orgs as admin_list_orgs, list_users as admin_list_users, overview as admin_overview,
+    revoke_user_sessions as admin_revoke_user_sessions, set_org_status as admin_set_org_status,
+    set_user_status as admin_set_user_status, update_org_quota as admin_update_org_quota,
 };
 #[cfg(feature = "full")]
 pub use auth::{

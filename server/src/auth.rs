@@ -138,6 +138,36 @@ impl AuthTokens {
 #[derive(Clone, Debug)]
 pub struct DeviceName(pub String);
 
+/// Marker extension injected by [`require_admin_bearer`] (ADMIN-001): the
+/// request authenticated on one of the admin rails. Handlers extract it to
+/// prove the middleware ran (a missing extension = bypass = 500).
+#[derive(Clone, Debug)]
+pub struct AdminIdentity;
+
+/// Credential context of the authenticated admin request (injected by
+/// [`require_admin_bearer`] alongside [`AdminIdentity`]). Drives the dual-rail
+/// high-risk step-up policy in [`check_admin_reauth`] and records the real
+/// actor in the admin audit trail.
+#[derive(Clone, Debug)]
+pub struct AdminSessionAuth {
+    /// Audit actor: `"admin"` for the emergency token rail, otherwise the
+    /// Super-Admin's `account_id`.
+    pub actor: String,
+    /// `"token"` (`PERSONA_ADMIN_TOKEN`), `"passkey"` / `"srp"` (account session
+    /// `auth_method`), or `"oidc"` (Persona OIDC provider access token).
+    pub rail: String,
+    /// The presented Bearer secret (re-presented in `X-Admin-Reauth` on SSO rails).
+    pub token: String,
+    /// Session issuance time (`account_sessions.created_at`); `None` when the
+    /// underlying credential carries no issuance timestamp.
+    pub created_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Maximum age of a Passkey-authenticated session for high-risk step-up on
+/// the OIDC/Passkey Super-Admin rail (5 minutes).
+#[cfg(feature = "full")]
+pub const ADMIN_STEP_UP_MAX_AGE_SECS: i64 = 300;
+
 /// The account id injected by [`require_org_bearer`] (ORG-002): organization
 /// management is account-keyed, so the caller's account is derived from the
 /// winning token — never self-reported. A missing extension means the auth
@@ -480,6 +510,217 @@ async fn account_for_authorized_device(state: &AppState, device_name: &str) -> O
         .flatten()
 }
 
+/// The Bearer middleware for the instance admin surface (ADMIN-001, DR-4) —
+/// dual-rail authentication:
+///
+/// 1. **`PERSONA_ADMIN_TOKEN` emergency/initialization token**: constant-time
+///    comparison; `X-Admin-Reauth` on high-risk operations re-presents it.
+/// 2. **OIDC / Passkey Super-Admin rail**: a Super-Admin's account session
+///    token (from Passkey assertion login, SRP login, or session exchange) or
+///    a Persona OIDC provider access token (`oidc_access_tokens` hash lookup).
+///    The account must be `status = 'active'` and a Super-Admin either by
+///    `accounts.is_super_admin = 1` or the `PERSONA_ADMIN_ACCOUNTS` bootstrap
+///    allowlist. High-risk operations require step-up: re-presenting the
+///    bearer credential in `X-Admin-Reauth` plus a fresh Passkey session
+///    (issued within [`ADMIN_STEP_UP_MAX_AGE_SECS`]). A locked account's
+///    session/OIDC tokens are rejected everywhere immediately.
+///
+/// Fail-closed: returns 503 (`ApiError::disabled`) only when no admin rail can
+/// possibly be configured (no token, empty allowlist, zero DB Super-Admins);
+/// otherwise bad credentials get a uniform 401. Successful requests carry
+/// [`AdminIdentity`] and [`AdminSessionAuth`] extensions.
+#[cfg(feature = "full")]
+pub async fn require_admin_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(extract_bearer)
+        .map(str::to_string);
+
+    if let (Some(token), Some(admin_token)) = (provided.as_deref(), state.admin_token.as_deref()) {
+        if constant_time_eq(token.as_bytes(), admin_token.as_bytes()) {
+            let mut req = req;
+            req.extensions_mut().insert(AdminIdentity);
+            req.extensions_mut().insert(AdminSessionAuth {
+                actor: "admin".to_string(),
+                rail: "token".to_string(),
+                token: token.to_string(),
+                created_at: None,
+            });
+            return next.run(req).await;
+        }
+    }
+
+    if let Some(token) = provided.as_deref() {
+        if let Some((account_id, rail, created_at)) =
+            authenticate_super_admin_credential(&state, token).await
+        {
+            let is_session = rail != "oidc";
+            let mut req = req;
+            if is_session {
+                touch_session_activity(&state, token).await;
+            }
+            req.extensions_mut().insert(AdminIdentity);
+            req.extensions_mut().insert(AdminSessionAuth {
+                actor: account_id,
+                rail,
+                token: token.to_string(),
+                created_at,
+            });
+            return next.run(req).await;
+        }
+    }
+
+    // Fail-closed 503 only when neither rail has any configured principal.
+    if state.admin_token.is_none() && state.admin_accounts.is_empty() {
+        let db_super_admin: Option<i64> = state
+            .db
+            .query_scalar("SELECT 1 FROM accounts WHERE is_super_admin = 1 LIMIT 1")
+            .fetch_optional(state.db.pool())
+            .await
+            .ok()
+            .flatten();
+        if db_super_admin.is_none() {
+            return ApiError::disabled().into_response();
+        }
+    }
+    ApiError::unauthorized().into_response()
+}
+
+/// Resolves a Super-Admin bearer credential on the OIDC/Passkey rail:
+/// returns `(account_id, rail, session_created_at)` when the caller is an
+/// active account and a Super-Admin (DB flag or env bootstrap allowlist).
+#[cfg(feature = "full")]
+async fn authenticate_super_admin_credential(
+    state: &AppState,
+    token: &str,
+) -> Option<(String, String, Option<chrono::DateTime<chrono::Utc>>)> {
+    let now = chrono::Utc::now().to_rfc3339();
+    // Path A: account_sessions token (records auth_method = 'passkey' | 'srp').
+    let session_row: Option<(String, String, i64, String, String)> = state
+        .db
+        .query_as(
+            "SELECT a.id, a.username, CAST(a.is_super_admin AS BIGINT), s.auth_method, s.created_at \
+             FROM account_sessions s JOIN accounts a ON a.id = s.account_id \
+             WHERE s.session_token = ? AND s.expires_at > ? AND a.status = 'active' LIMIT 1",
+        )
+        .bind(token)
+        .bind(&now)
+        .fetch_optional(state.db.pool())
+        .await
+        .ok()
+        .flatten();
+    if let Some((id, username, is_sa, auth_method, created_at)) = session_row {
+        if is_sa != 0 || is_bootstrap_admin(state, &id, &username) {
+            return Some((id, auth_method, parse_session_created_at(&created_at)));
+        }
+    }
+
+    // Path B: Persona OIDC provider access token (hash-only lookup).
+    let token_hash = persona_core::auth::oidc::hash_secret(token);
+    let oidc_row: Option<(String, String, i64)> = state
+        .db
+        .query_as(
+            "SELECT a.id, a.username, CAST(a.is_super_admin AS BIGINT) \
+             FROM oidc_access_tokens t JOIN accounts a ON a.id = t.account_id \
+             WHERE t.token_hash = ? AND t.expires_at > ? AND a.status = 'active' LIMIT 1",
+        )
+        .bind(&token_hash)
+        .bind(&now)
+        .fetch_optional(state.db.pool())
+        .await
+        .ok()
+        .flatten();
+    let (id, username, is_sa) = oidc_row?;
+    (is_sa != 0 || is_bootstrap_admin(state, &id, &username)).then_some((
+        id,
+        "oidc".to_string(),
+        None,
+    ))
+}
+
+/// Whether `id` or `username` (case-insensitive) is listed in the
+/// `PERSONA_ADMIN_ACCOUNTS` bootstrap allowlist.
+#[cfg(feature = "full")]
+fn is_bootstrap_admin(state: &AppState, id: &str, username: &str) -> bool {
+    let lower_username = username.to_ascii_lowercase();
+    state
+        .admin_accounts
+        .iter()
+        .any(|entry| entry == id || entry.to_ascii_lowercase() == lower_username)
+}
+
+/// Parses `account_sessions.created_at` (RFC3339 from Rust writers, or the
+/// space-separated SQLite column default from raw SQL fixtures). Unparseable
+/// timestamps return `None` — fail-closed on the step-up freshness check.
+#[cfg(feature = "full")]
+fn parse_session_created_at(raw: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(raw) {
+        return Some(dt.with_timezone(&chrono::Utc));
+    }
+    chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S%.f")
+        .ok()
+        .map(|naive| naive.and_utc())
+}
+
+/// High-risk admin operations (suspend orgs, lock accounts, revoke sessions,
+/// modify registration policies, manage Super-Admins):
+/// - token rail: `X-Admin-Reauth` must re-present `PERSONA_ADMIN_TOKEN`;
+/// - OIDC/Passkey Super-Admin rail: `X-Admin-Reauth` must re-present the live
+///   session/OIDC bearer credential AND the underlying session must be a
+///   Passkey-authenticated session issued within [`ADMIN_STEP_UP_MAX_AGE_SECS`].
+///
+/// Call this at the top of such handlers (after `require_admin_bearer`), passing
+/// the caller's `AdminSessionAuth` extension.
+#[cfg(feature = "full")]
+pub(crate) fn check_admin_reauth(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+    auth: Option<&AdminSessionAuth>,
+) -> Result<(), ApiError> {
+    let reauth = headers
+        .get("x-admin-reauth")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    if let Some(auth) = auth.filter(|a| a.rail != "token") {
+        // SSO / Passkey Super-Admin rail: credential re-presentation + fresh Passkey step-up.
+        if reauth.is_empty() || !constant_time_eq(reauth.as_bytes(), auth.token.as_bytes()) {
+            return Err(ApiError::forbidden(
+                "high-risk operation requires X-Admin-Reauth to re-present the session credential",
+            ));
+        }
+        let fresh_passkey = auth.rail == "passkey"
+            && auth.created_at.is_some_and(|created| {
+                let age = chrono::Utc::now()
+                    .signed_duration_since(created)
+                    .num_seconds();
+                (-30..=ADMIN_STEP_UP_MAX_AGE_SECS).contains(&age)
+            });
+        if !fresh_passkey {
+            return Err(ApiError::forbidden(
+                "high-risk operation on the OIDC/Passkey rail requires a fresh (<=5 min) Passkey session",
+            ));
+        }
+        return Ok(());
+    }
+
+    let Some(admin_token) = state.admin_token.as_deref() else {
+        return Err(ApiError::disabled());
+    };
+    if !reauth.is_empty() && constant_time_eq(reauth.as_bytes(), admin_token.as_bytes()) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(
+            "high-risk operation requires the X-Admin-Reauth header",
+        ))
+    }
+}
+
 /// The Bearer middleware for the organization management surface (ORG-002,
 /// MULTI_TENANT_ORG_DESIGN DR-2/DR-3). Org membership is account-keyed, so the
 /// caller's [`AccountId`] is derived from the winning token and injected:
@@ -617,7 +858,8 @@ async fn live_account_session_owner(state: &AppState, token: &str) -> Option<Str
         .db
         .query_scalar::<String>(
             "SELECT account_id FROM account_sessions
-         WHERE session_token = ? AND expires_at > ? LIMIT 1",
+         WHERE session_token = ? AND expires_at > ?
+           AND account_id IN (SELECT id FROM accounts WHERE status = 'active') LIMIT 1",
         )
         .bind(token)
         .bind(chrono::Utc::now().to_rfc3339())

@@ -329,6 +329,55 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 ))
                 .layer(DefaultBodyLimit::max(64 * 1024)),
         )
+        // Instance admin surface (ADMIN-001, DR-4): overview, tenant/org
+        // quota & suspension, user governance (lock/revoke/devices), instance
+        // registration policies, Super-Admin grants, login-watch ledger, and
+        // audit search/export. The whole nest sits behind require_admin_bearer
+        // (dual-rail: PERSONA_ADMIN_TOKEN or OIDC/Passkey Super-Admin); high-risk
+        // operations additionally demand step-up via check_admin_reauth.
+        .nest(
+            "/admin",
+            Router::new()
+                .route("/overview", get(api::admin_overview))
+                .route("/orgs", get(api::admin_list_orgs))
+                .route("/orgs/{org_id}/quota", patch(api::admin_update_org_quota))
+                .route("/orgs/{org_id}/{action}", post(api::admin_set_org_status))
+                .route("/users", get(api::admin_list_users))
+                .route(
+                    "/users/{account_id}/sessions",
+                    delete(api::admin_revoke_user_sessions),
+                )
+                .route(
+                    "/users/{account_id}/devices",
+                    get(api::admin_list_user_devices),
+                )
+                .route(
+                    "/users/{account_id}/devices/{device_id}/revoke",
+                    post(api::admin_revoke_user_device),
+                )
+                .route(
+                    "/users/{account_id}/{action}",
+                    post(api::admin_set_user_status),
+                )
+                .route("/policies", get(api::admin_get_policies))
+                .route(
+                    "/policies/{policy_key}",
+                    patch(api::admin_update_policy).put(api::admin_update_policy),
+                )
+                .route("/super-admins", get(api::admin_list_super_admins))
+                .route(
+                    "/super-admins/{account_id}",
+                    put(api::admin_grant_super_admin).delete(api::admin_revoke_super_admin),
+                )
+                .route("/login-watch", get(api::admin_login_watch))
+                .route("/audit", get(api::admin_audit_search))
+                .route("/audit/export", get(api::admin_audit_export))
+                .route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_admin_bearer,
+                ))
+                .layer(DefaultBodyLimit::max(64 * 1024)),
+        )
         .nest("/pairing", pairing_routes())
         // OIDC management face (单3): the desktop's pending-authorization
         // queue + approval decisions + the client review toggle. Carries its

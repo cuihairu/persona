@@ -12,6 +12,10 @@ pub struct RegisterAccountRequest {
     /// Optional at registration; a later one-shot PUT /accounts/{id}/public-key
     /// covers clients that initialize the keypair after account creation.
     public_key: Option<String>,
+    /// ADMIN-001: invite code for instances whose `registration_mode` policy
+    /// is `invite_only` (ignored in `open` / `domain_allowlist` modes).
+    #[serde(default)]
+    invite_code: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -54,6 +58,13 @@ pub async fn register_account(
             vec![ErrorItem::batch("username", "must be 1..=256 bytes")],
         ));
     }
+    // ADMIN-001: instance registration policy (open / domain_allowlist / invite_only).
+    crate::api::admin::governance::enforce_registration_policy(
+        &state,
+        &username,
+        req.invite_code.as_deref(),
+    )
+    .await?;
     let display_name = req
         .display_name
         .as_deref()

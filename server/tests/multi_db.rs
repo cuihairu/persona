@@ -84,7 +84,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 19, "all 0001-0019 migrations must apply");
+    assert_eq!(applied, 20, "all 0001-0020 migrations must apply");
 
     for table in [
         "audit_events",
@@ -108,6 +108,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         "org_policies",
         "org_events",
         "org_attachments",
+        "admin_policies",
     ] {
         assert!(table_exists(&db, table).await, "{table} must exist");
     }
@@ -135,6 +136,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         "organizations",
         "org_members",
         "org_attachments",
+        "admin_policies",
     ] {
         assert!(
             !table_exists(&relay_db, table).await,
@@ -311,6 +313,50 @@ async fn org_core_suite(db: &ServerDb) {
         assert_eq!(left, 0, "{table} must cascade with the org");
     }
     db.query("DELETE FROM accounts WHERE id = 'acct-org-probe'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+
+    // 0020 (ADMIN-001): is_super_admin, session auth_method, admin_policies.
+    db.query("INSERT INTO accounts (id, username, is_super_admin) VALUES (?, ?, 1)")
+        .bind("acct-admin-0020")
+        .bind("admin-0020@example.com")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let is_sa: i64 = db
+        .query_scalar("SELECT is_super_admin FROM accounts WHERE id = 'acct-admin-0020'")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(is_sa, 1);
+    db.query("INSERT INTO account_sessions (id, account_id, session_token, expires_at) VALUES ('s-0020', 'acct-admin-0020', 'tok-0020', '2999-01-01T00:00:00Z')")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let default_method: String = db
+        .query_scalar("SELECT auth_method FROM account_sessions WHERE id = 's-0020'")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(default_method, "srp");
+    db.query("INSERT INTO admin_policies (policy_key, policy_value) VALUES ('registration_mode', '\"open\"')")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let pv: String = db
+        .query_scalar(
+            "SELECT policy_value FROM admin_policies WHERE policy_key = 'registration_mode'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(pv, "\"open\"");
+    db.query("DELETE FROM accounts WHERE id = 'acct-admin-0020'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    db.query("DELETE FROM admin_policies WHERE policy_key = 'registration_mode'")
         .execute(db.pool())
         .await
         .unwrap();
@@ -608,7 +654,7 @@ async fn sqlite_baseline_smoke() {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 19);
+    assert_eq!(applied, 20);
 
     // MT-001: legacy (unscoped) inserts default to the ('personal', '') bucket.
     db.query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")
