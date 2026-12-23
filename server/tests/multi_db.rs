@@ -154,8 +154,193 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
 
     vault_scope_suite(&db).await;
     org_core_suite(&db).await;
+    admin_surface_sql_suite(&db).await;
     dialect_suite(&db).await;
     db.close().await;
+}
+
+/// ADMIN-001 / ADMIN-003 / ADMIN-005: the exact SQL statements used by the
+/// `/admin` surface (overview, org usage list, org_events keyset pagination,
+/// compliance matrix aggregates, and decommission FK-safe child-to-parent
+/// deletes) must execute with matching types on PostgreSQL and MySQL too.
+async fn admin_surface_sql_suite(db: &ServerDb) {
+    db.query(
+        "INSERT INTO accounts (id, username) VALUES ('acct-admin-sql', 'admin-sql@example.com')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query(
+        "INSERT INTO organizations (id, name, kind, seats_limit, collections_limit, storage_quota_bytes) \
+         VALUES ('org-admin-sql', 'Admin SQL Org', 'team', 10, 5, 1024)",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query(
+        "INSERT INTO org_members (org_id, account_id, role, status) \
+         VALUES ('org-admin-sql', 'acct-admin-sql', 'owner', 'confirmed')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query("INSERT INTO collections (id, org_id, name) VALUES ('col-admin-sql', 'org-admin-sql', 'enc')")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    db.query(
+        "INSERT INTO collection_access (collection_id, grantee_type, grantee_id, permission) \
+         VALUES ('col-admin-sql', 'member', 'acct-admin-sql', 'manage')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query(
+        "INSERT INTO org_groups (id, org_id, name) VALUES ('grp-admin-sql', 'org-admin-sql', 'eng')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query(
+        "INSERT INTO org_group_members (group_id, account_id) VALUES ('grp-admin-sql', 'acct-admin-sql')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query(
+        "INSERT INTO org_policies (org_id, policy_key, policy_value, enabled, updated_at) \
+         VALUES ('org-admin-sql', 'require_passkey_or_2fa', 'true', 1, '2026-01-01T00:00:00Z')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query(
+        "INSERT INTO org_events (id, org_id, actor_account_id, event_type, created_at) \
+         VALUES ('ev-admin-sql', 'org-admin-sql', 'acct-admin-sql', 'policy_changed', '2026-01-01T00:00:00.000Z')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+
+    // overview counters (i64 decode for COUNT(*) and SUM on PG/MySQL).
+    let _: i64 = db
+        .query_scalar("SELECT CAST(COUNT(*) AS BIGINT) FROM accounts")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    let _: i64 = db
+        .query_scalar("SELECT CAST(COALESCE(SUM(size_bytes), 0) AS BIGINT) FROM org_attachments")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+
+    // list_orgs exact projection (including subquery aggregates and CASTs).
+    let row = db
+        .query(
+            "SELECT o.id, o.name, o.kind, o.status, o.created_at, \
+             CAST(o.seats_limit AS BIGINT) AS seats_limit, \
+             CAST(o.collections_limit AS BIGINT) AS collections_limit, \
+             CAST(o.storage_quota_bytes AS BIGINT) AS storage_quota_bytes, \
+             CAST(o.key_epoch AS BIGINT) AS key_epoch, \
+             CAST((SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id AND m.status != 'revoked') AS BIGINT) AS members_live, \
+             CAST((SELECT COUNT(*) FROM collections c WHERE c.org_id = o.id) AS BIGINT) AS collections_live, \
+             CAST((SELECT COALESCE(SUM(a.size_bytes), 0) FROM org_attachments a WHERE a.org_id = o.id) AS BIGINT) AS attachment_bytes \
+             FROM organizations o WHERE o.id = ? ORDER BY o.created_at DESC LIMIT ?",
+        )
+        .bind("org-admin-sql")
+        .bind(10_i64)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(row.get::<i64, _>("key_epoch"), 1);
+    assert_eq!(row.get::<i64, _>("members_live"), 1);
+    assert_eq!(row.get::<i64, _>("collections_live"), 1);
+
+    // org_events keyset page + next page using the exact WHERE predicate.
+    let rows = db
+        .query(
+            "SELECT * FROM org_events WHERE org_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+        )
+        .bind("org-admin-sql")
+        .bind(101_i64)
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    let created_at: String = rows[0].get("created_at");
+    let last_id: String = rows[0].get("id");
+    let _: Vec<sqlx::any::AnyRow> = db
+        .query("SELECT * FROM org_events WHERE org_id = ? AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?")
+        .bind("org-admin-sql")
+        .bind(&created_at)
+        .bind(&created_at)
+        .bind(&last_id)
+        .bind(101_i64)
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+
+    // compliance matrix aggregates (`CAST(enabled AS BIGINT)` and GROUP BY count).
+    let enabled: i64 = db
+        .query_scalar("SELECT CAST(enabled AS BIGINT) FROM org_policies WHERE org_id = ?")
+        .bind("org-admin-sql")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(enabled, 1);
+    let group_rows = db
+        .query(
+            "SELECT org_id, CAST(COUNT(*) AS BIGINT) AS cnt FROM org_members \
+             WHERE status != 'revoked' GROUP BY org_id",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+    assert!(group_rows.iter().any(|r| r.get::<i64, _>("cnt") >= 1));
+
+    // Decommission FK-safe child-to-parent delete list inside a transaction.
+    let mut tx = db.begin().await.unwrap();
+    for sql in [
+        "DELETE FROM collection_access WHERE collection_id IN (SELECT id FROM collections WHERE org_id = ?)",
+        "DELETE FROM org_group_members WHERE group_id IN (SELECT id FROM org_groups WHERE org_id = ?)",
+        "DELETE FROM collections WHERE org_id = ?",
+        "DELETE FROM org_groups WHERE org_id = ?",
+        "DELETE FROM org_policies WHERE org_id = ?",
+        "DELETE FROM org_attachments WHERE org_id = ?",
+        "DELETE FROM org_members WHERE org_id = ?",
+        "DELETE FROM org_events WHERE org_id = ?",
+        "DELETE FROM sync_devices WHERE vault_type = 'org' AND vault_id = ?",
+        "DELETE FROM sync_group_keys WHERE vault_type = 'org' AND vault_id = ?",
+        "DELETE FROM sync_oplog WHERE vault_type = 'org' AND vault_id = ?",
+        "DELETE FROM sync_snapshots WHERE vault_type = 'org' AND vault_id = ?",
+        "DELETE FROM sync_group_epoch WHERE vault_type = 'org' AND vault_id = ?",
+        "DELETE FROM organizations WHERE id = ?",
+    ] {
+        db.query(sql)
+            .bind("org-admin-sql")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    db.query("DELETE FROM backups WHERE vault_type = 'org' AND vault_id = ?")
+        .bind("org-admin-sql")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let left: i64 = db
+        .query_scalar(
+            "SELECT CAST(COUNT(*) AS BIGINT) FROM organizations WHERE id = 'org-admin-sql'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    db.query("DELETE FROM accounts WHERE id = 'acct-admin-sql'")
+        .execute(db.pool())
+        .await
+        .unwrap();
 }
 
 /// ORG-001: the organization core tables accept a full org → member →
@@ -673,5 +858,6 @@ async fn sqlite_baseline_smoke() {
     let vault_type: String = row.get("vault_type");
     let vault_id: String = row.get("vault_id");
     assert_eq!((vault_type.as_str(), vault_id.as_str()), ("personal", ""));
+    admin_surface_sql_suite(&db).await;
     db.close().await;
 }

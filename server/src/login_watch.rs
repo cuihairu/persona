@@ -433,6 +433,14 @@ impl LoginWatch {
         let registry = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         registry.events.iter().rev().cloned().collect()
     }
+
+    /// Non-secret Herald fan-out summary for admin diagnostics (ADMIN-005):
+    /// `(endpoint, channels, api_key_configured)`. Never returns the API key.
+    pub fn notifier_info(&self) -> Option<(String, Vec<String>, bool)> {
+        self.notifier
+            .as_ref()
+            .map(|n| (n.endpoint.clone(), n.channels.clone(), n.api_key.is_some()))
+    }
 }
 
 /// Tier classification (pure, pre-update state). `first_sighting_overall`

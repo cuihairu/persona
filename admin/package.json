@@ -1,0 +1,40 @@
+{
+  "name": "persona-admin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Persona Enterprise Instance Admin Console (independent SPA over /api/v1/admin/*)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc6 --noEmit -p tsconfig.json && vite build",
+    "typecheck": "tsc6 --noEmit -p tsconfig.json",
+    "preview": "vite preview",
+    "lint": "eslint . --max-warnings 0",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/jest": "^30.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "jest": "^30.5.2",
+    "jest-environment-jsdom": "^30.5.2",
+    "ts-jest": "^29.4.15",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4"
+  }
+}

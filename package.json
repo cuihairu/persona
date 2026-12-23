@@ -5,7 +5,8 @@
   "workspaces": [
     "desktop",
     "browser/chromium-extension",
-    "website"
+    "website",
+    "admin"
   ],
   "description": "Persona monorepo: core (Rust), CLI (Rust), desktop (Tauri+React), browser extension, website, server (Rust), agents, docs",
   "scripts": {
@@ -17,6 +18,9 @@
     "build:extension": "pnpm --filter persona-chromium-extension run build",
     "dev:website": "pnpm --filter persona-website run dev",
     "build:website": "pnpm --filter persona-website run build",
+    "dev:admin": "pnpm --filter persona-admin run dev",
+    "build:admin": "pnpm --filter persona-admin run build",
+    "test:admin": "pnpm --filter persona-admin run test",
     "dev:docs": "npm --prefix docs run dev",
     "build:docs": "npm --prefix docs run build",
     "preview:docs": "npm --prefix docs run preview"

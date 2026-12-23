@@ -1,0 +1,34 @@
+# Example nginx site for serving admin/dist separately from persona-server.
+# ADMIN-002: the admin console is a standalone SPA — it is never bundled with
+# the desktop client or the server's sync surface, and only talks to
+# /api/v1/admin/* (plus /api/v1/auth/* for SSO session bootstrap) with an
+# explicit Authorization Bearer header (no ambient cookie auth -> CSRF-safe).
+server {
+    listen 443 ssl http2;
+    server_name admin.example.com;
+
+    root /var/www/persona-admin/dist;
+    index index.html;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    # Keep connect-src in sync with VITE_ADMIN_CONNECT_SRC at build time.
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://vault.example.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Optional same-origin reverse proxy to persona-server (avoids CORS and
+    # lets connect-src stay 'self' when built with VITE_ADMIN_CONNECT_SRC="'self'"):
+    # location /api/ {
+    #     proxy_pass http://127.0.0.1:8787;
+    #     proxy_set_header Host $host;
+    #     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    #     proxy_set_header X-Forwarded-Proto https;
+    # }
+}

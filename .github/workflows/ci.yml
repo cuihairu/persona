@@ -306,3 +306,9 @@ jobs:
         run: pnpm --filter persona-chromium-extension run test
       - name: Build website
         run: pnpm --filter persona-website run build
+      - name: Lint admin console
+        run: pnpm --filter persona-admin run lint
+      - name: Test admin console
+        run: pnpm --filter persona-admin run test
+      - name: Build admin console
+        run: pnpm --filter persona-admin run build

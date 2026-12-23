@@ -115,6 +115,11 @@ impl AuthTokens {
         self.entries.is_empty()
     }
 
+    /// Number of configured device tokens (count only; never exposes values).
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
     /// Runs an early-exit-free constant-time comparison over every entry and returns the
     /// winning entry's device name.
     ///

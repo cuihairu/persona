@@ -39,6 +39,20 @@ struct Counters {
     sync_ops_pruned: u64,
 }
 
+/// Structured snapshot of counters for the admin diagnostics API (ADMIN-005).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MetricsSummary {
+    pub http_requests_total: u64,
+    pub http_5xx_total: u64,
+    pub events_ingested: u64,
+    pub events_duplicates: u64,
+    pub events_rejected: u64,
+    pub events_pruned: u64,
+    pub sync_ops_pruned: u64,
+    pub backups_created: u64,
+    pub backups_deleted: u64,
+}
+
 pub struct Metrics {
     counters: Mutex<Counters>,
     start_time_unix: i64,
@@ -96,6 +110,30 @@ impl Metrics {
 
     pub fn uptime_seconds(&self) -> f64 {
         self.started_at.elapsed().as_secs_f64()
+    }
+
+    /// Structured counter snapshot (ADMIN-005 diagnostics surface).
+    pub fn summary(&self) -> MetricsSummary {
+        let counters = self.lock();
+        let mut http_requests_total = 0u64;
+        let mut http_5xx_total = 0u64;
+        for (key, count) in &counters.http {
+            http_requests_total += *count;
+            if (500..600).contains(&key.status) {
+                http_5xx_total += *count;
+            }
+        }
+        MetricsSummary {
+            http_requests_total,
+            http_5xx_total,
+            events_ingested: counters.events_ingested,
+            events_duplicates: counters.events_duplicates,
+            events_rejected: counters.events_rejected,
+            events_pruned: counters.events_pruned,
+            sync_ops_pruned: counters.sync_ops_pruned,
+            backups_created: counters.backups_created,
+            backups_deleted: counters.backups_deleted,
+        }
     }
 
     /// Prometheus text format (`text/plain; version=0.0.4`).

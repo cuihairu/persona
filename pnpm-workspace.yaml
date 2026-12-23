@@ -2,3 +2,4 @@ packages:
   - desktop
   - browser/chromium-extension
   - website
+  - admin

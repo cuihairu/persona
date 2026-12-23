@@ -1110,3 +1110,560 @@ async fn devices_and_login_watch_governance() {
     assert_eq!(status, StatusCode::OK);
     assert!(!body["events"].as_array().unwrap().is_empty());
 }
+
+// ---------- ADMIN-003 / ADMIN-005 backend support tests ----------
+
+#[tokio::test]
+async fn decommission_org_purges_tenant_and_reclaims_disk_with_reauth() {
+    let (_router0, base_state) = admin_fixture().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let state = base_state.with_backup_settings(tmp.path().to_path_buf(), 0);
+    let router = crate::build_router(state.clone());
+
+    let org_id = seed_org(&router).await;
+    let now = Utc::now().to_rfc3339();
+
+    sqlx::query("INSERT INTO collections (id, org_id, name) VALUES ('col-dec', ?, 'enc')")
+        .bind(&org_id)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO collection_access (collection_id, grantee_type, grantee_id, permission) \
+         VALUES ('col-dec', 'member', ?, 'read_only')",
+    )
+    .bind(ACCOUNT)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO org_groups (id, org_id, name) VALUES ('grp-dec', ?, 'eng')")
+        .bind(&org_id)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO org_group_members (group_id, account_id) VALUES ('grp-dec', ?)")
+        .bind(ACCOUNT)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO org_policies (org_id, policy_key, policy_value, enabled, updated_at) \
+         VALUES (?, 'require_passkey_or_2fa', 'true', 1, ?)",
+    )
+    .bind(&org_id)
+    .bind(&now)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO org_events (id, org_id, event_type, created_at) VALUES ('ev-dec-1', ?, 'policy_changed', ?)",
+    )
+    .bind(&org_id)
+    .bind(&now)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO org_attachments (id, org_id, collection_id, file_name, size_bytes, sha256, uploaded_by, created_at) \
+         VALUES ('att-dec-1', ?, 'col-dec', 'enc-name', 123, 'ab', ?, ?)",
+    )
+    .bind(&org_id)
+    .bind(ACCOUNT)
+    .bind(&now)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO sync_group_epoch (vault_type, vault_id, epoch) VALUES ('org', ?, 4)")
+        .bind(&org_id)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+
+    // Attachment blob on disk.
+    let org_att_dir = tmp.path().join("org-attachments").join(&org_id);
+    tokio::fs::create_dir_all(&org_att_dir).await.unwrap();
+    tokio::fs::write(org_att_dir.join("att-dec-1"), b"ciphertext-blob")
+        .await
+        .unwrap();
+
+    // Org backup + personal backup on disk.
+    for (id, vt, vid) in [
+        ("org-backup-1", "org", org_id.as_str()),
+        ("personal-backup-1", "personal", ACCOUNT),
+    ] {
+        sqlx::query(
+            "INSERT INTO backups (id, device_name, size_bytes, sha256, content_path, created_at, created_at_ms, vault_type, vault_id) \
+             VALUES (?, 'dev', 10, 'ab', ?, ?, 1, ?, ?)",
+        )
+        .bind(id)
+        .bind(format!("{id}.persenc"))
+        .bind(&now)
+        .bind(vt)
+        .bind(vid)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+        tokio::fs::write(tmp.path().join(format!("{id}.persenc")), b"backup-bytes")
+            .await
+            .unwrap();
+    }
+
+    // Gate 1: missing step-up re-auth -> 403.
+    let (status, _body) = send(
+        router.clone(),
+        admin_req(
+            "POST",
+            &format!("/api/v1/admin/orgs/{org_id}/decommission"),
+            Some(ADMIN_TOK),
+            false,
+            &json!({ "confirm_name": "Governed Org" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Gate 2: mismatched confirmation name -> 422, nothing purged.
+    let (status, _body) = send(
+        router.clone(),
+        admin_req(
+            "POST",
+            &format!("/api/v1/admin/orgs/{org_id}/decommission"),
+            Some(ADMIN_TOK),
+            true,
+            &json!({ "confirm_name": "Wrong Name" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let still_there: Option<String> =
+        sqlx::query_scalar("SELECT id FROM organizations WHERE id = ?")
+            .bind(&org_id)
+            .fetch_optional(state.db.pool())
+            .await
+            .unwrap();
+    assert!(still_there.is_some());
+
+    // Correct confirmation -> 200 and full tenant purge.
+    let (status, body) = send(
+        router.clone(),
+        admin_req(
+            "POST",
+            &format!("/api/v1/admin/orgs/{org_id}/decommission"),
+            Some(ADMIN_TOK),
+            true,
+            &json!({ "confirm_name": "Governed Org" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["decommissioned"], org_id.as_str());
+
+    for sql in [
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM organizations WHERE id = ?",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM org_members WHERE org_id = ?",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM collections WHERE org_id = ?",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM org_groups WHERE org_id = ?",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM org_policies WHERE org_id = ?",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM org_attachments WHERE org_id = ?",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM org_events WHERE org_id = ?",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM sync_group_epoch WHERE vault_type = 'org' AND vault_id = ?",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM backups WHERE vault_type = 'org' AND vault_id = ?",
+    ] {
+        let n: i64 = state
+            .db
+            .query_scalar(sql)
+            .bind(&org_id)
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{sql}");
+    }
+    for sql in [
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM collection_access WHERE collection_id = 'col-dec'",
+        "SELECT CAST(COUNT(*) AS BIGINT) FROM org_group_members WHERE group_id = 'grp-dec'",
+    ] {
+        let n: i64 = state
+            .db
+            .query_scalar(sql)
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{sql}");
+    }
+
+    assert!(!org_att_dir.exists(), "org attachment dir must be removed");
+    assert!(
+        !tmp.path().join("org-backup-1.persenc").exists(),
+        "org backup file must be removed"
+    );
+    assert!(
+        tmp.path().join("personal-backup-1.persenc").exists(),
+        "personal backup must never be touched by org decommission"
+    );
+    let personal_rows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM backups WHERE id = 'personal-backup-1'")
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(personal_rows, 1);
+
+    // Instance compliance audit retains the decommission record and actor.
+    let (status, body) = send(
+        router,
+        admin_req(
+            "GET",
+            "/api/v1/admin/audit?action=admin.orgs.decommission",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let events = body["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["user_id"], "admin");
+    assert_eq!(events[0]["resource_id"], org_id.as_str());
+}
+
+#[tokio::test]
+async fn org_events_search_paginates_and_exports_csv_json_siem() {
+    let (router, state) = admin_fixture().await;
+    let now = Utc::now().to_rfc3339();
+    for (id, name) in [("org-ev-a", "Org A"), ("org-ev-b", "Org B")] {
+        sqlx::query("INSERT INTO organizations (id, name, kind) VALUES (?, ?, 'team')")
+            .bind(id)
+            .bind(name)
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+    }
+    for i in 0..105 {
+        sqlx::query(
+            "INSERT INTO org_events (id, org_id, actor_account_id, event_type, created_at) \
+             VALUES (?, 'org-ev-a', ?, 'member_confirmed', ?)",
+        )
+        .bind(format!("ev-a-{i:03}"))
+        .bind(ACCOUNT)
+        .bind(format!("2026-12-20T00:00:{:02}.{:03}Z", i / 1000, i % 1000))
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO org_events (id, org_id, event_type, created_at) VALUES ('ev-b-1', 'org-ev-b', 'key_rotated', ?)",
+    )
+    .bind(&now)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+
+    // Instance-wide search returns all 106 events page 1 (100) + cursor page 2 (6).
+    let (status, body) = send(
+        router.clone(),
+        admin_req(
+            "GET",
+            "/api/v1/admin/org-events",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["events"].as_array().unwrap().len(), 100);
+    let cursor = body["next_cursor"].as_str().unwrap().to_string();
+    let (status, page2) = send(
+        router.clone(),
+        admin_req(
+            "GET",
+            &format!("/api/v1/admin/org-events?cursor={cursor}"),
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page2}");
+    assert_eq!(page2["events"].as_array().unwrap().len(), 6);
+    assert!(page2["next_cursor"].is_null());
+
+    // Filter by org_id and malformed cursor rejection.
+    let (status, body) = send(
+        router.clone(),
+        admin_req(
+            "GET",
+            "/api/v1/admin/org-events?org_id=org-ev-b",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["events"].as_array().unwrap().len(), 1);
+    let (status, _) = send(
+        router.clone(),
+        admin_req(
+            "GET",
+            "/api/v1/admin/org-events?cursor=not-valid-base64!!!",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Exports: org_events CSV / JSON / SIEM NDJSON.
+    for (format, expected_ct) in [
+        ("csv", "text/csv"),
+        ("json", "application/json"),
+        ("siem", "application/x-ndjson"),
+    ] {
+        let (status, headers, bytes) = crate::test_support::send_binary(
+            router.clone(),
+            admin_req(
+                "GET",
+                &format!("/api/v1/admin/org-events/export?org_id=org-ev-b&format={format}"),
+                Some(ADMIN_TOK),
+                false,
+                &json!(null),
+            )
+            .map(axum::body::Body::from),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let ct = headers
+            .get(axum::http::header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(ct.starts_with(expected_ct), "content-type: {ct}");
+        let text = String::from_utf8(bytes).unwrap();
+        match format {
+            "csv" => {
+                assert!(text.starts_with("id,created_at,org_id,event_type,"));
+                assert!(text.contains("\"ev-b-1\""));
+            }
+            "json" => {
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(v.as_array().unwrap().len(), 1);
+                assert_eq!(v[0]["id"], "ev-b-1");
+            }
+            _ => {
+                let lines: Vec<&str> = text.lines().collect();
+                assert_eq!(lines.len(), 1);
+                let v: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+                assert_eq!(v["source"], "org_events");
+                assert_eq!(v["event"]["action"], "key_rotated");
+            }
+        }
+    }
+
+    // audit export supports JSON + SIEM alongside default CSV, and resource_type filter.
+    let (status, body) = send(
+        router.clone(),
+        admin_req(
+            "GET",
+            "/api/v1/admin/audit?resource_type=nonexistent-type",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["events"].as_array().unwrap().len(), 0);
+
+    for (format, expected_ct) in [
+        ("json", "application/json"),
+        ("siem", "application/x-ndjson"),
+    ] {
+        let (status, headers, bytes) = crate::test_support::send_binary(
+            router.clone(),
+            admin_req(
+                "GET",
+                &format!("/api/v1/admin/audit/export?format={format}"),
+                Some(ADMIN_TOK),
+                false,
+                &json!(null),
+            )
+            .map(axum::body::Body::from),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let ct = headers
+            .get(axum::http::header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(ct.starts_with(expected_ct), "{ct}");
+        let text = String::from_utf8(bytes).unwrap();
+        if format == "json" {
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert!(!v.as_array().unwrap().is_empty());
+        } else {
+            for line in text.lines() {
+                let v: serde_json::Value = serde_json::from_str(line).unwrap();
+                assert_eq!(v["source"], "audit_events");
+                assert!(v["event"]["action"].is_string());
+            }
+        }
+    }
+
+    // Invalid format -> 422.
+    let (status, _headers, _bytes) = crate::test_support::send_binary(
+        router,
+        admin_req(
+            "GET",
+            "/api/v1/admin/audit/export?format=xml",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        )
+        .map(axum::body::Body::from),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn compliance_matrix_and_diagnostics_never_leak_secrets() {
+    let (_router0, base_state) = admin_fixture().await;
+    let state = base_state
+        .clone()
+        .with_herald(
+            "http://127.0.0.1:9999",
+            vec!["slack".to_string()],
+            Some("herald-secret-key-should-not-leak".to_string()),
+        )
+        .with_retention_settings(14, 30);
+    let router = crate::build_router(state.clone());
+    let now = Utc::now().to_rfc3339();
+
+    for (id, name) in [("org-good", "Good Org"), ("org-bad", "Bad Org")] {
+        sqlx::query("INSERT INTO organizations (id, name, kind) VALUES (?, ?, 'enterprise')")
+            .bind(id)
+            .bind(name)
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+    }
+    for (key, val) in [
+        ("require_passkey_or_2fa", "true"),
+        ("disable_personal_export", "true"),
+        ("min_password_strength", "4"),
+        ("session_timeout_mins", "60"),
+        ("allow_org_password_reset", "true"),
+    ] {
+        sqlx::query(
+            "INSERT INTO org_policies (org_id, policy_key, policy_value, enabled, updated_at) \
+             VALUES ('org-good', ?, ?, 1, ?)",
+        )
+        .bind(key)
+        .bind(val)
+        .bind(&now)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO org_policies (org_id, policy_key, policy_value, enabled, updated_at) \
+         VALUES ('org-bad', 'min_password_strength', '1', 1, ?)",
+    )
+    .bind(&now)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO admin_policies (policy_key, policy_value, updated_at) VALUES ('registration_invite_code', '\"super-secret-invite-should-not-leak\"', ?)",
+    )
+    .bind(&now)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+
+    let (status, headers, bytes) = crate::test_support::send_binary(
+        router.clone(),
+        admin_req(
+            "GET",
+            "/api/v1/admin/compliance/matrix",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        )
+        .map(axum::body::Body::from),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let _ = headers;
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(!text.contains("super-secret-invite-should-not-leak"));
+    let matrix: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(matrix["summary"]["orgs_total"], 2);
+    assert_eq!(matrix["summary"]["orgs_compliant"], 1);
+    assert_eq!(matrix["summary"]["orgs_non_compliant"], 1);
+    assert_eq!(
+        matrix["instance_registration"]["invite_code_configured"],
+        true
+    );
+    let orgs = matrix["orgs"].as_array().unwrap();
+    let good = orgs.iter().find(|o| o["org_id"] == "org-good").unwrap();
+    let bad = orgs.iter().find(|o| o["org_id"] == "org-bad").unwrap();
+    assert_eq!(good["compliant"], true);
+    assert_eq!(good["score_pct"], 100);
+    assert_eq!(bad["compliant"], false);
+    assert_eq!(bad["score_pct"], 0);
+
+    // Orgs list includes collections_live + key_epoch for ADMIN-003 cards.
+    let (status, orgs_body) = send(
+        router.clone(),
+        admin_req(
+            "GET",
+            "/api/v1/admin/orgs",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{orgs_body}");
+    let first = &orgs_body["orgs"][0];
+    assert!(first["collections_live"].is_i64() || first["collections_live"].is_number());
+    assert_eq!(first["key_epoch"], 1);
+
+    // Diagnostics: retention, channels, metrics, zero secret leakage.
+    let (status, _headers, bytes) = crate::test_support::send_binary(
+        router,
+        admin_req(
+            "GET",
+            "/api/v1/admin/diagnostics",
+            Some(ADMIN_TOK),
+            false,
+            &json!(null),
+        )
+        .map(axum::body::Body::from),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(!text.contains("herald-secret-key-should-not-leak"));
+    let diag: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(diag["database"]["engine"], "sqlite");
+    assert_eq!(diag["retention"]["oplog_retention_days"], 14);
+    assert_eq!(diag["retention"]["events_retention_days"], 30);
+    assert_eq!(diag["notification_channels"]["herald"]["configured"], true);
+    assert_eq!(
+        diag["notification_channels"]["herald"]["api_key_configured"],
+        true
+    );
+    assert_eq!(
+        diag["notification_channels"]["smtp"]["delivery_implemented"],
+        false
+    );
+    assert_eq!(diag["admin_security"]["token_rail_configured"], true);
+    assert!(diag["metrics"]["http_requests_total"].is_number());
+}

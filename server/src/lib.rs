@@ -341,6 +341,10 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .route("/overview", get(api::admin_overview))
                 .route("/orgs", get(api::admin_list_orgs))
                 .route("/orgs/{org_id}/quota", patch(api::admin_update_org_quota))
+                .route(
+                    "/orgs/{org_id}/decommission",
+                    post(api::admin_decommission_org),
+                )
                 .route("/orgs/{org_id}/{action}", post(api::admin_set_org_status))
                 .route("/users", get(api::admin_list_users))
                 .route(
@@ -372,6 +376,10 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .route("/login-watch", get(api::admin_login_watch))
                 .route("/audit", get(api::admin_audit_search))
                 .route("/audit/export", get(api::admin_audit_export))
+                .route("/org-events", get(api::admin_org_events_search))
+                .route("/org-events/export", get(api::admin_org_events_export))
+                .route("/compliance/matrix", get(api::admin_compliance_matrix))
+                .route("/diagnostics", get(api::admin_diagnostics))
                 .route_layer(middleware::from_fn_with_state(
                     state.clone(),
                     auth::require_admin_bearer,

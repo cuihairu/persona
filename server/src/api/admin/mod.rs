@@ -14,8 +14,8 @@
 //! 'admin'` and the acting principal (`"admin"` or the Super-Admin account id).
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use axum::{Extension, Json};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -26,8 +26,14 @@ use crate::auth::{check_admin_reauth, AdminSessionAuth};
 use crate::db::repo::{EventsRepository, NewAuditEvent};
 use crate::state::AppState;
 
+pub(crate) mod compliance;
 pub(crate) mod governance;
 
+pub use compliance::{
+    compliance_matrix as admin_compliance_matrix, decommission_org as admin_decommission_org,
+    diagnostics as admin_diagnostics, org_events_export as admin_org_events_export,
+    org_events_search as admin_org_events_search,
+};
 pub use governance::{
     get_policies as admin_get_policies, grant_super_admin as admin_grant_super_admin,
     list_super_admins as admin_list_super_admins, list_user_devices as admin_list_user_devices,
@@ -106,29 +112,38 @@ pub async fn overview(
     }
     let db = &state.db;
     let response = OverviewResponse {
-        accounts_total: count(db, "SELECT COUNT(*) FROM accounts").await?,
-        accounts_locked: count(db, "SELECT COUNT(*) FROM accounts WHERE status = 'locked'").await?,
-        orgs_total: count(db, "SELECT COUNT(*) FROM organizations").await?,
+        accounts_total: count(db, "SELECT CAST(COUNT(*) AS BIGINT) FROM accounts").await?,
+        accounts_locked: count(
+            db,
+            "SELECT CAST(COUNT(*) AS BIGINT) FROM accounts WHERE status = 'locked'",
+        )
+        .await?,
+        orgs_total: count(db, "SELECT CAST(COUNT(*) AS BIGINT) FROM organizations").await?,
         orgs_suspended: count(
             db,
-            "SELECT COUNT(*) FROM organizations WHERE status = 'suspended'",
+            "SELECT CAST(COUNT(*) AS BIGINT) FROM organizations WHERE status = 'suspended'",
         )
         .await?,
         org_members_total: count(
             db,
-            "SELECT COUNT(*) FROM org_members WHERE status != 'revoked'",
+            "SELECT CAST(COUNT(*) AS BIGINT) FROM org_members WHERE status != 'revoked'",
         )
         .await?,
-        sync_oplog_rows: count(db, "SELECT COUNT(*) FROM sync_oplog").await?,
-        backups_total: count(db, "SELECT COUNT(*) FROM backups").await?,
-        backup_bytes: count(db, "SELECT COALESCE(SUM(size_bytes), 0) FROM backups").await?,
-        org_attachments_total: count(db, "SELECT COUNT(*) FROM org_attachments").await?,
+        sync_oplog_rows: count(db, "SELECT CAST(COUNT(*) AS BIGINT) FROM sync_oplog").await?,
+        backups_total: count(db, "SELECT CAST(COUNT(*) AS BIGINT) FROM backups").await?,
+        backup_bytes: count(
+            db,
+            "SELECT CAST(COALESCE(SUM(size_bytes), 0) AS BIGINT) FROM backups",
+        )
+        .await?,
+        org_attachments_total: count(db, "SELECT CAST(COUNT(*) AS BIGINT) FROM org_attachments")
+            .await?,
         org_attachment_bytes: count(
             db,
-            "SELECT COALESCE(SUM(size_bytes), 0) FROM org_attachments",
+            "SELECT CAST(COALESCE(SUM(size_bytes), 0) AS BIGINT) FROM org_attachments",
         )
         .await?,
-        audit_events_total: count(db, "SELECT COUNT(*) FROM audit_events").await?,
+        audit_events_total: count(db, "SELECT CAST(COUNT(*) AS BIGINT) FROM audit_events").await?,
         uptime_seconds: state.started_at.elapsed().as_secs() as i64,
     };
     audit_as(
@@ -155,11 +170,13 @@ pub struct AdminOrgResponse {
     pub storage_quota_bytes: i64,
     pub key_epoch: i64,
     pub members_live: i64,
+    pub collections_live: i64,
     pub attachment_bytes: i64,
     pub created_at: String,
 }
 
-/// GET /api/v1/admin/orgs — every org with usage stats.
+/// GET /api/v1/admin/orgs — every org with usage stats (seats, collections,
+/// storage bytes) and `key_epoch` rotation state.
 pub async fn list_orgs(
     State(state): State<AppState>,
     Extension(admin_auth): Extension<AdminSessionAuth>,
@@ -167,9 +184,14 @@ pub async fn list_orgs(
     let rows = state
         .db
         .query(
-            "SELECT o.*, \
-             (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id AND m.status != 'revoked') AS members_live, \
-             (SELECT COALESCE(SUM(a.size_bytes), 0) FROM org_attachments a WHERE a.org_id = o.id) AS attachment_bytes \
+            "SELECT o.id, o.name, o.kind, o.status, o.created_at, \
+             CAST(o.seats_limit AS BIGINT) AS seats_limit, \
+             CAST(o.collections_limit AS BIGINT) AS collections_limit, \
+             CAST(o.storage_quota_bytes AS BIGINT) AS storage_quota_bytes, \
+             CAST(o.key_epoch AS BIGINT) AS key_epoch, \
+             CAST((SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id AND m.status != 'revoked') AS BIGINT) AS members_live, \
+             CAST((SELECT COUNT(*) FROM collections c WHERE c.org_id = o.id) AS BIGINT) AS collections_live, \
+             CAST((SELECT COALESCE(SUM(a.size_bytes), 0) FROM org_attachments a WHERE a.org_id = o.id) AS BIGINT) AS attachment_bytes \
              FROM organizations o ORDER BY o.created_at DESC LIMIT ?",
         )
         .bind(LIST_PAGE_SIZE)
@@ -188,6 +210,7 @@ pub async fn list_orgs(
             storage_quota_bytes: row.get("storage_quota_bytes"),
             key_epoch: row.get("key_epoch"),
             members_live: row.get("members_live"),
+            collections_live: row.get("collections_live"),
             attachment_bytes: row.get("attachment_bytes"),
             created_at: row.get("created_at"),
         })
@@ -475,7 +498,12 @@ pub struct AuditQuery {
     #[serde(default)]
     pub user_id: Option<String>,
     #[serde(default)]
+    pub resource_type: Option<String>,
+    #[serde(default)]
     pub cursor: Option<String>,
+    /// Export format (`csv` default, `json`, `siem`); ignored by JSON search.
+    #[serde(default)]
+    pub format: Option<String>,
 }
 
 /// `success` is BOOLEAN on PG and an integer on SQLite/MySQL — read both.
@@ -514,6 +542,9 @@ async fn query_audit_page(
     if query.user_id.is_some() {
         sql.push_str(" AND user_id = ?");
     }
+    if query.resource_type.is_some() {
+        sql.push_str(" AND resource_type = ?");
+    }
     if cursor.is_some() {
         sql.push_str(" AND (received_at_ms < ? OR (received_at_ms = ? AND id < ?))");
     }
@@ -524,6 +555,9 @@ async fn query_audit_page(
     }
     if let Some(user_id) = &query.user_id {
         q = q.bind(user_id);
+    }
+    if let Some(resource_type) = &query.resource_type {
+        q = q.bind(resource_type);
     }
     if let Some((ms, id)) = cursor {
         q = q.bind(ms).bind(ms).bind(id);
@@ -569,53 +603,40 @@ pub async fn audit_search(
     })))
 }
 
-/// GET /api/v1/admin/audit/export — CSV export (SIEM hand-off), same filters,
-/// up to 10k rows newest-first.
+/// GET /api/v1/admin/audit/export — export audit stream in `csv` (default,
+/// RFC 4180, unchanged legacy columns), `json` (array), or `siem` (NDJSON for
+/// Splunk/Elastic/Sentinel ingestion). Same filters, up to 10k rows newest-first.
 pub async fn audit_export(
     State(state): State<AppState>,
     Extension(admin_auth): Extension<AdminSessionAuth>,
     Query(query): Query<AuditQuery>,
 ) -> Result<Response, ApiError> {
+    let format = compliance::parse_export_format(query.format.as_deref())?;
     let rows = query_audit_page(&state, &query, AUDIT_EXPORT_LIMIT).await?;
-    let mut csv = String::from(
-        "id,received_at,action,resource_type,resource_id,user_id,success,error_message,client_timestamp\n",
-    );
-    for row in &rows {
-        let field = |name: &str| -> String {
-            let value: Option<String> = row.get(name);
-            let value = value.unwrap_or_default();
-            // RFC 4180: quote, escape embedded quotes.
-            format!("\"{}\"", value.replace('"', "\"\""))
-        };
-        let success = any_success(row) as i64;
-        csv.push_str(&format!(
-            "{},{},{},{},{},{},{},{},{}\n",
-            field("id"),
-            field("received_at"),
-            field("action"),
-            field("resource_type"),
-            field("resource_id"),
-            field("user_id"),
-            success,
-            field("error_message"),
-            field("client_timestamp"),
-        ));
-    }
+    let values: Vec<serde_json::Value> = rows.iter().map(audit_row_json).collect();
     audit_as(
         &state,
         &admin_auth.actor,
         "admin.audit.export",
         None,
-        serde_json::json!({ "rows": rows.len() }),
+        serde_json::json!({ "rows": values.len(), "format": format }),
     )
     .await;
-    Ok((
-        StatusCode::OK,
-        [(
-            header::CONTENT_TYPE,
-            axum::http::HeaderValue::from_static("text/csv; charset=utf-8"),
-        )],
-        csv,
+    compliance::format_export(
+        &values,
+        format,
+        &[
+            "id",
+            "received_at",
+            "action",
+            "resource_type",
+            "resource_id",
+            "user_id",
+            "success",
+            "error_message",
+            "client_timestamp",
+        ],
+        compliance::audit_to_siem,
+        "persona-audit-export",
     )
-        .into_response())
 }
