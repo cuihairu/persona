@@ -4,7 +4,7 @@ use sqlx::AnyPool;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::db::{DbEngine, ServerDb};
+use crate::db::{DbEngine, Dialect, ServerDb};
 
 pub struct NewAuditEvent {
     pub client_event_id: Option<String>,
@@ -88,11 +88,24 @@ impl EventsRepository {
                 .bind(&received_at)
                 .bind(received_at_ms)
                 .execute(&mut *transaction)
-                .await?;
-            if result.rows_affected() == 1 {
-                accepted += 1;
-            } else {
-                duplicates += 1;
+                .await;
+            // MySQL emits a plain INSERT (see Dialect::insert_do_nothing_stmt):
+            // a duplicate client_event_id arrives as a unique-violation error
+            // and counts as a duplicate, while CHECK/NOT NULL violations fail.
+            match result {
+                Ok(done) => {
+                    if done.rows_affected() == 1 {
+                        accepted += 1;
+                    } else {
+                        duplicates += 1;
+                    }
+                }
+                Err(error)
+                    if db.engine() == DbEngine::MySql && Dialect::is_unique_violation(&error) =>
+                {
+                    duplicates += 1;
+                }
+                Err(error) => return Err(error),
             }
         }
         transaction.commit().await?;

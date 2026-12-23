@@ -49,16 +49,37 @@ impl Dialect {
         format!("{prefix}{table} ({columns}) VALUES ({placeholders}){suffix}")
     }
 
+    /// Builds a plain `INSERT` statement with `?` placeholders.
+    pub fn insert_stmt(self, table: &str, columns: &str, placeholders: &str) -> String {
+        format!("INSERT INTO {table} ({columns}) VALUES ({placeholders})")
+    }
+
+    /// Whether a database error is a unique-key violation. MySQL call sites
+    /// pair [`Dialect::insert_stmt`] with this mapping to implement idempotent
+    /// inserts: the conflict surfaces as an error and is mapped to "0 rows,
+    /// no-op", while CHECK / NOT NULL violations still fail loudly.
+    ///
+    /// (`ON DUPLICATE KEY UPDATE col = VALUES(col)` is NOT usable for this:
+    /// sqlx's MySQL driver enables `CLIENT_FOUND_ROWS`, so the no-op update
+    /// reports 1 affected row and is indistinguishable from a fresh insert —
+    /// proven by CI run 51206103494 against mysql:8.0.)
+    pub fn is_unique_violation(error: &sqlx::Error) -> bool {
+        matches!(error, sqlx::Error::Database(e) if e.is_unique_violation())
+    }
+
     /// Builds an idempotent `INSERT` that reports 0 affected rows on a unique-key
-    /// conflict without swallowing CHECK / NOT NULL violations. MySQL has no
-    /// `ON CONFLICT DO NOTHING`; a self-assignment no-op update yields 0 changed
-    /// rows under sqlx's default (non-`CLIENT_FOUND_ROWS`) connection flags.
+    /// conflict without swallowing CHECK / NOT NULL violations.
+    ///
+    /// SQLite and PostgreSQL express the no-op in SQL. MySQL has no
+    /// statement-level equivalent that preserves the affected-rows signal (see
+    /// [`Dialect::is_unique_violation`]), so for MySQL this emits a plain
+    /// `INSERT` and the conflict arrives as an error the call site must map.
     pub fn insert_do_nothing_stmt(
         self,
         table: &str,
         columns: &str,
         placeholders: &str,
-        pk_column: &str,
+        _pk_column: &str,
     ) -> String {
         match self.engine {
             DbEngine::Sqlite => {
@@ -67,10 +88,7 @@ impl Dialect {
             DbEngine::Postgres => format!(
                 "INSERT INTO {table} ({columns}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
             ),
-            DbEngine::MySql => format!(
-                "INSERT INTO {table} ({columns}) VALUES ({placeholders}) \
-                 ON DUPLICATE KEY UPDATE {pk_column} = VALUES({pk_column})"
-            ),
+            DbEngine::MySql => self.insert_stmt(table, columns, placeholders),
         }
     }
 

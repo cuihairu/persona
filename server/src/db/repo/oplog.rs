@@ -1,6 +1,6 @@
 use sqlx::any::AnyRow;
 
-use crate::db::{DbEngine, ServerDb};
+use crate::db::{DbEngine, Dialect, ServerDb};
 
 pub struct NewOp<'a> {
     pub op_id: &'a str,
@@ -25,7 +25,7 @@ impl OplogRepository {
             "?, ?, ?, ?, ?, ?, ?, ?, ?",
             "op_id",
         );
-        let done = db
+        let result = db
             .query(&sql)
             .bind(op.op_id)
             .bind(op.item_id)
@@ -37,8 +37,19 @@ impl OplogRepository {
             .bind(op.ciphertext.as_deref())
             .bind(op.wrapped_item_key.as_deref())
             .execute(db.pool())
-            .await?;
-        Ok(done.rows_affected())
+            .await;
+        // MySQL emits a plain INSERT (see Dialect::insert_do_nothing_stmt): a
+        // duplicate op_id arrives as a unique-violation error and maps to the
+        // same 0-rows no-op the other engines report in SQL.
+        match result {
+            Ok(done) => Ok(done.rows_affected()),
+            Err(error)
+                if db.engine() == DbEngine::MySql && Dialect::is_unique_violation(&error) =>
+            {
+                Ok(0)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub async fn pull_page(
