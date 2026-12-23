@@ -84,7 +84,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 17, "all 0001-0017 migrations must apply");
+    assert_eq!(applied, 18, "all 0001-0018 migrations must apply");
 
     for table in [
         "audit_events",
@@ -99,6 +99,14 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         "pairing_sessions",
         "nm_challenges",
         "oidc_clients",
+        "organizations",
+        "org_members",
+        "collections",
+        "org_groups",
+        "org_group_members",
+        "collection_access",
+        "org_policies",
+        "org_events",
     ] {
         assert!(table_exists(&db, table).await, "{table} must exist");
     }
@@ -119,7 +127,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
             "relay must create {table}"
         );
     }
-    for table in ["accounts", "audit_events", "backups"] {
+    for table in ["accounts", "audit_events", "backups", "organizations", "org_members"] {
         assert!(
             !table_exists(&relay_db, table).await,
             "relay must not create {table}"
@@ -135,8 +143,137 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
     run_relay_migrations(&db).await.unwrap();
 
     vault_scope_suite(&db).await;
+    org_core_suite(&db).await;
     dialect_suite(&db).await;
     db.close().await;
+}
+
+/// ORG-001: the organization core tables accept a full org → member →
+/// collection → group → grant → policy → event round-trip on every engine,
+/// enforce their CHECK/UNIQUE constraints, and cascade with the org.
+async fn org_core_suite(db: &ServerDb) {
+    // An account row satisfies the org_members FK.
+    db.query("INSERT INTO accounts (id, username) VALUES (?, ?)")
+        .bind("acct-org-probe")
+        .bind("org-probe@example.com")
+        .execute(db.pool())
+        .await
+        .unwrap();
+
+    db.query("INSERT INTO organizations (id, name, kind) VALUES (?, ?, 'team')")
+        .bind("org-probe")
+        .bind("Probe Org")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let epoch: i64 = db
+        .query_scalar("SELECT key_epoch FROM organizations WHERE id = ?")
+        .bind("org-probe")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(epoch, 1, "org_key epoch starts at 1 (DR-2)");
+
+    db.query(
+        "INSERT INTO org_members (org_id, account_id, role, status) \
+         VALUES ('org-probe', 'acct-org-probe', 'owner', 'confirmed')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    // Unknown roles are rejected on every engine.
+    let bad_role = db
+        .query(
+            "INSERT INTO org_members (org_id, account_id, role) \
+             VALUES ('org-probe', 'acct-org-probe', 'superuser')",
+        )
+        .execute(db.pool())
+        .await;
+    assert!(bad_role.is_err(), "org_members role CHECK must reject");
+
+    db.query("INSERT INTO collections (id, org_id, name) VALUES ('col-probe', 'org-probe', ?)")
+        .bind("sealed-name-b64")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    db.query("INSERT INTO org_groups (id, org_id, name) VALUES ('grp-probe', 'org-probe', 'eng')")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    // (org_id, name) is unique for groups.
+    let dup_group = db
+        .query("INSERT INTO org_groups (id, org_id, name) VALUES ('grp-probe-2', 'org-probe', 'eng')")
+        .execute(db.pool())
+        .await;
+    assert!(dup_group.is_err(), "org_groups UNIQUE(org_id, name) must bite");
+
+    db.query(
+        "INSERT INTO collection_access (collection_id, grantee_type, grantee_id, permission) \
+         VALUES ('col-probe', 'group', 'grp-probe', 'manage')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    // One grant per (collection, grantee): re-granting the same tuple conflicts.
+    let dup_grant = db
+        .query(
+            "INSERT INTO collection_access (collection_id, grantee_type, grantee_id, permission) \
+             VALUES ('col-probe', 'group', 'grp-probe', 'read_only')",
+        )
+        .execute(db.pool())
+        .await;
+    assert!(dup_grant.is_err(), "collection_access PK must dedupe grants");
+
+    db.query(
+        "INSERT INTO org_policies (org_id, policy_key, policy_value) \
+         VALUES ('org-probe', 'require_passkey_or_2fa', 'true')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.query(
+        "INSERT INTO org_events (id, org_id, actor_account_id, event_type, target_type, target_id) \
+         VALUES ('evt-probe', 'org-probe', 'acct-org-probe', 'member_confirmed', 'member', 'acct-org-probe')",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+
+    // created_at defaults are RFC3339-millis UTC on every engine.
+    let created_at: String = db
+        .query_scalar("SELECT created_at FROM org_events WHERE id = 'evt-probe'")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert!(
+        chrono::DateTime::parse_from_rfc3339(&created_at).is_ok(),
+        "org_events.created_at default must be RFC3339, got {created_at}"
+    );
+
+    // Dropping the org cascades members/collections/grants/policies/events.
+    db.query("DELETE FROM organizations WHERE id = 'org-probe'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    for table in [
+        "org_members",
+        "collections",
+        "org_groups",
+        "collection_access",
+        "org_policies",
+        "org_events",
+    ] {
+        let left: i64 = db
+            .query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(left, 0, "{table} must cascade with the org");
+    }
+    db.query("DELETE FROM accounts WHERE id = 'acct-org-probe'")
+        .execute(db.pool())
+        .await
+        .unwrap();
 }
 
 /// MT-001: the five sync/backup tables carry (vault_type, vault_id), and rows
@@ -431,7 +568,7 @@ async fn sqlite_baseline_smoke() {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 17);
+    assert_eq!(applied, 18);
 
     // MT-001: legacy (unscoped) inserts default to the ('personal', '') bucket.
     db.query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")
