@@ -17,6 +17,7 @@ use persona_server::db::repo::{
 };
 use persona_server::db::{DbConfig, DbEngine, ServerDb};
 use persona_server::state::{run_migrations, run_relay_migrations};
+use sqlx::Row;
 
 fn engine_config(url: &str) -> DbConfig {
     let cfg = DbConfig::from_lookup(url, |_| None).expect("valid test database URL");
@@ -74,7 +75,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
     assert_eq!(cfg.engine, expected);
     let db = ServerDb::connect(&cfg).await.unwrap();
 
-    // Full migrations: 13 applied, idempotent re-run.
+    // Full migrations: 15 applied, idempotent re-run.
     run_migrations(&db).await.unwrap();
     run_migrations(&db).await.unwrap();
     let applied: i64 = db
@@ -82,7 +83,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 13, "all 0001-0013 migrations must apply");
+    assert_eq!(applied, 15, "all 0001-0015 migrations must apply");
 
     for table in [
         "audit_events",
@@ -132,8 +133,82 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
     // versions recorded there (ignore_missing).
     run_relay_migrations(&db).await.unwrap();
 
+    vault_scope_suite(&db).await;
     dialect_suite(&db).await;
     db.close().await;
+}
+
+/// MT-001: the five sync/backup tables carry (vault_type, vault_id), and rows
+/// inserted through the legacy (unscoped) path land in the ('personal', '')
+/// legacy bucket on every engine.
+async fn vault_scope_suite(db: &ServerDb) {
+    db.query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")
+        .bind("00000000-0000-0000-0000-0000000000vd")
+        .bind("vault-scope-probe")
+        .bind(vec![0u8; 32])
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let row = db
+        .query("SELECT vault_type, vault_id FROM sync_devices WHERE device_name = ?")
+        .bind("vault-scope-probe")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    let vault_type: String = row.get("vault_type");
+    let vault_id: String = row.get("vault_id");
+    assert_eq!(
+        (vault_type.as_str(), vault_id.as_str()),
+        ("personal", ""),
+        "legacy inserts must default to the unattributed personal bucket"
+    );
+
+    // The vault composite indexes exist on every engine.
+    for index in [
+        "idx_sync_devices_vault",
+        "idx_sync_group_keys_vault",
+        "idx_sync_oplog_vault_seq",
+        "idx_sync_oplog_vault_item",
+        "idx_sync_snapshots_vault",
+        "idx_backups_vault_order",
+    ] {
+        let present: i64 = match db.engine() {
+            DbEngine::MySql => db
+                .query_scalar(
+                    "SELECT COUNT(*) FROM information_schema.statistics \
+                     WHERE table_schema = DATABASE() AND index_name = ?",
+                )
+                .bind(index)
+                .fetch_one(db.pool())
+                .await
+                .unwrap(),
+            DbEngine::Postgres => db
+                .query_scalar(
+                    "SELECT COUNT(*) FROM pg_indexes \
+                     WHERE schemaname = current_schema() AND indexname = ?",
+                )
+                .bind(index)
+                .fetch_one(db.pool())
+                .await
+                .unwrap(),
+            DbEngine::Sqlite => unreachable!("vault_scope_suite runs on live engines only"),
+        };
+        assert_eq!(present, 1, "index {index} must exist");
+    }
+
+    // CHECK constraint rejects unknown vault types.
+    let rejected = db
+        .query("UPDATE sync_devices SET vault_type = 'bogus' WHERE device_name = ?")
+        .bind("vault-scope-probe")
+        .execute(db.pool())
+        .await;
+    assert!(rejected.is_err(), "vault_type CHECK must reject 'bogus'");
+
+    db.query("DELETE FROM sync_devices WHERE device_name = ?")
+        .bind("vault-scope-probe")
+        .execute(db.pool())
+        .await
+        .unwrap();
 }
 
 async fn dialect_suite(db: &ServerDb) {
@@ -289,6 +364,24 @@ async fn sqlite_baseline_smoke() {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 13);
+    assert_eq!(applied, 15);
+
+    // MT-001: legacy (unscoped) inserts default to the ('personal', '') bucket.
+    db.query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")
+        .bind("00000000-0000-0000-0000-0000000000vd")
+        .bind("vault-scope-probe")
+        .bind(vec![0u8; 32])
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let row = db
+        .query("SELECT vault_type, vault_id FROM sync_devices WHERE device_name = ?")
+        .bind("vault-scope-probe")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    let vault_type: String = row.get("vault_type");
+    let vault_id: String = row.get("vault_id");
+    assert_eq!((vault_type.as_str(), vault_id.as_str()), ("personal", ""));
     db.close().await;
 }
