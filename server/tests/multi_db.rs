@@ -29,9 +29,21 @@ fn engine_config(url: &str) -> DbConfig {
 }
 
 async fn table_exists(db: &ServerDb, table: &str) -> bool {
-    // information_schema is portable across PostgreSQL and MySQL.
+    // information_schema.tables is per-database in PostgreSQL but server-wide
+    // in MySQL, so the schema filter is mandatory there (the relay scenario
+    // runs two databases side by side on one MySQL instance).
+    let sql = match db.engine() {
+        DbEngine::MySql => {
+            "SELECT COUNT(*) FROM information_schema.tables \
+             WHERE table_schema = DATABASE() AND table_name = ?"
+        }
+        _ => {
+            "SELECT COUNT(*) FROM information_schema.tables \
+             WHERE table_schema = current_schema() AND table_name = ?"
+        }
+    };
     let n: i64 = db
-        .query_scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?")
+        .query_scalar(sql)
         .bind(table)
         .fetch_one(db.pool())
         .await
