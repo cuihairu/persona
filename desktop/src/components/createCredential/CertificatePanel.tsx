@@ -61,7 +61,9 @@ export function CertificatePanel({ pem, change }: { pem: string; change?: (pem: 
     <input type="file" className="mt-1 block w-full text-xs" accept={key ? '.pem,.key' : '.pem,.crt,.cer,.der'}
       onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void upload(file, key); }} />
   </label>;
-  const now = Date.now() / 1000;
+  // Mount-time snapshot (purity rule: no Date.now() during render); the
+  // expiry countdown only needs the moment the panel opened.
+  const [now] = useState(() => Date.now() / 1000);
   const days = report ? Math.ceil((report.end - now) / 86400) : 0;
   return <div className="space-y-3 text-sm break-all">
     {change && fileInput(false, zh ? '导入 PEM 证书链或 DER 证书' : 'Import a PEM chain or DER certificate')}
