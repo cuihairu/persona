@@ -348,7 +348,9 @@ fn execute_fill_with_foreground(
         title: target.title.clone(),
     };
     if !foreground_check() {
-        return Err(FillError::Rejected("CAPTURED_TARGET_NOT_FOREGROUND".to_string()));
+        return Err(FillError::Rejected(
+            "CAPTURED_TARGET_NOT_FOREGROUND".to_string(),
+        ));
     }
     let mut username_filled = false;
     if let Some(user_hwnd) = classified.username_hwnd {
@@ -363,7 +365,11 @@ fn execute_fill_with_foreground(
             win::revalidate_field(user_hwnd, target.hwnd, target.pid, false)
                 .map_err(FillError::Rejected)?;
             if !foreground_check() {
-                return Err(aborted(ConfirmBindRejection::ForegroundChanged, false, false));
+                return Err(aborted(
+                    ConfirmBindRejection::ForegroundChanged,
+                    false,
+                    false,
+                ));
             }
             username_filled = win::inject_settext(user_hwnd, username).is_ok();
         }

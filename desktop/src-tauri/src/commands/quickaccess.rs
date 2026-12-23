@@ -415,7 +415,8 @@ pub async fn desktop_fill_credential(
     if !crate::desktop_fill::win::foreground_matches(&target) {
         return Ok(ApiResponse::error_maybe_coded(
             Some("FILL_TARGET_NOT_FOREGROUND".to_string()),
-            "The foreground window changed while credential data was being read; refusing to fill".to_string(),
+            "The foreground window changed while credential data was being read; refusing to fill"
+                .to_string(),
         ));
     }
     let slot_recheck =
