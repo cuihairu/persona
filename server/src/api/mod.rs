@@ -49,10 +49,17 @@ pub use number_matching::{
 };
 #[cfg(feature = "full")]
 pub use orgs::{
-    accept_invite as org_accept_invite, confirm_member as org_confirm_member, create_org,
-    delete_org, get_org, invite_member as org_invite_member, list_members as org_list_members,
-    list_my_orgs, remove_member as org_remove_member, update_member_role as org_update_member_role,
-    update_org,
+    accept_invite as org_accept_invite, confirm_member as org_confirm_member,
+    create_collection as org_create_collection, create_group as org_create_group, create_org,
+    delete_collection as org_delete_collection, delete_group as org_delete_group, delete_org,
+    get_org, invite_member as org_invite_member,
+    list_collection_access as org_list_collection_access, list_collections as org_list_collections,
+    list_events as org_list_events, list_group_members as org_list_group_members,
+    list_groups as org_list_groups, list_members as org_list_members, list_my_orgs,
+    list_policies as org_list_policies, remove_member as org_remove_member,
+    set_collection_access as org_set_collection_access, set_group_members as org_set_group_members,
+    set_policy as org_set_policy, update_collection as org_update_collection,
+    update_group as org_update_group, update_member_role as org_update_member_role, update_org,
 };
 // OIDC provider face (单3): routers instead of handlers — the browser face
 // mounts at the server root, management under /api/v1/oidc, discovery at

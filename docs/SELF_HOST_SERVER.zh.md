@@ -143,6 +143,7 @@ fire-and-forget 外发到 Herald；通知只带设备/IP/位置/时间/结果，
 - `/api/v1/accounts/*`：账号体系（M2）。`register`、`{id}/srp/register|challenge|verify`（SRP 密码认证，见上文 DR-2 之外的第二套账号域）、`{id}/passkeys/create-options|register|login-options`（WebAuthn 仪式）、`{id}/recovery-codes`（生成/验证一次性恢复码）、`{id}/devices`（POST/GET/DELETE 设备授权与吊销）、`{id}/sessions`（POST 建/DELETE 吊销账号会话）。带 Bearer 门禁的写路径：srp/register、recovery-codes 生成、devices、sessions。
 - `/api/v1/pairing/*`：同步组动态密码配对的无账号信箱（S1，`docs/sync-group-mode.md`；**不要求 Bearer**）。`POST sessions`（建会话，TTL 600s）、`GET|DELETE sessions/{id}`（回读 salt/队列水位/删会话）、`POST|GET messages/to-host`、`POST|GET messages/to-guest`（GET 即消费；单方向队列 ≤4、payload ≤4KiB、404 合并存在性）。中转不解释 payload。
 - `/api/v1/orgs/*`：组织体系（ORG-002，仅账号会话/SRP 设备令牌——静态令牌无账号身份，一律 401）。`POST|GET /`（创建/列我的组织）、`GET|PATCH|DELETE /{org_id}`、`GET|POST /{org_id}/members`（名册/邀请）、`POST /{org_id}/members/accept`（受邀人接受）、`PUT /{org_id}/members/{id}/confirm`（owner/admin 上传封装的 org_key 信封）、`PATCH|DELETE /{org_id}/members/{id}`（角色变更/移除；移除触发 `key_epoch` 轮换）。每次状态迁移都落 `org_events` 审计流。
+- `/api/v1/orgs/{org_id}/collections/*|groups/*|policies*|events`（ORG-003，RBAC）：集合 CRUD（`GET` 只列调用方授权覆盖的集合并附有效权限）、`GET|PUT .../collections/{id}/access`（整表替换授权：按成员或分组的 `read_only`/`hide_passwords`/`manage`）、分组 CRUD + `GET|PUT .../groups/{id}/members`（批量授权单元）、`GET .../policies` + `PUT .../policies/{key}`（仅接受已知键，防拼写失误）、`GET .../events`（owner/admin 审计流，游标分页）。
 
 ## 运维注意
 

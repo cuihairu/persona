@@ -101,6 +101,36 @@ async fn invite(router: &axum::Router, org_id: &str, token: &str, account_id: &s
     .0
 }
 
+/// The full two-step enrollment: invite → accept → confirm (owner-driven).
+async fn enroll(router: &axum::Router, org_id: &str, account_id: &str, session_token: &str) {
+    assert_eq!(
+        invite(router, org_id, OWNER_TOK, account_id).await,
+        StatusCode::CREATED
+    );
+    let (status, body) = send(
+        router.clone(),
+        req(
+            "POST",
+            &format!("/api/v1/orgs/{org_id}/members/accept"),
+            session_token,
+            &json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, body) = send(
+        router.clone(),
+        req(
+            "PUT",
+            &format!("/api/v1/orgs/{org_id}/members/{account_id}/confirm"),
+            OWNER_TOK,
+            &json!({ "key_envelope": B64.encode(b"sealed-org-key") }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
 #[tokio::test]
 async fn full_two_step_enrollment_flow() {
     let (router, _state) = fixture().await;
@@ -540,3 +570,5 @@ async fn invalid_kind_and_name_are_rejected() {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     }
 }
+
+mod rbac;

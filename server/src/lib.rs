@@ -259,6 +259,36 @@ fn full_api(state: &AppState) -> Router<AppState> {
                     "/{org_id}/members/{account_id}/confirm",
                     put(api::org_confirm_member),
                 )
+                // ORG-003: collections + RBAC grants.
+                .route(
+                    "/{org_id}/collections",
+                    post(api::org_create_collection).get(api::org_list_collections),
+                )
+                .route(
+                    "/{org_id}/collections/{collection_id}",
+                    patch(api::org_update_collection).delete(api::org_delete_collection),
+                )
+                .route(
+                    "/{org_id}/collections/{collection_id}/access",
+                    get(api::org_list_collection_access).put(api::org_set_collection_access),
+                )
+                // ORG-003: groups (batch authorization units).
+                .route(
+                    "/{org_id}/groups",
+                    post(api::org_create_group).get(api::org_list_groups),
+                )
+                .route(
+                    "/{org_id}/groups/{group_id}",
+                    patch(api::org_update_group).delete(api::org_delete_group),
+                )
+                .route(
+                    "/{org_id}/groups/{group_id}/members",
+                    get(api::org_list_group_members).put(api::org_set_group_members),
+                )
+                // ORG-003: policies + the org audit stream.
+                .route("/{org_id}/policies", get(api::org_list_policies))
+                .route("/{org_id}/policies/{policy_key}", put(api::org_set_policy))
+                .route("/{org_id}/events", get(api::org_list_events))
                 .route_layer(middleware::from_fn_with_state(
                     state.clone(),
                     auth::require_org_bearer,

@@ -28,6 +28,19 @@ use crate::state::AppState;
 #[cfg(test)]
 mod tests;
 
+mod collections;
+mod groups;
+mod policies;
+
+pub use collections::{
+    create_collection, delete_collection, list_collection_access, list_collections,
+    set_collection_access, update_collection,
+};
+pub use groups::{
+    create_group, delete_group, list_group_members, list_groups, set_group_members, update_group,
+};
+pub use policies::{list_events, list_policies, set_policy};
+
 /// Envelope ciphertext bounds (base64 on the wire): an X25519-sealed 256-bit
 /// key is ~100 bytes raw; 8 KiB leaves generous headroom and blocks abuse.
 const MAX_ENVELOPE_B64_LEN: usize = 8 * 1024;
