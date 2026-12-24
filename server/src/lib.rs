@@ -43,6 +43,18 @@ pub fn build_router(state: AppState) -> Router {
     with_base(full_api(&state), browser_face, state)
 }
 
+/// Starts the Send cleanup task (MT-COLLAB-001, DR-7) on the given state — the
+/// background sweep that expires Sends past their `deletion_date` and unlinks
+/// their files. Called from the binary entry point; tests and the relay binary
+/// never call it, so they stay quiet.
+#[cfg(feature = "full")]
+pub fn build_router_sends_cleanup(state: &AppState, interval_secs: u64) {
+    api::spawn_send_cleanup(
+        state.clone(),
+        std::time::Duration::from_secs(interval_secs.max(1)),
+    );
+}
+
 /// Build the relay-only router (`persona-relay` entry): just the E2EE sync
 /// and pairing mailbox surfaces — a dumb encrypted courier. The base
 /// endpoints `/`, `/health` and `/metrics` plus the metrics/CORS layers
@@ -231,6 +243,13 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .layer(middleware::from_fn(api::peer_ip_guard)),
         )
         .nest("/sync", sync_routes(state, true))
+        // Temporary encrypted sharing (MT-COLLAB-001, DR-7): registered BEFORE
+        // the api-wide require_bearer layer (like /nm) so the account session
+        // tokens this account-keyed surface needs are not rejected by the
+        // static-only gate. The authed CRUD face carries its own account bearer
+        // gate (route_layer); the anonymous /sends/access/{id} delivery is
+        // outside it by construction.
+        .nest("/sends", sends_routes(state))
         // Organization management (ORG-002, DR-2/DR-3): org CRUD + two-step
         // zero-knowledge enrollment. Account-keyed surface — the whole nest
         // sits behind require_org_bearer, which derives the caller's
@@ -459,6 +478,61 @@ fn nm_routes(state: &AppState) -> Router<AppState> {
             state.clone(),
             auth::require_bearer,
         ))
+}
+
+/// Temporary encrypted sharing (MT-COLLAB-001, DR-7): the authed CRUD face under
+/// `/sends` (bearer-gated — Sends are account-owned) plus the anonymous
+/// `/sends/access/{id}` delivery, which by construction sits outside that gate.
+/// The two are separate nests so the anonymous route can never be reached
+/// through the bearer layer, and so `/sends/access/{id}` is matched before the
+/// `/{id}` CRUD routes.
+#[cfg(feature = "full")]
+fn sends_routes(state: &AppState) -> Router<AppState> {
+    // The authed CRUD face: Sends are account-owned, so the whole surface
+    // sits behind the account bearer gate (static tokens carry no account
+    // identity and are rejected, like every other failure). `route_layer`
+    // applies to the routes registered above it — the anonymous `/access`
+    // face below is registered after, so it stays bearer-free.
+    let authed = Router::new()
+        .route("/", post(api::create_send).get(api::list_sends))
+        // The upload route overrides the nest's body limit with the per-file
+        // cap; the handler's stream counter is the backstop.
+        .route(
+            "/file",
+            post(api::upload_send_file)
+                .route_layer(DefaultBodyLimit::max(api::MAX_SEND_FILE_BYTES)),
+        )
+        .route(
+            "/{id}",
+            get(api::get_send)
+                .patch(api::update_send)
+                .delete(api::delete_send),
+        )
+        .route("/{id}/disable", post(api::set_send_disabled))
+        .layer(DefaultBodyLimit::max(api::MAX_BODY_BYTES))
+        // The peer-IP guard runs last (outermost) so the authed face carries
+        // the extension the login-awareness ledger reads.
+        .layer(middleware::from_fn(api::peer_ip_guard))
+        // Bearer gate for the authed face only.
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_send_bearer,
+        ));
+
+    // The anonymous / password-gated delivery face: the link id is the only
+    // credential. It carries NO bearer gate at all — the api-wide layer
+    // above does not cover this nest (registered after it). The silence
+    // guard below handles throttling; the peer-IP guard feeds it.
+    let access = Router::new()
+        .route("/{id}", post(api::access_send))
+        .layer(DefaultBodyLimit::max(api::MAX_BODY_BYTES))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            api::send_access_silence_guard,
+        ))
+        .layer(middleware::from_fn(api::peer_ip_guard));
+
+    Router::new().merge(authed).nest("/access", access)
 }
 
 /// Sync-group pairing relay (S1, docs/sync-group-mode.md): an account-less mailbox with

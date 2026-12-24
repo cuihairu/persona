@@ -7,6 +7,7 @@ mod nm;
 mod oidc;
 mod oplog;
 mod pairing;
+mod sends;
 mod sync;
 
 pub use auth::AuthRepository;
@@ -16,4 +17,5 @@ pub use nm::{NmAlertRow, NmRepository};
 pub use oidc::OidcRepository;
 pub use oplog::{NewOp, OplogRepository};
 pub use pairing::{PairingMessageRow, PairingRepository};
+pub use sends::{SendRow, SendWrite, SendsRepository};
 pub use sync::{PutSnapshotOutcome, SyncRepository};

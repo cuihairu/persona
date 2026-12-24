@@ -838,12 +838,33 @@ pub(crate) fn check_admin_reauth(
     }
 }
 
+/// Resolves an account-bound bearer credential to `(account_id, device name)`.
+/// Shared by every account-keyed surface: static tokens authenticate but carry
+/// no account identity, so they never resolve (the caller rejects them with the
+/// uniform 401).
+#[cfg(feature = "full")]
+async fn account_bearer_identity(
+    state: &AppState,
+    provided: Option<&str>,
+) -> Option<(String, String)> {
+    let provided = provided?;
+    // SRP short-term device tokens → the owning account (authorized enrollment).
+    if let Some(device) = state
+        .srp
+        .as_ref()
+        .and_then(|srp| srp.authenticate_token(provided))
+    {
+        let owner = account_for_authorized_device(state, &device).await?;
+        return Some((owner, device));
+    }
+    // Account session tokens → the session owner.
+    let owner = live_account_session_owner(state, provided).await?;
+    Some((owner.clone(), format!("account:{owner}")))
+}
+
 /// The Bearer middleware for the organization management surface (ORG-002,
 /// MULTI_TENANT_ORG_DESIGN DR-2/DR-3). Org membership is account-keyed, so the
-/// caller's [`AccountId`] is derived from the winning token and injected:
-/// - SRP short-term device tokens → the owning account (authorized enrollment);
-/// - account session tokens → the session owner (any `/orgs/*` path — the org
-///   id, not an account id, lives in the path, so no path-ownership check applies).
+/// caller's [`AccountId`] is derived from the winning token and injected.
 ///
 /// Static tokens (`PERSONA_SERVER_TOKENS`) carry no account identity and are
 /// rejected, like every other failure, with the uniform 401.
@@ -867,34 +888,54 @@ pub async fn require_org_bearer(
     {
         return ApiError::unauthorized().into_response();
     }
-    // SRP short-term device tokens → the owning account (authorized enrollment).
-    if let Some(device) = state
-        .srp
-        .as_ref()
-        .and_then(|srp| provided.and_then(|t| srp.authenticate_token(t)))
-    {
-        return match account_for_authorized_device(&state, &device).await {
-            Some(owner) => {
-                let mut req = req;
-                req.extensions_mut().insert(DeviceName(device));
-                req.extensions_mut().insert(AccountId(owner));
-                next.run(req).await
-            }
-            None => ApiError::unauthorized().into_response(),
-        };
-    }
-    // Account session tokens → the session owner.
+    let Some((account_id, device_name)) = account_bearer_identity(&state, provided).await else {
+        return ApiError::unauthorized().into_response();
+    };
     if let Some(token) = provided {
-        if let Some(owner) = live_account_session_owner(&state, token).await {
-            touch_session_activity(&state, token).await;
-            let mut req = req;
-            req.extensions_mut()
-                .insert(DeviceName(format!("account:{owner}")));
-            req.extensions_mut().insert(AccountId(owner));
-            return next.run(req).await;
-        }
+        touch_session_activity(&state, token).await;
     }
-    ApiError::unauthorized().into_response()
+    let mut req = req;
+    req.extensions_mut().insert(DeviceName(device_name));
+    req.extensions_mut().insert(AccountId(account_id));
+    next.run(req).await
+}
+
+/// The Bearer middleware for the Send surface (MT-COLLAB-001, DR-7): Sends are
+/// account-owned, so the caller's [`AccountId`] is derived from the winning
+/// token exactly like the org surface (SRP device tokens → the owning account,
+/// account session tokens → the session owner). Static tokens carry no account
+/// identity and are rejected with the uniform 401. The sibling
+/// `/sends/access/{id}` route is deliberately outside this gate — it is the
+/// anonymous delivery end of the link.
+#[cfg(feature = "full")]
+pub async fn require_send_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(tokens) = state.auth.as_deref() else {
+        return ApiError::disabled().into_response();
+    };
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(extract_bearer);
+    if provided
+        .and_then(|token| tokens.authenticate(token.as_bytes()))
+        .is_some()
+    {
+        return ApiError::unauthorized().into_response();
+    }
+    let Some((account_id, device_name)) = account_bearer_identity(&state, provided).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    if let Some(token) = provided {
+        touch_session_activity(&state, token).await;
+    }
+    let mut req = req;
+    req.extensions_mut().insert(DeviceName(device_name));
+    req.extensions_mut().insert(AccountId(account_id));
+    next.run(req).await
 }
 
 /// The Bearer middleware dedicated to the account routes (M2: the consumer of

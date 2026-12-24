@@ -191,6 +191,20 @@ async fn main() {
         }
     };
 
+    // Send cleanup (MT-COLLAB-001, DR-7): the background task that expires Sends
+    // past their deletion_date and removes their orphan files. Always on — an
+    // expired link must not keep its ciphertext alive forever. The interval is
+    // configurable for deployments that prefer a slower sweep.
+    let send_cleanup_secs: u64 = std::env::var("PERSONA_SERVER_SEND_CLEANUP_INTERVAL_SECS")
+        .ok()
+        .map(|value| {
+            value
+                .parse()
+                .expect("PERSONA_SERVER_SEND_CLEANUP_INTERVAL_SECS must be a positive integer")
+        })
+        .unwrap_or(300);
+    persona_server::build_router_sends_cleanup(&app_state, send_cleanup_secs);
+
     // Configurable bind address (0.0.0.0 for containers, 127.0.0.1 for local dev)
     let host = std::env::var("PERSONA_SERVER_HOST").unwrap_or_else(|_| "0.0.0.0".into());
     let port: u16 = std::env::var("PERSONA_SERVER_PORT")

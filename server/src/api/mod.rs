@@ -17,6 +17,8 @@ mod oidc;
 #[cfg(feature = "full")]
 mod orgs;
 mod pairing;
+#[cfg(feature = "full")]
+pub(crate) mod sends;
 mod sync;
 
 #[cfg(feature = "full")]
@@ -79,6 +81,11 @@ pub use orgs::{
     update_member_role as org_update_member_role, update_org,
     upload_attachment as org_upload_attachment, withdraw_reset_key as org_withdraw_reset_key,
     MAX_ATTACHMENT_BYTES,
+};
+#[cfg(feature = "full")]
+pub use sends::{
+    access_send, create_send, delete_send, get_send, list_sends, send_access_silence_guard,
+    set_send_disabled, spawn_send_cleanup, update_send, upload_send_file, MAX_SEND_FILE_BYTES,
 };
 // OIDC provider face (单3): routers instead of handlers — the browser face
 // mounts at the server root, management under /api/v1/oidc, discovery at
@@ -309,6 +316,22 @@ impl ApiError {
             StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",
             message,
+            Vec::new(),
+        )
+    }
+
+    /// The single refusal shape of the DR-7 anonymous access endpoint: every
+    /// reason — unknown id, expired, `deletion_date` passed, `disabled`, an
+    /// exhausted `max_access_count`, a wrong or missing access password, a
+    /// throttled peer — answers with this 404 body, so the response cannot tell
+    /// the reasons apart (no existence/expiry oracle). The message lives here
+    /// (not in the sends module) so the relay subset, which does not build the
+    /// sends surface, still compiles the shared error constructor.
+    pub fn send_denied() -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            "absent",
+            "send not available",
             Vec::new(),
         )
     }
