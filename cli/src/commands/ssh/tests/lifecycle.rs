@@ -3,6 +3,8 @@ use super::super::agent::{
     resolve_agent_binary, with_startup_deadline,
 };
 #[cfg(unix)]
+use super::super::agent::is_persona_agent_process;
+#[cfg(unix)]
 use super::protocol::serve_one_identity_query;
 use super::*;
 
@@ -222,6 +224,23 @@ fn stop_agent_handles_missing_empty_and_live_pid_files() {
         .arg("persona-ssh-agent")
         .spawn()
         .expect("agent-named sh spawns");
+    // Wait until the child has actually exec'd `sh` with the agent name.
+    // Right after spawn() the child still reports the parent's cmdline, so a
+    // stop_agent() call here would read a cmdline without
+    // "persona-ssh-agent", refuse to kill, and leave the pid file behind
+    // (CI flakes on loaded runners: `PID … is not persona-ssh-agent`).
+    let pid_text = child.id().to_string();
+    for _ in 0..200 {
+        if is_persona_agent_process(&pid_text) == Some(true) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(
+        is_persona_agent_process(&pid_text),
+        Some(true),
+        "agent-named sh becomes visible in /proc before stop_agent"
+    );
     std::fs::write(dir.path().join("ssh-agent.pid"), child.id().to_string()).unwrap();
     std::fs::write(dir.path().join("ssh-agent.sock"), "/tmp/persona-stop.sock").unwrap();
     stop_agent().expect("stop with a live pid works");
