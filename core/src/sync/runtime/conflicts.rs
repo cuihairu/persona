@@ -87,6 +87,7 @@ impl<R: SyncRemote> SyncSession<R> {
                         &payload.wrapped_item_key,
                         master,
                         &self.group_key,
+                        adopted.deleted_at,
                     )
                     .await?;
                 if let MaterializeOutcome::SkippedPendingIdentity { identity_id } = outcome {

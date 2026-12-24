@@ -59,8 +59,25 @@ pub(super) fn validate_op(index: usize, op: &WireOp) -> Vec<ErrorItem> {
                     Err("must be null for delete (tombstone)".to_string()),
                 );
             }
+            // A hard tombstone is the terminal state: it never carries the
+            // Trash marker (ORG-004 / DR-11), so a soft delete and a purge
+            // stay distinguishable on the relay.
+            if op.deleted_at.is_some() {
+                check(
+                    "deleted_at",
+                    Err("must be null for delete (tombstone)".to_string()),
+                );
+            }
         }
         _ => check("op", Err("must be \"put\" or \"delete\"".to_string())),
+    }
+    if let Some(raw) = &op.deleted_at {
+        check(
+            "deleted_at",
+            chrono::DateTime::parse_from_rfc3339(raw)
+                .map(|_| ())
+                .map_err(|error| error.to_string()),
+        );
     }
     if let Some(ts) = &op.timestamp {
         check(

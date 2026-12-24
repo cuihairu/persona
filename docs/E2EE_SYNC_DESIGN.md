@@ -209,6 +209,57 @@ SyncOp {
 }
 ```
 
+### Trash (soft delete) semantics (decided 2026-12-24, EXT-1P-060)
+
+Motivation: persona had no soft delete — `delete_credential` is a hard delete
+(credential row + attachment cascade + history cleanup), and
+`restore_credential_version` only performs a metadata version restore on a
+**live** item (deleted rows carry no `new_state`). Trash is a core interaction
+surface of the parity target (1Password), and without it "accidental delete is
+permanent loss" is a product risk. The decision is **soft delete with a retained
+payload** (not "rebuild from history, metadata outline only"): the latter cannot
+recover the secret itself, which is not a restore at all.
+
+Three-state lifecycle, expressed entirely on the existing LWW with
+**no new adjudication dimension**:
+
+| State   | Local `credentials` row          | oplog entry                                                                                              |
+| ------- | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| live    | `deleted_at IS NULL`             | `put` with `deleted_at = NULL`                                                                            |
+| trashed | `deleted_at = <rfc3339>`         | `put` with the **payload retained** (ciphertext + wrapped item key) and a non-empty `deleted_at`           |
+| purged  | row physically removed (hard)    | `delete` tombstone with an empty payload                                                                  |
+
+- **Soft delete (move to trash)** keeps the local row, marks it `deleted_at`, and
+  pushes a `put` carrying `deleted_at` whose `ciphertext` and `wrapped_item_key`
+  **must both be present** — restore has to reproduce the item byte for byte.
+- **Restore** pushes another `put` with `deleted_at = NULL`; a higher lamport wins
+  LWW and revives the item on **every** device, including ones that never saw the
+  deletion.
+- **Purge** uses the existing `delete` tombstone (keeping LWW revival protection)
+  and additionally removes the local credential row, its attachments and **all
+  locally retained non-tombstone payload rows** for the item, so the ciphertext is
+  unrecoverable; the tombstone still blocks an offline old version from reviving
+  (DR-4).
+- **Read surface**: list, search, suggestions and fill all exclude
+  `deleted_at IS NOT NULL`. The trash listing exposes metadata only
+  (id / name / kind / `deleted_at`) and never secrets.
+- **`deleted_at` never participates in ordering**: adjudication stays
+  `(lamport, device_id)`. `deleted_at` is a state marker inside the payload, in the
+  same "display only" class as `timestamp`.
+- **Backwards compatibility**: an absent `deleted_at` means "live" (older clients,
+  older ops); an older client receiving a `put` with `deleted_at` must not crash —
+  degrading to "looks deleted" is acceptable.
+- **Zero knowledge holds**: the wire gains only two non-secret metadata fields
+  (`deleted_at`, `collection_id`); item content stays in the ciphertext payload.
+  `collection_id` is the organization collection binding used to check the `manage`
+  permission (the requester's own claim is never trusted), matching
+  `org_attachments.collection_id`.
+- **History and audit**: moving to trash, restoring and purging each record one
+  history entry and one audit event, in the same family as deletion.
+- **Hard-deleted legacy items**: items hard-deleted before this shipped retained no
+  payload and are **not recoverable**. Trash covers only deletions made after this
+  change; docs and UI must not imply that historical items can be retrieved.
+
 **Endpoints** (on the existing axum server, `/api/v1/sync/*`, auth = DR-2's SRP
 session token):
 

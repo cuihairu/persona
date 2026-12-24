@@ -882,6 +882,7 @@ mod suggestions;
 mod sync;
 mod sync_connect;
 mod totp;
+mod trash;
 mod update_item;
 
 /// Seed an SSH-key credential (public material only ever leaves the

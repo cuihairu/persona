@@ -58,6 +58,7 @@ impl Materializer {
             {
                 Ok(MaterializeOutcome::Written) => report.written += 1,
                 Ok(MaterializeOutcome::Tombstoned) => report.tombstoned += 1,
+                Ok(MaterializeOutcome::SoftDeleted) => report.soft_deleted += 1,
                 Ok(MaterializeOutcome::SkippedLocalPrimary) => report.skipped_local_primary += 1,
                 Ok(MaterializeOutcome::SkippedUnsupportedKind) => {
                     report.skipped_unsupported_kind += 1
@@ -110,6 +111,7 @@ impl Materializer {
                         &payload.wrapped_item_key,
                         master,
                         group,
+                        primary.deleted_at,
                     )
                     .await
                 }
@@ -192,6 +194,12 @@ impl Materializer {
 
     /// Materializes a put primary into the primary store (rewraps the item key to the local primary key). Public
     /// for reuse by conflict arbitration: adopting a put copy takes the same write path ([`super::resolve`]).
+    ///
+    /// `deleted_at` is the remote Trash marker (DR-11): `Some` means the winning
+    /// put moves the item into Trash (the row keeps its payload so a later
+    /// restore put revives it), `None` means the put revives it — including a
+    /// restore that arrives as a plain put with a higher lamport over an older
+    /// soft-delete op.
     pub async fn materialize_put(
         &self,
         item_id: &Uuid,
@@ -199,6 +207,7 @@ impl Materializer {
         wrapped_item_key: &[u8],
         master: &EncryptionService,
         group: &GroupKey,
+        deleted_at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> Result<MaterializeOutcome> {
         let item_key = unwrap_item_key_with_group(wrapped_item_key, group)?;
         let snapshot = SyncItemSnapshot::open(ciphertext, &item_key)?;
@@ -239,6 +248,10 @@ impl Materializer {
                 row.encrypted_data = encrypted_data;
                 row.wrapped_item_key = Some(wrapped_local);
                 row.touch();
+                match deleted_at {
+                    Some(at) => row.deleted_at = Some(at),
+                    None => row.deleted_at = None,
+                }
                 self.credential_repo.update(&row).await?;
             }
             None => {
@@ -258,10 +271,15 @@ impl Materializer {
                 credential.metadata = snapshot.metadata;
                 credential.is_favorite = snapshot.is_favorite;
                 credential.is_active = snapshot.is_active;
+                credential.deleted_at = deleted_at;
                 self.credential_repo.create(&credential).await?;
             }
         }
-        Ok(MaterializeOutcome::Written)
+        Ok(if deleted_at.is_some() {
+            MaterializeOutcome::SoftDeleted
+        } else {
+            MaterializeOutcome::Written
+        })
     }
 
     /// Materializes a passkey put primary into the primary store. The private-key envelope is carried over

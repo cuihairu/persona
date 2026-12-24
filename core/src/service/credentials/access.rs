@@ -50,7 +50,7 @@ impl PersonaService {
     ) -> Result<bool> {
         let row = sqlx::query(
             "SELECT c.identity_id, c.credential_type, c.is_active AS credential_active, \
-             i.is_active AS identity_active FROM credentials c \
+             c.deleted_at AS deleted_at, i.is_active AS identity_active FROM credentials c \
              JOIN identities i ON i.id = c.identity_id WHERE c.id = ?",
         )
         .bind(credential_id.to_string())
@@ -64,10 +64,14 @@ impl PersonaService {
         let credential_type: String = row.get("credential_type");
         let credential_active: bool = row.get("credential_active");
         let identity_active: bool = row.get("identity_active");
+        // Trashed rows are no longer advertised or usable by the agent (they
+        // leave every normal face); the restore flow clears the marker first.
+        let deleted_at: Option<String> = row.get("deleted_at");
         Ok(credential_identity_id == identity_id.to_string()
             && credential_type == CredentialType::SshKey.to_string()
             && credential_active
-            && identity_active)
+            && identity_active
+            && deleted_at.is_none())
     }
 
     /// Decrypt and get credential data
@@ -103,7 +107,10 @@ impl PersonaService {
             Some(cred) => cred,
             None => return Ok(None),
         };
-        if !credential.is_active {
+        if !credential.is_active || credential.is_deleted() {
+            // A trashed row reads like a missing one: the Trash's restore
+            // path works on the repository row directly, never through the
+            // secret-disclosure faces.
             return Ok(None);
         }
         self.disclose_snapshot(principal, ctx, credential)
@@ -124,6 +131,7 @@ impl PersonaService {
             .await?
             .filter(|c| {
                 c.is_active
+                    && !c.is_deleted()
                     && c.identity_id == identity
                     && c.credential_type == CredentialType::ApiKey
             })
@@ -233,7 +241,9 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
-        if !credential.is_active {
+        if !credential.is_active || credential.is_deleted() {
+            // A trashed row reads as missing to every read face (the Trash
+            // restores it before anything else touches it again).
             return Err(
                 PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
             );
@@ -334,7 +344,9 @@ impl PersonaService {
             .ok_or_else(|| {
                 PersonaError::NotFound(format!("credential {credential_id} not found"))
             })?;
-        if !credential.is_active {
+        if !credential.is_active || credential.is_deleted() {
+            // A trashed row reads as missing to every read face (the Trash
+            // restores it before anything else touches it again).
             return Err(
                 PersonaError::NotFound(format!("credential {credential_id} not found")).into(),
             );

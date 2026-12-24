@@ -84,6 +84,11 @@ pub(super) fn op_to_wire(op: &SyncOp) -> WireOp {
             ciphertext: B64.encode(&p.ciphertext),
             wrapped_item_key: B64.encode(&p.wrapped_item_key),
         }),
+        deleted_at: op.deleted_at.map(|t| t.to_rfc3339()),
+        // Collection RBAC is a server-side routing concern; the local vault
+        // has no collection concept, so nothing to send (the field stays
+        // unset on the wire).
+        collection_id: None,
     }
 }
 
@@ -108,6 +113,15 @@ pub(super) fn op_from_wire(wire: WireOp) -> Option<SyncOp> {
         .timestamp
         .and_then(|t| DateTime::parse_from_rfc3339(&t).ok())
         .map(|t| t.with_timezone(&Utc));
+    // The Trash marker degrades the same way: an unreadable marker means
+    // "active" (never hide the item); a hard tombstone never carries one.
+    let deleted_at = match op {
+        OpType::Put => wire
+            .deleted_at
+            .and_then(|t| DateTime::parse_from_rfc3339(&t).ok())
+            .map(|t| t.with_timezone(&Utc)),
+        OpType::Delete => None,
+    };
     Some(SyncOp {
         op_id,
         item_id,
@@ -117,5 +131,6 @@ pub(super) fn op_from_wire(wire: WireOp) -> Option<SyncOp> {
         device_id,
         timestamp,
         payload,
+        deleted_at,
     })
 }

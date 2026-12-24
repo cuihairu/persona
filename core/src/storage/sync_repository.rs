@@ -195,8 +195,8 @@ impl SyncRepository {
         sqlx::query(
             "INSERT OR IGNORE INTO sync_oplog
                 (op_id, item_id, kind, op, lamport, device_id, timestamp,
-                 ciphertext, wrapped_item_key, origin, push_state)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 ciphertext, wrapped_item_key, origin, push_state, deleted_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(op.op_id.to_string())
         .bind(op.item_id.to_string())
@@ -215,6 +215,7 @@ impl SyncRepository {
         .bind(wrapped_item_key)
         .bind(origin)
         .bind(push_state)
+        .bind(op.deleted_at.map(|t| t.to_rfc3339()))
         .execute(self.db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
@@ -247,7 +248,7 @@ impl SyncRepository {
     pub async fn pending_ops(&self, limit: i64) -> Result<Vec<SyncOp>> {
         let rows = sqlx::query(
             "SELECT op_id, item_id, kind, op, lamport, device_id, timestamp,
-                    ciphertext, wrapped_item_key
+                    ciphertext, wrapped_item_key, deleted_at
              FROM sync_oplog
              WHERE origin = 'local' AND push_state = 'pending'
              ORDER BY lamport, device_id, op_id
@@ -326,7 +327,7 @@ impl SyncRepository {
     pub async fn item_ops(&self, item_id: Uuid) -> Result<Vec<SyncOp>> {
         let rows = sqlx::query(
             "SELECT op_id, item_id, kind, op, lamport, device_id, timestamp,
-                    ciphertext, wrapped_item_key
+                    ciphertext, wrapped_item_key, deleted_at
              FROM sync_oplog WHERE item_id = ?
              ORDER BY lamport, device_id, op_id",
         )
@@ -335,6 +336,21 @@ impl SyncRepository {
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
         rows.iter().map(row_to_op).collect()
+    }
+
+    /// Purge helper (DR-11): physically remove the locally retained payload
+    /// rows of one item while keeping its tombstones. Deleting a `put` op row
+    /// drops the only local copy of its ciphertext (the wrapped item key
+    /// included), so a permanently deleted item is unrecoverable from this
+    /// device; the `delete` tombstones survive and keep blocking an offline
+    /// old version from reviving. Returns the number of rows removed.
+    pub async fn delete_non_tombstone_ops(&self, item_id: Uuid) -> Result<u64> {
+        let result = sqlx::query("DELETE FROM sync_oplog WHERE item_id = ? AND op = 'put'")
+            .bind(item_id.to_string())
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(result.rows_affected())
     }
 
     /// Every item that ever had a write in the oplog (deduplicated, for the
@@ -371,7 +387,7 @@ fn row_to_op(row: &sqlx::sqlite::SqliteRow) -> Result<SyncOp> {
             return Err(PersonaError::Database(
                 "sync_oplog payload columns partially null".to_string(),
             )
-            .into())
+            .into());
         }
     };
     Ok(SyncOp {
@@ -385,7 +401,9 @@ fn row_to_op(row: &sqlx::sqlite::SqliteRow) -> Result<SyncOp> {
             "put" => OpType::Put,
             "delete" => OpType::Delete,
             other => {
-                return Err(PersonaError::Database(format!("unknown sync op type: {other}")).into())
+                return Err(
+                    PersonaError::Database(format!("unknown sync op type: {other}")).into(),
+                );
             }
         },
         lamport: row.get::<i64, _>("lamport") as u64,
@@ -395,6 +413,13 @@ fn row_to_op(row: &sqlx::sqlite::SqliteRow) -> Result<SyncOp> {
             .and_then(|t| DateTime::parse_from_rfc3339(&t).ok())
             .map(|t| t.with_timezone(&Utc)),
         payload,
+        // The Trash marker degrades like `timestamp` on a parse failure: an
+        // unreadable marker means "active" rather than dropping the op or
+        // hiding the item.
+        deleted_at: row
+            .get::<Option<String>, _>("deleted_at")
+            .and_then(|t| DateTime::parse_from_rfc3339(&t).ok())
+            .map(|t| t.with_timezone(&Utc)),
     })
 }
 
@@ -422,6 +447,7 @@ mod tests {
                 ciphertext: vec![tag; 16],
                 wrapped_item_key: vec![tag; 32],
             }),
+            deleted_at: None,
         }
     }
 

@@ -25,6 +25,7 @@ fn sample_put() -> SyncOp {
             ciphertext: vec![1, 2, 3, 4],
             wrapped_item_key: vec![5; 32],
         }),
+        deleted_at: None,
     }
 }
 

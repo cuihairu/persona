@@ -406,6 +406,7 @@ async fn session_backfills_pushes_and_captures() {
             OpType::Put,
             Some(sealed),
             Some(Zeroizing::new(item_key)),
+            None,
         )
         .await;
     let report = session.run_cycle(&master).await.unwrap();

@@ -24,6 +24,7 @@ fn op(device: Uuid, lamport: u64, item: Uuid) -> SyncOp {
             ciphertext: vec![lamport as u8],
             wrapped_item_key: vec![0x5a; 32],
         }),
+        deleted_at: None,
     }
 }
 

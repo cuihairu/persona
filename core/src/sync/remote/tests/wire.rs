@@ -72,3 +72,47 @@ fn kind_to_wire_covers_identity_and_passkey() {
         assert_eq!(back.kind, kind);
     }
 }
+
+#[test]
+fn soft_delete_marker_round_trips_on_put() {
+    let mut op = sample_put();
+    op.deleted_at = Some(
+        chrono::DateTime::parse_from_rfc3339("2026-12-24T08:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc),
+    );
+    assert!(op.is_soft_delete());
+    let wire = op_to_wire(&op);
+    assert_eq!(
+        wire.deleted_at.as_deref(),
+        Some("2026-12-24T08:00:00+00:00"),
+        "the marker must ride the wire as RFC 3339 text"
+    );
+    assert_eq!(wire.collection_id, None, "no collection binding locally");
+    let back = wire_to_op(wire).unwrap();
+    assert_eq!(back, op);
+    assert!(back.is_soft_delete());
+}
+
+#[test]
+fn delete_tombstone_marker_is_ignored_from_the_wire() {
+    // A hard tombstone never carries the marker; even if a malformed remote
+    // row arrives with one, the client strips it rather than preserving a
+    // contradictory shape.
+    let mut wire = op_to_wire(&sample_delete());
+    wire.deleted_at = Some("2026-12-24T08:00:00Z".to_string());
+    let back = op_from_wire(to_in(wire)).unwrap();
+    assert!(back.is_tombstone());
+    assert_eq!(back.deleted_at, None);
+}
+
+#[test]
+fn missing_marker_degrades_to_active() {
+    // Backward compatibility: an op relayed by a client predating soft
+    // delete has no marker, and it reads as active — never hidden.
+    let mut wire = op_to_wire(&sample_put());
+    wire.deleted_at = Some("not-a-date".to_string());
+    let back = op_from_wire(to_in(wire)).unwrap();
+    assert_eq!(back.deleted_at, None, "bad marker degrades to active");
+    assert!(!back.is_soft_delete());
+}

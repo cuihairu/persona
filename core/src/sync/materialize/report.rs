@@ -7,6 +7,9 @@ pub enum MaterializeOutcome {
     Written,
     /// A remote tombstone was applied (the local row was deleted, or it never existed).
     Tombstoned,
+    /// A remote soft-delete put was applied: the row was written and marked
+    /// deleted (DR-11 — the payload is retained so a restore can revive it).
+    SoftDeleted,
     /// The primary is a local op — the primary store is already the source of truth, nothing to materialize.
     SkippedLocalPrimary,
     /// The identity referenced by the snapshot is not available locally yet (Identity sync lands in a later
@@ -23,6 +26,9 @@ pub enum MaterializeOutcome {
 pub struct MaterializeReport {
     pub written: usize,
     pub tombstoned: usize,
+    /// Remote puts that carried the Trash marker (the row was written and
+    /// marked deleted, not removed).
+    pub soft_deleted: usize,
     pub skipped_local_primary: usize,
     pub skipped_unsupported_kind: usize,
     pub no_primary: usize,

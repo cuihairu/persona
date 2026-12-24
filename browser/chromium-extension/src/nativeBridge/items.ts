@@ -237,6 +237,88 @@ export async function setFavorite(
     );
 }
 
+// ============ Trash rail (bridge protocol v12, EXT-1P-066/067) ============
+
+/** One metadata row of the Trash listing. No secret material — the restored
+ * content comes back from the encrypted item row only, via restore_trashed. */
+export interface DeletedItem {
+    item_id: string;
+    name: string;
+    /** Lowercase wire kind, same convention as ListItem. */
+    credential_type: string;
+    /** RFC3339 soft-delete time — when the item moved to the Trash. */
+    deleted_at: string;
+    /** RFC3339 last-modification timestamp of the item itself. */
+    updated_at: string;
+}
+
+export interface ListDeletedResponsePayload {
+    items: DeletedItem[];
+    /** Full filtered count, even when the reply stopped at the host cap. */
+    total: number;
+    truncated: boolean;
+}
+
+/**
+ * List the active identity's trashed items (metadata only) straight from the
+ * local vault — the Trash rail face. Session-gated, not gesture-gated (same
+ * class as list_items); a locked vault refuses.
+ */
+export async function listDeleted(
+    query?: string,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<ListDeletedResponsePayload>> {
+    return sendAuthedNativeMessage<ListDeletedResponsePayload>(
+        'list_deleted',
+        { query },
+        host
+    );
+}
+
+export interface RestoreTrashedResponsePayload {
+    item_id: string;
+    restored: boolean;
+}
+
+/**
+ * Revive one trashed item (EXT-1P-067). The native side clears the Trash
+ * marker and emits a higher-lamport restore op, so the item comes back on
+ * every device. Gesture-gated like set_favorite — restoring is a write.
+ * A second restore of the same id fails with `not_in_trash`.
+ */
+export async function restoreTrashed(
+    itemId: string,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<RestoreTrashedResponsePayload>> {
+    return sendAuthedNativeMessage<RestoreTrashedResponsePayload>(
+        'restore_trashed',
+        { item_id: itemId, user_gesture: true },
+        host
+    );
+}
+
+export interface PurgeTrashedResponsePayload {
+    item_id: string;
+    purged: boolean;
+}
+
+/**
+ * Permanently delete one trashed item. The native side removes the row, its
+ * attachments and the retained ciphertext, and emits a hard tombstone so an
+ * offline old version cannot revive it — this is irreversible, which is why
+ * the popup confirms first and the host still gesture-gates the call.
+ */
+export async function purgeTrashed(
+    itemId: string,
+    host = defaultNativeHost()
+): Promise<NativeBridgeResponse<PurgeTrashedResponsePayload>> {
+    return sendAuthedNativeMessage<PurgeTrashedResponsePayload>(
+        'purge_trashed',
+        { item_id: itemId, user_gesture: true },
+        host
+    );
+}
+
 // ============ Vault write path (bridge protocol v4) ============
 
 /**

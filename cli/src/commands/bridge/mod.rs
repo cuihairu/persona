@@ -49,6 +49,7 @@ mod status;
 mod sync;
 mod sync_connect;
 mod totp;
+mod trash;
 mod vault_fill;
 
 use self::account::*;
@@ -172,6 +173,18 @@ async fn handle_request(
                 serde_json::from_value(req.payload).context("invalid payload for list_items")?;
             list::run_list_items(db_path, req.request_id, parsed.query).await
         }
+        // Trash rail (protocol v12, EXT-1P-066/067): metadata-only listing is
+        // a vault read (session-gated, locked-gated like list_items); restore
+        // and purge are vault writes (session + gesture-gated like
+        // set_favorite — the destructive path must be an explicit user action).
+        "list_deleted" => {
+            require_authenticated_session(state_dir, &req)?;
+            let parsed: ListDeletedPayload =
+                serde_json::from_value(req.payload).context("invalid payload for list_deleted")?;
+            trash::run_list_deleted(db_path, req.request_id, parsed.query).await
+        }
+        "restore_trashed" => trash::handle_restore_trashed(db_path, state_dir, req).await,
+        "purge_trashed" => trash::handle_purge_trashed(db_path, state_dir, req).await,
         "save_credential" => {
             require_authenticated_session(state_dir, &req)?;
             let parsed: SaveCredentialPayload = serde_json::from_value(req.payload)

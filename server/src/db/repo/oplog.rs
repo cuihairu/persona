@@ -13,6 +13,14 @@ pub struct NewOp<'a> {
     pub timestamp: Option<&'a str>,
     pub ciphertext: Option<Vec<u8>>,
     pub wrapped_item_key: Option<Vec<u8>>,
+    /// ORG-004 / DR-11 Trash marker (RFC 3339 text): `Some` only on the `put`
+    /// ops that soft-delete an item while retaining its ciphertext, so the
+    /// marker can round-trip to every other device. Never participates in the
+    /// `(seq, op_id)` relay order — the relay only stores and forwards.
+    pub deleted_at: Option<&'a str>,
+    /// Organization collection binding (UUID text): the server-side RBAC
+    /// scope of the item, carried as opaque routing metadata (never content).
+    pub collection_id: Option<&'a str>,
 }
 
 pub struct OplogRepository;
@@ -27,8 +35,8 @@ impl OplogRepository {
     ) -> Result<u64, sqlx::Error> {
         let sql = db.dialect().insert_do_nothing_stmt(
             "sync_oplog",
-            "op_id, item_id, kind, op, lamport, device_id, timestamp, ciphertext, wrapped_item_key, vault_type, vault_id",
-            "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
+            "op_id, item_id, kind, op, lamport, device_id, timestamp, ciphertext, wrapped_item_key, deleted_at, collection_id, vault_type, vault_id",
+            "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
             "op_id",
         );
         let result = db
@@ -42,6 +50,8 @@ impl OplogRepository {
             .bind(op.timestamp)
             .bind(op.ciphertext.as_deref())
             .bind(op.wrapped_item_key.as_deref())
+            .bind(op.deleted_at)
+            .bind(op.collection_id)
             .bind(&vault.vault_type)
             .bind(&vault.vault_id)
             .execute(db.pool())
@@ -67,8 +77,8 @@ impl OplogRepository {
         cursor: Option<(i64, &str)>,
         limit: u32,
     ) -> Result<Vec<AnyRow>, sqlx::Error> {
-        const COLUMNS: &str =
-            "seq, op_id, item_id, kind, op, lamport, device_id, timestamp, ciphertext, wrapped_item_key";
+        const COLUMNS: &str = "seq, op_id, item_id, kind, op, lamport, device_id, timestamp, \
+             ciphertext, wrapped_item_key, deleted_at, collection_id";
         let query = if db.engine() == DbEngine::MySql {
             let sql = format!(
                 "SELECT {COLUMNS} FROM sync_oplog \

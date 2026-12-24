@@ -101,7 +101,7 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
   "payload": {
     "extension_id": "abcdefghijklmnopabcdefghijklmnop",
     "extension_version": "1.0.0",
-    "protocol_version": 11,
+    "protocol_version": 12,
     "client_instance_id": "uuid-v4"
   }
 }
@@ -115,7 +115,7 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
   "ok": true,
   "payload": {
     "server_version": "0.1.0",
-    "protocol_version": 11,
+    "protocol_version": 12,
     "capabilities": [
       "status",
       "pairing_request",
@@ -164,7 +164,7 @@ Persona Native Messaging 桥（Bridge）协议用于浏览器扩展与本地 CLI
 ```
 
 > 备注：当已经完成配对时，`pairing_required=false` 且会返回 `session_id`（短期会话，默认 24h）。
-> 服务器回自身支持的 `protocol_version`（当前 11，见 `cli/src/commands/bridge/mod.rs` hello 负载）；声明旧版本的扩展对不认识的新消息
+> 服务器回自身支持的 `protocol_version`（当前 12，见 `cli/src/commands/bridge/mod.rs` hello 负载）；声明旧版本的扩展对不认识的新消息
 > 会得到 `unknown_type`，向后兼容。
 > `connect_available` / `connect_port`：本机 desktop/CLI Connect server 的探测
 > 结果（读 `~/.persona/connect.port` 并探活 `/api/v1/connect/health`，可用 `PERSONA_CONNECT_PORT`
@@ -1057,6 +1057,70 @@ popup 的本地保险库面：活动身份条目的仅元数据行，直接出�
   分页推迟到真实库撞顶再做。
 - 审计：`bridge_list_items`（元数据级，无秘密暴露）。
 
+### 23. list_deleted / restore_trashed / purge_trashed - 回收站栏（协议 v12）
+
+弹窗回收站面（EXT-1P-066/067）：活动身份软删条目的仅元数据列表、恢复与永久删除。
+
+软删语义（ORG-004 / DR-11）：移入回收站保留凭证行与其加密载荷，恢复按字节级还原条目；
+全部正常读取面（列表 / 搜索 / 建议 / 填充）排除标记行。同步 op 为保留载荷且带
+`deleted_at` 的 `put`，后续更高 lamport 的无标记 `put` 可在每台设备恢复条目——
+包括从未见过删除的设备。purge 写入硬墓碑（`op: delete`）并物理删除行、附件与
+保留载荷，使密文不可恢复，墓碑继续阻止离线旧版本复活。
+
+`list_deleted` 会话鉴权、无手势门（与 `list_items` 同级）；锁定库拒绝（`locked:`）。
+行仅载元数据——还原内容只从设备上的加密条目行回来，绝不跨此消息。
+
+**请求：**
+
+```json
+{
+  "type": "list_deleted",
+  "payload": { "query": "github" }
+}
+```
+
+**响应：** `list_deleted_response`
+
+```json
+{
+  "type": "list_deleted_response",
+  "ok": true,
+  "payload": {
+    "items": [
+      {
+        "item_id": "uuid",
+        "name": "GitHub",
+        "credential_type": "password",
+        "deleted_at": "2026-12-20T10:15:00Z",
+        "updated_at": "2026-12-19T08:00:00Z"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  }
+}
+```
+
+`restore_trashed` / `purge_trashed` 为写路径：会话 + 用户手势门（与 `set_favorite` 同级），
+且条目须属活动身份（否则 `wrong_identity:`）。
+
+**请求：**
+
+```json
+{
+  "type": "restore_trashed",
+  "payload": { "item_id": "uuid", "user_gesture": true }
+}
+```
+
+**响应：** `restore_trashed_response` `{ "item_id": "...", "restored": true }`，
+`purge_trashed_response` `{ "item_id": "...", "purged": true }`。
+
+- 幂等：同一 id 的重复 `restore_trashed` / `purge_trashed` 以 `not_in_trash:` 拒绝，
+  而非重复写；响应字段记录成功那次调用的结果。
+- 圈定活动身份；无活动身份时列出全库回收站。
+- 回收站列表是唯一包含软删行的列表——`list_items` 与建议/填充面排除它们。
+
 ## 安全机制
 
 ### Origin 绑定
@@ -1344,6 +1408,7 @@ manifest 文件内容示例：
 | 9        | 0.1.0+   | v8 全部 + get_item_detail（popup 详情面：分种类详情块，含卡片/身份/安全笔记/API key/SSH key）                                                               |
 | 10       | 0.1.0+   | v9 全部 + update_item（popup 编辑面，按种类保并块）+ create_item（popup 新建面，任意库种类）                                                                |
 | 11       | 0.1.0+   | v10 全部 + list_items（popup 本地库面：无需 Connect server 的仅元数据列表，§22）                                                                            |
+| 12       | 0.1.0+   | v11 全部 + list_deleted / restore_trashed / purge_trashed（popup 回收站栏：软删列表、恢复、永久删除，§23）                                                     |
 
 > v2 起未改变帧格式与 HMAC 签名规则，只是新增消息类型并升级 `protocol_version`；旧扩展对桥接发送的未知消息仍会得到 `unknown_type`，向后兼容。
 

@@ -38,6 +38,10 @@ export interface WireOp {
     /** rfc3339 string forwarded verbatim by the server, display only. */
     timestamp?: string | null;
     payload?: WirePayload | null;
+    /** DR-11 / ORG-004 soft-delete marker (RFC 3339) on retained-payload `put` ops. */
+    deleted_at?: string | null;
+    /** Organization collection UUID binding for Trash `manage` RBAC. */
+    collection_id?: string | null;
 }
 
 export interface PullResponse {

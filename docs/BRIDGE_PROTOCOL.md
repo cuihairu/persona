@@ -102,7 +102,7 @@ Initializes the session and retrieves the server's capabilities.
   "payload": {
     "extension_id": "abcdefghijklmnopabcdefghijklmnop",
     "extension_version": "1.0.0",
-    "protocol_version": 11,
+    "protocol_version": 12,
     "client_instance_id": "uuid-v4"
   }
 }
@@ -116,7 +116,7 @@ Initializes the session and retrieves the server's capabilities.
   "ok": true,
   "payload": {
     "server_version": "0.1.0",
-    "protocol_version": 11,
+    "protocol_version": 12,
     "capabilities": [
       "status",
       "pairing_request",
@@ -165,7 +165,7 @@ Initializes the session and retrieves the server's capabilities.
 ```
 
 > Note: when pairing is already complete, `pairing_required=false` and a `session_id` is returned (short-lived session, 24h by default).
-> The server returns its own supported `protocol_version` (currently 11; see the hello payload in `cli/src/commands/bridge/mod.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
+> The server returns its own supported `protocol_version` (currently 12; see the hello payload in `cli/src/commands/bridge/mod.rs`). An extension that declares an older version receives `unknown_type` for message types it does not recognize, so older extensions keep working.
 > `connect_available` / `connect_port`: the probe result for the local desktop/CLI Connect server (reads `~/.persona/connect.port` and pings `/api/v1/connect/health`, overridable via `PERSONA_CONNECT_PORT`), used for unlock integration; `false` / `null` when no server is running.
 
 ### 2. pairing_request - Request a pairing code
@@ -1301,6 +1301,81 @@ ever rides a row — passwords/TOTP codes stay behind `copy` / `get_totp` /
   navigation; pagination stays deferred until a real vault hits the cap.
 - Audit: `bridge_list_items` (metadata class, no secret exposure).
 
+### 30. list_deleted / restore_trashed / purge_trashed - Trash rail (protocol v12)
+
+The popup's Trash face (EXT-1P-066/067): the metadata-only listing of the
+active identity's soft-deleted items, the restore, and the permanent purge.
+
+Soft-delete semantics (ORG-004 / DR-11): moving an item to the Trash keeps
+the credential row and its encrypted payload so a restore revives the item
+byte-for-byte; every normal read face (list / search / suggestions / fill)
+excludes the marker rows. The sync op is a `put` that retains the payload and
+carries `deleted_at`, so a later plain `put` (higher lamport, no marker)
+revives the item on every device — including devices that never saw the
+deletion. A purge emits the hard tombstone (`op: delete`) and physically
+removes the row, its attachments and the retained payload, so the ciphertext
+is unrecoverable and the tombstone keeps blocking an offline old version.
+
+`list_deleted` is session-authenticated and not gesture-gated (same class as
+`list_items`); a locked vault refuses (`locked:`). Rows carry metadata only —
+the restored content comes back from the encrypted item row on the device,
+never across this message.
+
+**Request:**
+
+```json
+{
+  "type": "list_deleted",
+  "payload": { "query": "github" }
+}
+```
+
+**Response:** `list_deleted_response`
+
+```json
+{
+  "type": "list_deleted_response",
+  "ok": true,
+  "payload": {
+    "items": [
+      {
+        "item_id": "uuid",
+        "name": "GitHub",
+        "credential_type": "password",
+        "deleted_at": "2026-12-20T10:15:00Z",
+        "updated_at": "2026-12-19T08:00:00Z"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  }
+}
+```
+
+`restore_trashed` and `purge_trashed` are the write path: session + user
+gesture gated (same class as `set_favorite`), and the item must belong to the
+active identity (`wrong_identity:` otherwise).
+
+**Request:**
+
+```json
+{
+  "type": "restore_trashed",
+  "payload": { "item_id": "uuid", "user_gesture": true }
+}
+```
+
+**Responses:** `restore_trashed_response` `{ "item_id": "...", "restored": true }`,
+`purge_trashed_response` `{ "item_id": "...", "purged": true }`.
+
+- Idempotence: a second `restore_trashed` / `purge_trashed` of the same id
+  fails with `not_in_trash:` instead of a double write; the response fields
+  report the outcome of the call that succeeded.
+- Scoped to the active identity; with no active identity the whole vault's
+  Trash is listed.
+- The Trash listing is the only listing that includes soft-deleted rows —
+  `list_items` and the suggestion/fill faces keep them out.
+
 ## Security Mechanisms
 
 ### Origin binding
@@ -1597,6 +1672,7 @@ Example manifest file contents:
 | 9                | 0.1.0+      | everything in v8 + get_item_detail (popup detail face: per-kind detail blocks incl. card/identity/secure note/api key/ssh key)                                                                                                 |
 | 10               | 0.1.0+      | everything in v9 + update_item (popup edit face, per-kind keep-merge data blocks) + create_item (popup create face for any vault kind)                                                                                         |
 | 11               | 0.1.0+      | everything in v10 + list_items (popup local vault face: metadata-only listing that works without a Connect server, §29)                                                                                                        |
+| 12               | 0.1.0+      | everything in v11 + list_deleted / restore_trashed / purge_trashed (popup Trash rail: soft-delete listing, restore, permanent purge, §30)                                                                                      |
 
 > From v2 onward the frame format and the HMAC signing rules are unchanged; only new message types were added and `protocol_version` was bumped. Older extensions still get `unknown_type` for messages the bridge does not know, so compatibility is preserved. A bridge whose version trails the extension's answers `unknown_type` for the newer message types — pairing still succeeds (hello/pairing are stable since v1), so the visible symptom is "paired but generation/save/detail all error". Diagnose with the table above; the fix is a current CLI, not an extension downgrade.
 

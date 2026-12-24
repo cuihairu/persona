@@ -442,6 +442,7 @@ mod tests {
                 ciphertext: sample().seal(item_key).unwrap(),
                 wrapped_item_key: crate::sync::keys::wrap_item_key_with_group(item_key, group),
             }),
+            deleted_at: None,
         }
     }
 
@@ -542,6 +543,7 @@ mod tests {
                         &item_key, &group,
                     ),
                 }),
+                deleted_at: None,
             }],
         };
         let stored = payload.seal(&group).unwrap();

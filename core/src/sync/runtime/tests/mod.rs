@@ -173,6 +173,7 @@ fn conflict_put_op(
             ciphertext: snap.seal(&item_key).unwrap(),
             wrapped_item_key: wrap_item_key_with_group(&item_key, group),
         }),
+        deleted_at: None,
     }
 }
 
@@ -186,6 +187,7 @@ fn conflict_delete_op(item_id: Uuid, device_id: Uuid, lamport: u64) -> SyncOp {
         device_id,
         timestamp: Some(TestUtc::now()),
         payload: None,
+        deleted_at: None,
     }
 }
 

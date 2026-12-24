@@ -37,6 +37,7 @@ fn put_op(
             ciphertext: snapshot.seal(&item_key).unwrap(),
             wrapped_item_key: wrap_item_key_with_group(&item_key, group),
         }),
+        deleted_at: None,
     }
 }
 
@@ -50,6 +51,7 @@ fn delete_op(item_id: Uuid, device_id: Uuid, lamport: u64) -> SyncOp {
         device_id,
         timestamp: Some(Utc::now()),
         payload: None,
+        deleted_at: None,
     }
 }
 
@@ -88,6 +90,7 @@ fn passkey_put_op(
             ciphertext: snapshot.seal(item_key).unwrap(),
             wrapped_item_key: wrap_item_key_with_group(item_key, group),
         }),
+        deleted_at: None,
     }
 }
 

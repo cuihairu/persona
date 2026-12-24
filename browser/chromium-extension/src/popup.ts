@@ -7,6 +7,7 @@ import { setupNewItem } from './popup/newItem.js';
 import { setupSettings } from './popup/settings.js';
 import { setupShell } from './popup/shell.js';
 import { setupSuggestions } from './popup/suggestions.js';
+import { setupTrash } from './popup/trash.js';
 import { setupVaultDetail } from './popup/vaultDetail.js';
 import { setupVaultList } from './popup/vaultList.js';
 import { setupVaultSync } from './popup/vaultSync.js';
@@ -54,6 +55,7 @@ const detail = setupVaultDetail({
 });
 const account = setupAccount();
 const watchtower = setupWatchtower({ showDetail: detail.showDetail });
+const trash = setupTrash();
 const settings = setupSettings({
     statusEl: connection.statusEl,
     refreshStoredStatus: connection.refreshStoredStatus,
@@ -70,4 +72,5 @@ document.addEventListener('DOMContentLoaded', () => {
     void sync.initCloudVault().catch(() => null);
     void account.refreshAccountStatus().catch(() => null);
     void watchtower.refreshWatchtower().catch(() => null);
+    void trash.refresh().catch(() => null);
 });

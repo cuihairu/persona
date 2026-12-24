@@ -158,7 +158,7 @@ export async function hello(host = defaultNativeHost()): Promise<NativeBridgeRes
         payload: {
             extension_id: extensionGlobal().runtime.id,
             extension_version: extensionGlobal().runtime.getManifest().version,
-            protocol_version: 11,
+            protocol_version: 12,
             client_instance_id: state.clientInstanceId
         }
     }, host);

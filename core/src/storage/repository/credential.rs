@@ -6,6 +6,7 @@ use crate::models::{Credential, CredentialType, SecurityLevel};
 use crate::storage::Database;
 use crate::{PersonaError, Result};
 use async_trait::async_trait;
+use sqlx::AssertSqlSafe;
 use sqlx::Row;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -14,6 +15,17 @@ use uuid::Uuid;
 pub struct CredentialRepository {
     db: Database,
 }
+
+/// The full row shape every listing / detail read selects (migration 027 added
+/// `deleted_at`, the Trash marker).
+const CREDENTIAL_COLUMNS: &str = "id, identity_id, name, credential_type, security_level, url, \
+    username, encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at, \
+    last_accessed, is_active, is_favorite, deleted_at";
+
+/// Active rows only (the normal read faces). Soft-deleted (`deleted_at IS NOT
+/// NULL`) rows are the Trash's; they are listed by [`Self::list_deleted`]
+/// instead and never leak into list / search / fill.
+const ACTIVE_ONLY: &str = " AND deleted_at IS NULL";
 
 impl CredentialRepository {
     pub fn new(db: Database) -> Self {
@@ -62,17 +74,31 @@ impl CredentialRepository {
         Ok(result.rows_affected() == 1)
     }
 
-    /// Find credentials by identity
+    /// Find credentials by identity (active rows only; the Trash's rows are
+    /// excluded — they come back through [`Self::list_deleted`]).
     pub async fn find_by_identity(&self, identity_id: &Uuid) -> Result<Vec<Credential>> {
-        let rows = sqlx::query(
-            r#"
-            SELECT id, identity_id, name, credential_type, security_level, url, username,
-                   encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials WHERE identity_id = ? ORDER BY created_at DESC
-            "#,
-        )
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {CREDENTIAL_COLUMNS} FROM credentials \
+             WHERE identity_id = ?{ACTIVE_ONLY} ORDER BY created_at DESC"
+        )))
         .bind(identity_id.to_string())
+        .fetch_all(self.db.pool())
+        .await
+        .map_err(|e| PersonaError::Database(e.to_string()))?;
+
+        let mut credentials = Vec::new();
+        for row in rows {
+            credentials.push(self.row_to_credential(row)?);
+        }
+        Ok(credentials)
+    }
+
+    /// The Trash listing: soft-deleted rows only, most recently trashed first.
+    pub async fn list_deleted(&self) -> Result<Vec<Credential>> {
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {CREDENTIAL_COLUMNS} FROM credentials \
+             WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
+        )))
         .fetch_all(self.db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
@@ -86,14 +112,9 @@ impl CredentialRepository {
 
     /// Full-table listing (for sync backfill: credentials present in the main database but absent from the oplog are poured into the oplog)
     pub async fn list_all(&self) -> Result<Vec<Credential>> {
-        let rows = sqlx::query(
-            r#"
-            SELECT id, identity_id, name, credential_type, security_level, url, username,
-                   encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials ORDER BY created_at DESC
-            "#,
-        )
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {CREDENTIAL_COLUMNS} FROM credentials WHERE deleted_at IS NULL ORDER BY created_at DESC"
+        )))
         .fetch_all(self.db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
@@ -107,14 +128,10 @@ impl CredentialRepository {
 
     /// Find credentials by type
     pub async fn find_by_type(&self, credential_type: &CredentialType) -> Result<Vec<Credential>> {
-        let rows = sqlx::query(
-            r#"
-            SELECT id, identity_id, name, credential_type, security_level, url, username,
-                   encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials WHERE credential_type = ? ORDER BY created_at DESC
-            "#,
-        )
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {CREDENTIAL_COLUMNS} FROM credentials \
+             WHERE credential_type = ?{ACTIVE_ONLY} ORDER BY created_at DESC"
+        )))
         .bind(credential_type.to_string())
         .fetch_all(self.db.pool())
         .await
@@ -131,16 +148,11 @@ impl CredentialRepository {
     /// per SQLite LIKE). NULL columns simply never match.
     pub async fn search_by_fields(&self, query: &str) -> Result<Vec<Credential>> {
         let search_query = format!("%{}%", query);
-        let rows = sqlx::query(
-            r#"
-            SELECT id, identity_id, name, credential_type, security_level, url, username,
-                   encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials
-            WHERE (name LIKE ? OR username LIKE ? OR url LIKE ?) AND is_active = 1
-            ORDER BY created_at DESC
-            "#,
-        )
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {CREDENTIAL_COLUMNS} FROM credentials \
+             WHERE (name LIKE ? OR username LIKE ? OR url LIKE ?) AND is_active = 1{ACTIVE_ONLY} \
+             ORDER BY created_at DESC"
+        )))
         .bind(&search_query)
         .bind(&search_query)
         .bind(&search_query)
@@ -157,14 +169,10 @@ impl CredentialRepository {
 
     /// Get favorite credentials
     pub async fn find_favorites(&self) -> Result<Vec<Credential>> {
-        let rows = sqlx::query(
-            r#"
-            SELECT id, identity_id, name, credential_type, security_level, url, username,
-                   encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials WHERE is_favorite = 1 AND is_active = 1 ORDER BY created_at DESC
-            "#,
-        )
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {CREDENTIAL_COLUMNS} FROM credentials \
+             WHERE is_favorite = 1 AND is_active = 1{ACTIVE_ONLY} ORDER BY created_at DESC"
+        )))
         .fetch_all(self.db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
@@ -174,6 +182,30 @@ impl CredentialRepository {
             credentials.push(self.row_to_credential(row)?);
         }
         Ok(credentials)
+    }
+
+    /// Soft-delete (Trash): set the marker, keep the row and its payload. The
+    /// marker only moves (no metadata rewrite, no touch of `updated_at`) — a
+    /// trash operation is a state flip, not an edit.
+    pub async fn mark_deleted(&self, id: &Uuid, deleted_at: &str) -> Result<bool> {
+        let result = sqlx::query("UPDATE credentials SET deleted_at = ? WHERE id = ?")
+            .bind(deleted_at)
+            .bind(id.to_string())
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Restore out of the Trash: clear the marker. Idempotent — a second
+    /// restore of an active row is a no-op (`rows_affected` may be 0).
+    pub async fn clear_deleted(&self, id: &Uuid) -> Result<bool> {
+        let result = sqlx::query("UPDATE credentials SET deleted_at = NULL WHERE id = ?")
+            .bind(id.to_string())
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| PersonaError::Database(e.to_string()))?;
+        Ok(result.rows_affected() > 0)
     }
 
     fn row_to_credential(&self, row: sqlx::sqlite::SqliteRow) -> Result<Credential> {
@@ -238,6 +270,14 @@ impl CredentialRepository {
 
         let wrapped_item_key: Option<Vec<u8>> = row.get("wrapped_item_key");
 
+        // Trash marker (migration 027): a present-but-unparsable timestamp
+        // degrades to `None` (active) rather than failing the read — the row
+        // is never silently hidden from the vault.
+        let deleted_at: Option<chrono::DateTime<chrono::Utc>> = row
+            .get::<Option<String>, _>("deleted_at")
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok())
+            .map(|dt| dt.with_timezone(&chrono::Utc));
+
         Ok(Credential {
             id,
             identity_id,
@@ -256,6 +296,7 @@ impl CredentialRepository {
             last_accessed,
             is_active: row.get("is_active"),
             is_favorite: row.get("is_favorite"),
+            deleted_at,
         })
     }
 }
@@ -274,8 +315,8 @@ impl Repository<Credential> for CredentialRepository {
             INSERT INTO credentials (
                 id, identity_id, name, credential_type, security_level, url, username,
                 encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                last_accessed, is_active, is_favorite
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                last_accessed, is_active, is_favorite, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(credential.id.to_string())
@@ -295,6 +336,7 @@ impl Repository<Credential> for CredentialRepository {
         .bind(credential.last_accessed.map(|dt| dt.to_rfc3339()))
         .bind(credential.is_active)
         .bind(credential.is_favorite)
+        .bind(credential.deleted_at.map(|dt| dt.to_rfc3339()))
         .execute(self.db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
@@ -303,14 +345,9 @@ impl Repository<Credential> for CredentialRepository {
     }
 
     async fn find_by_id(&self, id: &Uuid) -> Result<Option<Credential>> {
-        let row = sqlx::query(
-            r#"
-            SELECT id, identity_id, name, credential_type, security_level, url, username,
-                   encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials WHERE id = ?
-            "#,
-        )
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {CREDENTIAL_COLUMNS} FROM credentials WHERE id = ?"
+        )))
         .bind(id.to_string())
         .fetch_optional(self.db.pool())
         .await
@@ -323,14 +360,9 @@ impl Repository<Credential> for CredentialRepository {
     }
 
     async fn find_all(&self) -> Result<Vec<Credential>> {
-        let rows = sqlx::query(
-            r#"
-            SELECT id, identity_id, name, credential_type, security_level, url, username,
-                   encrypted_data, wrapped_item_key, notes, tags, metadata, created_at, updated_at,
-                   last_accessed, is_active, is_favorite
-            FROM credentials ORDER BY created_at DESC
-            "#,
-        )
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {CREDENTIAL_COLUMNS} FROM credentials WHERE deleted_at IS NULL ORDER BY created_at DESC"
+        )))
         .fetch_all(self.db.pool())
         .await
         .map_err(|e| PersonaError::Database(e.to_string()))?;
@@ -354,7 +386,7 @@ impl Repository<Credential> for CredentialRepository {
             UPDATE credentials SET
                 identity_id = ?, name = ?, credential_type = ?, security_level = ?, url = ?,
                 username = ?, encrypted_data = ?, wrapped_item_key = ?, notes = ?, tags = ?, metadata = ?,
-                updated_at = ?, last_accessed = ?, is_active = ?, is_favorite = ?
+                updated_at = ?, last_accessed = ?, is_active = ?, is_favorite = ?, deleted_at = ?
             WHERE id = ?
             "#
         )
@@ -373,6 +405,7 @@ impl Repository<Credential> for CredentialRepository {
         .bind(credential.last_accessed.map(|dt| dt.to_rfc3339()))
         .bind(credential.is_active)
         .bind(credential.is_favorite)
+        .bind(credential.deleted_at.map(|dt| dt.to_rfc3339()))
         .bind(credential.id.to_string())
         .execute(self.db.pool())
         .await

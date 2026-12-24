@@ -135,6 +135,23 @@ impl<R: SyncRemote> SyncEngine<R> {
         op: OpType,
         payload: Option<SyncPayload>,
     ) -> Result<SyncOp> {
+        self.record_local_change_with_deleted_at(item_id, kind, op, payload, None)
+            .await
+    }
+
+    /// [`Self::record_local_change`] plus the Trash marker (DR-11): a
+    /// soft-delete `put` keeps its payload and carries `deleted_at`; active
+    /// puts and hard tombstones come through the base method with `None`.
+    /// The marker is transport metadata only — the clock attribution and the
+    /// (lamport, device_id) ordering below are untouched by it.
+    pub async fn record_local_change_with_deleted_at(
+        &self,
+        item_id: Uuid,
+        kind: ItemKind,
+        op: OpType,
+        payload: Option<SyncPayload>,
+        deleted_at: Option<chrono::DateTime<Utc>>,
+    ) -> Result<SyncOp> {
         let lamport = self.repo.get_state().await?.local_lamport + 1;
         let sync_op = SyncOp {
             op_id: Uuid::new_v4(),
@@ -145,6 +162,7 @@ impl<R: SyncRemote> SyncEngine<R> {
             device_id: self.device_id,
             timestamp: Some(Utc::now()),
             payload,
+            deleted_at,
         };
         // Bump the clock before queueing: a crash in between leaves a
         // "clock advanced but op lost" gap — harmless (lamport only needs a

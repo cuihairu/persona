@@ -139,6 +139,7 @@ async fn local_put(
             OpType::Put,
             Some(snap.seal(&item_key).unwrap()),
             Some(Zeroizing::new(item_key)),
+            None,
         )
         .await;
 }
@@ -643,6 +644,7 @@ async fn passkey_put_and_delete_sync_between_devices() {
             OpType::Put,
             Some(snap.seal(&item_key).unwrap()),
             Some(Zeroizing::new(item_key)),
+            None,
         )
         .await;
     let report = session_a.run_cycle(&a.master).await.unwrap();
@@ -672,7 +674,7 @@ async fn passkey_put_and_delete_sync_between_devices() {
     // A deletes → tombstone → B's main-store row disappears
     session_a
         .capture()
-        .capture(item_id, ItemKind::Passkey, OpType::Delete, None, None)
+        .capture(item_id, ItemKind::Passkey, OpType::Delete, None, None, None)
         .await;
     let report = session_a.run_cycle(&a.master).await.unwrap();
     assert_eq!(report.pushed, 1, "tombstone should push to the server");

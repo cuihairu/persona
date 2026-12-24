@@ -890,3 +890,94 @@ pub(super) struct ListItemsResponse {
     /// intended large-vault navigation.
     pub(super) truncated: bool,
 }
+
+/// `list_deleted` request (protocol v12): the Trash rail's metadata listing.
+/// Same shape as [`ListItemsPayload`] so the popup's search box can drive
+/// both faces with one input.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListDeletedPayload {
+    /// Case-insensitive substring filter over name + username; absent or
+    /// blank = all trashed items.
+    #[serde(default)]
+    pub(super) query: Option<String>,
+}
+
+/// One row of the Trash listing (protocol v12). Deliberately the narrowest
+/// useful metadata set — item id, name, kind and the two timestamps — with
+/// **no** secret material: the restored content comes back from the encrypted
+/// item row on this device only when `restore_trashed` is asked for it, and
+/// neither face here ever touches `encrypted_data` or the wrapped item key.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListDeletedEntry {
+    pub(super) item_id: String,
+    pub(super) name: String,
+    /// Lowercase wire kind, same convention as [`ListItemEntry`].
+    pub(super) credential_type: String,
+    /// RFC3339 soft-delete time — when the item moved to the Trash. Always
+    /// present in practice (a row only reaches the Trash listing with the
+    /// marker set); the field is a string so an absent marker degrades to the
+    /// last modification rather than dropping the row.
+    pub(super) deleted_at: String,
+    /// RFC3339 last-modification timestamp of the item itself (before it was
+    /// trashed) — the "restorable state" the rail shows.
+    pub(super) updated_at: String,
+}
+
+/// Reply for `list_deleted`. Same `total`/`truncated` contract as
+/// [`ListItemsResponse`].
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct ListDeletedResponse {
+    pub(super) items: Vec<ListDeletedEntry>,
+    pub(super) total: usize,
+    pub(super) truncated: bool,
+}
+
+/// `restore_trashed` request (protocol v12): revive one item out of the
+/// Trash. Gesture-gated like `set_favorite` — restoring is a write to the
+/// vault (it also emits a higher-lamport sync op), so it must come from an
+/// explicit user action.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct RestoreTrashedPayload {
+    pub(super) item_id: String,
+    /// Required: this writes the vault (marker cleared + a restore op pushed
+    /// to the sync group), so it must be an explicit user action.
+    #[serde(default)]
+    pub(super) user_gesture: bool,
+}
+
+/// Reply for `restore_trashed`. `restored` is always true on success — a
+/// second restore of the same id fails with `not_in_trash` instead, so the
+/// field records the outcome of this call, not the item's eventual state.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct RestoreTrashedResponse {
+    pub(super) item_id: String,
+    pub(super) restored: bool,
+}
+
+/// `purge_trashed` request (protocol v12): permanently delete one item out of
+/// the Trash. Gesture-gated like `restore_trashed` — this is the irreversible
+/// path (the row, its attachments and the retained ciphertext all go, and the
+/// hard tombstone blocks any offline old version from reviving it).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct PurgeTrashedPayload {
+    pub(super) item_id: String,
+    /// Required: an irreversible delete must be an explicit user action.
+    #[serde(default)]
+    pub(super) user_gesture: bool,
+}
+
+/// Reply for `purge_trashed`. `purged` is always true on success — a second
+/// purge of the same id fails with `not_in_trash` instead, so the field
+/// records the outcome of this call, not the item's eventual state.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct PurgeTrashedResponse {
+    pub(super) item_id: String,
+    pub(super) purged: bool,
+}

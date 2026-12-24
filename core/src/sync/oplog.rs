@@ -83,11 +83,31 @@ pub struct SyncOp {
     pub timestamp: Option<DateTime<Utc>>,
     /// None for delete (tombstone).
     pub payload: Option<SyncPayload>,
+    /// ORG-004 / DR-11 soft-delete marker (RFC 3339): set only on `put` ops
+    /// that move an item into Trash while retaining the payload (ciphertext +
+    /// wrapped_item_key) so it can be restored byte-for-byte. `None` on active
+    /// puts and on hard `delete` tombstones. Never participates in LWW
+    /// ordering — ordering is lamport + device_id only. Ops persisted by older
+    /// clients have no marker and read as `None` (active), so a pull from an
+    /// old build degrades gracefully instead of hiding the item.
+    ///
+    /// serde note: no `skip_serializing_if` here — the library snapshot pack
+    /// serializes `SyncOp` with bincode (a non-self-describing format), where
+    /// a skipped field would desynchronize the layout; `default` alone is what
+    /// the JSON-like and bincode codecs both handle.
+    #[serde(default)]
+    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 impl SyncOp {
     pub fn is_tombstone(&self) -> bool {
         self.op == OpType::Delete
+    }
+
+    /// True when the op is a soft-delete (a `put` carrying the Trash marker
+    /// plus the retained payload), never for a hard tombstone.
+    pub fn is_soft_delete(&self) -> bool {
+        self.op == OpType::Put && self.deleted_at.is_some()
     }
 }
 
@@ -270,6 +290,7 @@ mod tests {
                 ciphertext: vec![tag],
                 wrapped_item_key: vec![tag],
             }),
+            deleted_at: None,
         }
     }
 
@@ -424,6 +445,65 @@ mod tests {
         // Same (lamport, device): the later arrival is ignored——wall-clock
         // recency has no bearing
         assert_eq!(apply_op(&mut state, late), StepOutcome::Ignored);
+    }
+
+    #[test]
+    fn soft_delete_is_a_put_with_marker_never_a_tombstone() {
+        let mut soft = put(2, DEVICE_A, 1);
+        soft.deleted_at = Some(DateTime::from_timestamp(100, 0).unwrap());
+        assert!(soft.is_soft_delete());
+        assert!(!soft.is_tombstone());
+        assert!(!put(1, DEVICE_A, 0).is_soft_delete());
+        assert!(!delete(2, DEVICE_A).is_soft_delete());
+    }
+
+    #[test]
+    fn deleted_at_never_participates_in_ordering() {
+        // A soft delete at lamport 2, a restore at lamport 3: the restore wins
+        // by lamport alone — the marker never enters the comparison.
+        let mut soft = put(2, DEVICE_A, 1);
+        soft.deleted_at = Some(DateTime::from_timestamp(100, 0).unwrap());
+        let restore = put(3, DEVICE_A, 2);
+        let mut state = ItemState::default();
+        apply_op(&mut state, soft.clone());
+        assert_eq!(
+            apply_op(&mut state, restore.clone()),
+            StepOutcome::Applied { demoted: None }
+        );
+        assert_eq!(state.primary, Some(restore.clone()));
+        assert!(!state.primary.as_ref().unwrap().is_soft_delete());
+
+        // Ordering is identical to ops without the marker: the marker changes
+        // no outcome (the primaries carry the same (lamport, device_id)).
+        let mut reference = ItemState::default();
+        apply_op(&mut reference, put(2, DEVICE_A, 1));
+        apply_op(&mut reference, put(3, DEVICE_A, 2));
+        let reference_primary = reference.primary.as_ref().unwrap();
+        let state_primary = state.primary.as_ref().unwrap();
+        assert_eq!(state_primary.lamport, reference_primary.lamport);
+        assert_eq!(state_primary.device_id, reference_primary.device_id);
+
+        // A stale soft delete against a tombstone is still ignored: the marker
+        // does not revive what the tombstone blocks.
+        let mut guarded = ItemState::default();
+        apply_op(&mut guarded, put(1, DEVICE_A, 0));
+        apply_op(&mut guarded, delete(3, DEVICE_A));
+        let mut stale_soft = put(2, DEVICE_B, 9);
+        stale_soft.deleted_at = Some(DateTime::from_timestamp(100, 0).unwrap());
+        assert_eq!(apply_op(&mut guarded, stale_soft), StepOutcome::Ignored);
+        assert!(guarded.primary.as_ref().unwrap().is_tombstone());
+    }
+
+    #[test]
+    fn soft_delete_and_restore_round_trip_through_item_view() {
+        let mut soft = put(2, DEVICE_A, 1);
+        soft.deleted_at = Some(DateTime::from_timestamp(100, 0).unwrap());
+        let restore = put(4, DEVICE_B, 2);
+        let create = put(1, DEVICE_A, 0);
+        // Out-of-order replay still converges on the restore as primary.
+        let state = item_view(vec![soft, restore.clone(), create]);
+        assert_eq!(state.primary, Some(restore));
+        assert!(state.primary.as_ref().unwrap().deleted_at.is_none());
     }
 
     // ---- apply_batch / item_view ----

@@ -28,7 +28,10 @@ export {
     findForSave,
     saveCredential,
     updateItem,
-    createItem
+    createItem,
+    listDeleted,
+    restoreTrashed,
+    purgeTrashed
 } from './nativeBridge/items.js';
 export type {
     FindForSaveMatch,
@@ -42,7 +45,11 @@ export type {
     GetItemDetailResponsePayload,
     ListItem,
     ListItemsResponsePayload,
-    SetFavoriteResponsePayload
+    SetFavoriteResponsePayload,
+    DeletedItem,
+    ListDeletedResponsePayload,
+    RestoreTrashedResponsePayload,
+    PurgeTrashedResponsePayload
 } from './nativeBridge/items.js';
 export {
     generatePassword,

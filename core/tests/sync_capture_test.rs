@@ -54,6 +54,7 @@ impl SyncCapture for RecordingCapture {
         op: OpType,
         ciphertext: Option<Vec<u8>>,
         item_key: Option<Zeroizing<[u8; 32]>>,
+        _deleted_at: Option<chrono::DateTime<chrono::Utc>>,
     ) {
         self.events.lock().unwrap().push(Captured {
             item_id,

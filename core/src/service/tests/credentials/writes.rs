@@ -14,6 +14,7 @@ async fn create_with_metadata_persists_one_complete_item_and_snapshot() {
             operation: OpType,
             ciphertext: Option<Vec<u8>>,
             key: Option<Zeroizing<[u8; 32]>>,
+            _deleted_at: Option<chrono::DateTime<chrono::Utc>>,
         ) {
             assert_eq!(kind, ItemKind::Credential);
             assert_eq!(operation, OpType::Put);
@@ -530,6 +531,7 @@ async fn attach_sync_capture_feeds_credential_puts_only_while_attached() {
             op: crate::sync::oplog::OpType,
             _ciphertext: Option<Vec<u8>>,
             _item_key: Option<zeroize::Zeroizing<[u8; 32]>>,
+            _deleted_at: Option<chrono::DateTime<chrono::Utc>>,
         ) {
             self.0.lock().unwrap().push(format!("{kind:?}:{op:?}"));
         }

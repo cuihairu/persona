@@ -160,6 +160,7 @@ mod tests {
                 ciphertext: snap.seal(&item_key).unwrap(),
                 wrapped_item_key: wrap_item_key_with_group(&item_key, g),
             }),
+            deleted_at: None,
         }
     }
 
@@ -173,6 +174,7 @@ mod tests {
             device_id,
             timestamp: Some(Utc::now()),
             payload: None,
+            deleted_at: None,
         }
     }
 
@@ -264,6 +266,7 @@ mod tests {
             device_id: device,
             timestamp: None,
             payload: None,
+            deleted_at: None,
         };
         // A put without payload cannot be decrypted anyway, but the kind check
         // runs first: non-Credential conflicts do not enter adjudication

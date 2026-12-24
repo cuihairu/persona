@@ -756,6 +756,8 @@ async fn dialect_suite(db: &ServerDb) {
         timestamp: None,
         ciphertext: Some(vec![0xC1, 0x02]),
         wrapped_item_key: Some(vec![0xD1]),
+        deleted_at: None,
+        collection_id: None,
     };
     let legacy = VaultScope::legacy();
     assert_eq!(

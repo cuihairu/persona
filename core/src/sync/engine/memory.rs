@@ -194,5 +194,6 @@ pub(super) fn remote_put(lamport: u64, tag: u8, kind: ItemKind) -> SyncOp {
         device_id: Uuid::new_v4(),
         timestamp: None,
         payload: put_payload(tag),
+        deleted_at: None,
     }
 }

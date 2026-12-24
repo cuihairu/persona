@@ -114,6 +114,7 @@ async fn store_captures_account_key_put_into_sync() {
             op: OpType,
             ciphertext: Option<Vec<u8>>,
             item_key: Option<zeroize::Zeroizing<[u8; 32]>>,
+            _deleted_at: Option<chrono::DateTime<chrono::Utc>>,
         ) {
             self.0
                 .lock()

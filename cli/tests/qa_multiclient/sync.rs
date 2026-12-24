@@ -25,6 +25,7 @@ impl persona_core::sync::capture::SyncCapture for RecordingCapture {
         _op: persona_core::sync::oplog::OpType,
         _ciphertext: Option<Vec<u8>>,
         _item_key: Option<zeroize::Zeroizing<[u8; 32]>>,
+        _deleted_at: Option<chrono::DateTime<chrono::Utc>>,
     ) {
         self.seen
             .lock()

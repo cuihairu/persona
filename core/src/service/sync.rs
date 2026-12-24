@@ -14,10 +14,27 @@ impl PersonaService {
         ciphertext: Option<Vec<u8>>,
         item_key: Option<Zeroizing<[u8; 32]>>,
     ) {
+        self.capture_sync_with_deleted_at(item_id, kind, op, ciphertext, item_key, None)
+            .await
+    }
+
+    /// [`Self::capture_sync`] plus the Trash marker (DR-11): a soft delete is a
+    /// `put` that keeps the payload and carries `deleted_at`; every other write
+    /// goes out through the base method with `None`. The marker is transport
+    /// metadata only — it never enters LWW ordering.
+    pub(crate) async fn capture_sync_with_deleted_at(
+        &self,
+        item_id: Uuid,
+        kind: ItemKind,
+        op: OpType,
+        ciphertext: Option<Vec<u8>>,
+        item_key: Option<Zeroizing<[u8; 32]>>,
+        deleted_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) {
         let capture = self.sync_capture.read().await.clone();
         if let Some(capture) = capture {
             capture
-                .capture(item_id, kind, op, ciphertext, item_key)
+                .capture(item_id, kind, op, ciphertext, item_key, deleted_at)
                 .await;
         }
     }

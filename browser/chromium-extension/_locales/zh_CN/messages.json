@@ -400,5 +400,50 @@
   },
   "popupNewKindApiKey": {
     "message": "API 密钥"
+  },
+  "popupTrashTitle": {
+    "message": "回收站"
+  },
+  "popupTrashStatusTitle": {
+    "message": "回收站状态"
+  },
+  "popupTrashRefresh": {
+    "message": "刷新"
+  },
+  "popupTrashEmpty": {
+    "message": "回收站为空。"
+  },
+  "popupTrashTruncated": {
+    "message": "仅显示最近条目"
+  },
+  "popupTrashDeletedAt": {
+    "message": "已删除"
+  },
+  "popupTrashRestore": {
+    "message": "恢复"
+  },
+  "popupTrashRestoring": {
+    "message": "正在恢复…"
+  },
+  "popupTrashRestored": {
+    "message": "条目已恢复"
+  },
+  "popupTrashRestoreFailed": {
+    "message": "恢复失败"
+  },
+  "popupTrashDeleteForever": {
+    "message": "永久删除"
+  },
+  "popupTrashDeleteConfirm": {
+    "message": "永久删除此条目？此操作不可撤销。"
+  },
+  "popupTrashDeleting": {
+    "message": "正在删除…"
+  },
+  "popupTrashDeleted": {
+    "message": "条目已永久删除"
+  },
+  "popupTrashDeleteFailed": {
+    "message": "删除失败"
   }
 }

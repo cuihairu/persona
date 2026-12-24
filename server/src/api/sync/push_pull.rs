@@ -11,7 +11,7 @@ pub async fn push(
     let request = match payload {
         Ok(Json(request)) => request,
         Err(rejection) => {
-            return ApiError::rejection(rejection.status(), rejection.body_text()).into_response()
+            return ApiError::rejection(rejection.status(), rejection.body_text()).into_response();
         }
     };
     if request.ops.len() > MAX_BATCH_OPS {
@@ -57,6 +57,12 @@ pub async fn push(
             timestamp: op.timestamp.as_deref(),
             ciphertext,
             wrapped_item_key,
+            // ORG-004 / DR-11: the Trash marker and the collection binding are
+            // relayed verbatim (metadata only — the item content stays inside
+            // the ciphertext), so a soft delete restores on every device and a
+            // restore revives it everywhere by higher lamport.
+            deleted_at: op.deleted_at.as_deref(),
+            collection_id: op.collection_id.as_deref(),
         };
         match OplogRepository::insert_op(&state.db, &vault, &op_row).await {
             Ok(done) => accepted += done,
@@ -86,7 +92,7 @@ pub async fn pull(
                 "invalid limit",
                 vec![ErrorItem::batch("limit", "must be at least 1")],
             )
-            .into_response()
+            .into_response();
         }
         Some(limit) if limit > PULL_MAX_FETCH => {
             return ApiError::validation(
@@ -96,7 +102,7 @@ pub async fn pull(
                     format!("must be at most {PULL_MAX_FETCH}"),
                 )],
             )
-            .into_response()
+            .into_response();
         }
         Some(limit) => limit,
     };
@@ -139,9 +145,14 @@ pub async fn pull(
                 (None, None) => None,
                 _ => {
                     return ApiError::internal("oplog payload columns partially null")
-                        .into_response()
+                        .into_response();
                 }
             },
+            // A tombstone never carries the Trash marker; both are absent for
+            // ops relayed by a client predating soft delete (backward
+            // compatible — the client reads the missing marker as active).
+            deleted_at: row.get("deleted_at"),
+            collection_id: row.get("collection_id"),
         });
     }
     // A non-empty page always returns the cursor of its last row (deliberately diverging

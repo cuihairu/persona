@@ -412,6 +412,7 @@ async fn no_primary_paths_never_touch_main_store() {
         device_id: other_device,
         timestamp: Some(Utc::now()),
         payload: None,
+        deleted_at: None,
     };
     materializer
         .sync_repo
@@ -483,6 +484,7 @@ async fn materialize_all_reports_pending_and_tolerates_corrupt_snapshot() {
             ciphertext: vec![7; 64],
             wrapped_item_key: wrap_item_key_with_group(&EncryptionService::generate_key(), &group),
         }),
+        deleted_at: None,
     };
     materializer
         .sync_repo

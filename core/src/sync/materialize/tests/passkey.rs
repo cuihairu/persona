@@ -170,6 +170,7 @@ async fn remote_passkey_tombstone_deletes_local_row() {
             device_id: Uuid::new_v4(),
             timestamp: Some(Utc::now()),
             payload: None,
+            deleted_at: None,
         })
         .await
         .unwrap();

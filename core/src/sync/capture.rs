@@ -18,6 +18,7 @@
 
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -34,6 +35,11 @@ pub trait SyncCapture: Send + Sync {
     /// composite) and the item key plaintext (the implementation drops it
     /// right after wrapping the group envelope——`Zeroizing` guarantees this);
     /// `delete`: both are `None` (tombstone, the payload is always empty).
+    ///
+    /// `deleted_at` is the Trash marker (DR-11): `Some` only on a `put` that
+    /// moves the item into Trash while keeping the payload; `None` on active
+    /// puts and on tombstones. It is transport metadata only — it never
+    /// enters LWW ordering.
     async fn capture(
         &self,
         item_id: Uuid,
@@ -41,6 +47,7 @@ pub trait SyncCapture: Send + Sync {
         op: OpType,
         ciphertext: Option<Vec<u8>>,
         item_key: Option<Zeroizing<[u8; 32]>>,
+        deleted_at: Option<DateTime<Utc>>,
     );
 }
 
@@ -72,6 +79,7 @@ impl<R: SyncRemote> SyncCapture for OplogCapture<R> {
         op: OpType,
         ciphertext: Option<Vec<u8>>,
         item_key: Option<Zeroizing<[u8; 32]>>,
+        deleted_at: Option<DateTime<Utc>>,
     ) {
         let payload = match (op, ciphertext, item_key) {
             (OpType::Put, Some(ciphertext), Some(item_key)) => Some(SyncPayload {
@@ -86,7 +94,7 @@ impl<R: SyncRemote> SyncCapture for OplogCapture<R> {
         };
         if let Err(e) = self
             .engine
-            .record_local_change(item_id, kind, op, payload)
+            .record_local_change_with_deleted_at(item_id, kind, op, payload, deleted_at)
             .await
         {
             tracing::warn!(item_id = %item_id, error = %e, "sync capture failed (best-effort bypass)");
@@ -179,6 +187,7 @@ mod tests {
                 OpType::Put,
                 Some(snapshot.seal(&item_key).unwrap()),
                 Some(Zeroizing::new(item_key)),
+                None,
             )
             .await;
 
@@ -198,6 +207,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn oplog_capture_records_soft_delete_with_marker_and_payload() {
+        let db = Database::in_memory().await.unwrap();
+        db.migrate().await.unwrap();
+        let engine = Arc::new(SyncEngine::new(
+            SyncRepository::new(db.clone()),
+            DeadRemote,
+            Uuid::new_v4(),
+            Box::new(|| false),
+        ));
+        let group = GroupKey::generate().unwrap();
+        let capture = OplogCapture::new(engine.clone(), group.clone());
+
+        let item_id = Uuid::new_v4();
+        let snapshot = sample_snapshot();
+        let item_key = EncryptionService::generate_key();
+        let deleted_at = Utc::now();
+        capture
+            .capture(
+                item_id,
+                ItemKind::Credential,
+                OpType::Put,
+                Some(snapshot.seal(&item_key).unwrap()),
+                Some(Zeroizing::new(item_key)),
+                Some(deleted_at),
+            )
+            .await;
+
+        let ops = SyncRepository::new(db).item_ops(item_id).await.unwrap();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].op, OpType::Put);
+        // The marker rides the put and the payload is retained (restorable).
+        assert_eq!(ops[0].deleted_at, Some(deleted_at));
+        assert!(ops[0].payload.is_some());
+        assert!(ops[0].is_soft_delete());
+    }
+
+    #[tokio::test]
     async fn oplog_capture_records_tombstone_without_payload() {
         let db = Database::in_memory().await.unwrap();
         db.migrate().await.unwrap();
@@ -211,10 +257,17 @@ mod tests {
 
         let item_id = Uuid::new_v4();
         capture
-            .capture(item_id, ItemKind::Credential, OpType::Delete, None, None)
+            .capture(
+                item_id,
+                ItemKind::Credential,
+                OpType::Delete,
+                None,
+                None,
+                None,
+            )
             .await;
         capture
-            .capture(item_id, ItemKind::Credential, OpType::Put, None, None) // put missing payload: not booked
+            .capture(item_id, ItemKind::Credential, OpType::Put, None, None, None) // put missing payload: not booked
             .await;
 
         let ops = SyncRepository::new(db).item_ops(item_id).await.unwrap();
@@ -264,6 +317,7 @@ mod tests {
                 OpType::Put,
                 Some(snapshot.seal(&item_key).unwrap()),
                 Some(Zeroizing::new(item_key)),
+                None,
             )
             .await;
 

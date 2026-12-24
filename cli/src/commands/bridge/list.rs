@@ -8,7 +8,8 @@ use super::*;
 const LIST_ITEMS_CAP: usize = 500;
 
 /// Wire string for a credential kind, same mapping as the detail pane.
-fn kind_str(credential_type: &CredentialType) -> &str {
+/// Shared by `list_items` and the Trash listing (`trash.rs`).
+pub(super) fn kind_str(credential_type: &CredentialType) -> &str {
     match credential_type {
         CredentialType::Password => "password",
         CredentialType::CryptoWallet => "crypto_wallet",

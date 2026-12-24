@@ -7,6 +7,7 @@ mod fields;
 mod metadata;
 mod queries;
 mod restore;
+mod trash;
 mod update;
 
 pub use create::NewCredentialMetadata;

@@ -74,6 +74,13 @@ pub struct Credential {
 
     /// Whether this credential is marked as favorite
     pub is_favorite: bool,
+
+    /// Soft-delete (Trash) marker (ORG-004 / DR-11): `Some` when the item sits
+    /// in the Trash. The encrypted payload and the wrapped item key stay
+    /// untouched so a restore revives the item byte-for-byte; only this column
+    /// moves it out of every normal read face (list / search / suggestions /
+    /// fill). `None` = active. Rows predating migration 027 read `None`.
+    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 /// Structured custom field attached to a credential (1Password parity).
@@ -134,7 +141,23 @@ impl Credential {
             last_accessed: None,
             is_active: true,
             is_favorite: false,
+            deleted_at: None,
         }
+    }
+
+    /// True when the item sits in the Trash (soft-deleted).
+    pub fn is_deleted(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
+    /// Soft-delete: keep the row (and its encrypted payload) but mark it.
+    pub fn mark_deleted(&mut self) {
+        self.deleted_at = Some(Utc::now());
+    }
+
+    /// Restore out of the Trash.
+    pub fn clear_deleted(&mut self) {
+        self.deleted_at = None;
     }
 
     /// Update the modification timestamp

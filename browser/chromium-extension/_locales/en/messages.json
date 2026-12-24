@@ -400,5 +400,50 @@
   },
   "popupNewKindApiKey": {
     "message": "API key"
+  },
+  "popupTrashTitle": {
+    "message": "Trash"
+  },
+  "popupTrashStatusTitle": {
+    "message": "Trash status"
+  },
+  "popupTrashRefresh": {
+    "message": "Refresh"
+  },
+  "popupTrashEmpty": {
+    "message": "Trash is empty."
+  },
+  "popupTrashTruncated": {
+    "message": "Showing the most recent items"
+  },
+  "popupTrashDeletedAt": {
+    "message": "Deleted"
+  },
+  "popupTrashRestore": {
+    "message": "Restore"
+  },
+  "popupTrashRestoring": {
+    "message": "Restoring…"
+  },
+  "popupTrashRestored": {
+    "message": "Item restored"
+  },
+  "popupTrashRestoreFailed": {
+    "message": "Restore failed"
+  },
+  "popupTrashDeleteForever": {
+    "message": "Delete forever"
+  },
+  "popupTrashDeleteConfirm": {
+    "message": "Permanently delete this item? This cannot be undone."
+  },
+  "popupTrashDeleting": {
+    "message": "Deleting…"
+  },
+  "popupTrashDeleted": {
+    "message": "Item permanently deleted"
+  },
+  "popupTrashDeleteFailed": {
+    "message": "Delete failed"
   }
 }

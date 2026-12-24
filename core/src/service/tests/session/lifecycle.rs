@@ -191,6 +191,7 @@ async fn lock_detaches_sync_capture_and_repeated_calls_stay_safe() {
             op: crate::sync::oplog::OpType,
             _ciphertext: Option<Vec<u8>>,
             _item_key: Option<zeroize::Zeroizing<[u8; 32]>>,
+            _deleted_at: Option<chrono::DateTime<chrono::Utc>>,
         ) {
             self.0.lock().unwrap().push(format!("{kind:?}:{op:?}"));
         }
