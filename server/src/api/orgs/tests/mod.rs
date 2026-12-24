@@ -574,3 +574,5 @@ async fn invalid_kind_and_name_are_rejected() {
 mod rbac;
 
 mod org004;
+
+mod vault_sync;

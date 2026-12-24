@@ -251,6 +251,7 @@ fn full_api(state: &AppState) -> Router<AppState> {
                     get(api::org_list_members).post(api::org_invite_member),
                 )
                 .route("/{org_id}/members/accept", post(api::org_accept_invite))
+                .route("/{org_id}/key-envelope", get(api::org_get_my_key_envelope))
                 .route(
                     "/{org_id}/members/{account_id}",
                     patch(api::org_update_member_role).delete(api::org_remove_member),

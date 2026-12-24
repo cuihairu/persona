@@ -180,20 +180,30 @@ pub const ADMIN_STEP_UP_MAX_AGE_SECS: i64 = 300;
 #[derive(Clone, Debug)]
 pub struct AccountId(pub String);
 
+/// Optional request header selecting the sync/backups vault bucket (`X-Persona-Vault`).
+/// Values: absent or `"personal"` = the caller's default personal/legacy vault;
+/// `"org:<org_id>"` = an organization vault (only for account-bound tokens, and only
+/// after server-side `confirmed` membership + active org checks — never a bare
+/// self-reported cross-tenant claim).
+pub const VAULT_SCOPE_HEADER: &str = "x-persona-vault";
+
 /// The vault a sync/backups request operates in (MT-002, MULTI_TENANT_ORG_DESIGN DR-1).
 ///
-/// The scope is **derived from the authenticated identity, never self-reported** —
-/// cross-tenant access is structurally impossible rather than merely validated:
+/// The default scope is **derived from the authenticated identity, never self-reported**:
 /// - static tokens (`PERSONA_SERVER_TOKENS`) → the legacy bucket
 ///   (`personal`, `""`), the pre-multi-tenant single-tenant path;
 /// - SRP short-term device tokens → the owning account's personal vault when the
 ///   device is enrolled+authorized in `account_devices`, otherwise the legacy bucket;
 /// - account session tokens (`account_sessions`) → that account's personal vault.
 ///
+/// A caller may explicitly select an org vault with `X-Persona-Vault: org:<org_id>`;
+/// `require_sync_bearer` verifies that the winning identity belongs to a confirmed
+/// account-bound `org_members` row of an `active` organization before switching
+/// `vault_type` to `"org"`.
+///
 /// `vault_id == ""` is the unattributed legacy bucket: it never matches a real
 /// account_id / org_id (UUID), so legacy data stays invisible to account-scoped
 /// access and vice versa (DR-1: 未归属数据不得通过多租户接口读取).
-/// Org vaults (`org`, org_id) arrive with the Phase-2 membership checks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VaultScope {
     pub vault_type: String,
@@ -446,55 +456,157 @@ pub async fn require_sync_bearer(
     let Some(tokens) = state.auth.as_deref() else {
         return ApiError::disabled().into_response();
     };
+    let requested_vault = match req.headers().get(VAULT_SCOPE_HEADER) {
+        None => None,
+        Some(raw) => match raw.to_str() {
+            Ok(value) => Some(value.trim().to_owned()),
+            Err(_) => {
+                return ApiError::rejection(
+                    axum::http::StatusCode::BAD_REQUEST,
+                    "invalid X-Persona-Vault header encoding",
+                )
+                .into_response();
+            }
+        },
+    };
     let provided = req
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(extract_bearer);
-    // 1. Static tokens: the pre-account single-tenant path → legacy bucket.
-    if let Some(device) =
-        provided.and_then(|token| tokens.authenticate(token.as_bytes()).map(str::to_owned))
-    {
-        let mut req = req;
-        req.extensions_mut().insert(DeviceName(device));
-        req.extensions_mut().insert(VaultScope::legacy());
-        return next.run(req).await;
-    }
-    // 2. SRP short-term device tokens: the vault follows the device's account
-    //    enrollment (an authorized account_devices row), else the legacy bucket.
-    if let Some(device) = state
-        .srp
-        .as_ref()
-        .and_then(|srp| provided.and_then(|t| srp.authenticate_token(t)))
-    {
-        let vault = account_vault_for_device(&state, &device).await;
-        let mut req = req;
-        req.extensions_mut().insert(DeviceName(device));
-        req.extensions_mut().insert(vault);
-        return next.run(req).await;
-    }
-    // 3. Account session tokens: the account's personal vault.
-    if let Some(token) = provided {
-        if let Some(owner) = live_account_session_owner(&state, token).await {
-            touch_session_activity(&state, token).await;
-            let mut req = req;
-            req.extensions_mut()
-                .insert(DeviceName(format!("account:{owner}")));
-            req.extensions_mut().insert(VaultScope::personal(owner));
-            return next.run(req).await;
+    // (device_name, default_vault, account_id, token_for_touch)
+    let resolved: Option<(String, VaultScope, Option<String>, Option<&str>)> = {
+        // 1. Static tokens: the pre-account single-tenant path → legacy bucket.
+        if let Some(device) =
+            provided.and_then(|token| tokens.authenticate(token.as_bytes()).map(str::to_owned))
+        {
+            Some((device, VaultScope::legacy(), None, None))
+        // 2. SRP short-term device tokens: the vault follows the device's account
+        //    enrollment (an authorized account_devices row), else the legacy bucket.
+        } else if let Some(device) = state
+            .srp
+            .as_ref()
+            .and_then(|srp| provided.and_then(|t| srp.authenticate_token(t)))
+        {
+            let owner = account_for_authorized_device(&state, &device).await;
+            let vault = match &owner {
+                Some(account_id) => VaultScope::personal(account_id.clone()),
+                None => VaultScope::legacy(),
+            };
+            Some((device, vault, owner, None))
+        } else if let Some(token) = provided {
+            // 3. Account session tokens: the account's personal vault.
+            if let Some(owner) = live_account_session_owner(&state, token).await {
+                Some((
+                    format!("account:{owner}"),
+                    VaultScope::personal(owner.clone()),
+                    Some(owner),
+                    Some(token),
+                ))
+            } else {
+                None
+            }
+        } else {
+            None
         }
+    };
+
+    let Some((device_name, default_vault, account_id, token_to_touch)) = resolved else {
+        return ApiError::unauthorized().into_response();
+    };
+    if let Some(token) = token_to_touch {
+        touch_session_activity(&state, token).await;
     }
-    ApiError::unauthorized().into_response()
+    let vault =
+        match resolve_requested_vault(&state, requested_vault, default_vault, account_id).await {
+            Ok(vault) => vault,
+            Err(err) => return err.into_response(),
+        };
+
+    let mut req = req;
+    req.extensions_mut().insert(DeviceName(device_name));
+    req.extensions_mut().insert(vault);
+    next.run(req).await
 }
 
-/// Resolve the personal vault of a device's owning account (authorized enrollments
-/// only); unenrolled devices stay in the legacy bucket. A lookup failure also falls
-/// back to the legacy bucket — a transient DB error must not widen the scope, and
-/// legacy is the most restrictive bucket still able to serve pre-account traffic.
+/// Apply an optional `X-Persona-Vault` selector on top of the identity-derived
+/// default vault. Org selection is fail-closed: static/unenrolled tokens get 403,
+/// unknown orgs / non-members / revoked members get 404 (no existence oracle),
+/// not-yet-confirmed members get 403, and suspended orgs get 403.
 #[cfg(feature = "full")]
-async fn account_vault_for_device(state: &AppState, device_name: &str) -> VaultScope {
-    match account_for_authorized_device(state, device_name).await {
-        Some(account_id) => VaultScope::personal(account_id),
-        None => VaultScope::legacy(),
+async fn resolve_requested_vault(
+    state: &AppState,
+    requested: Option<String>,
+    default_vault: VaultScope,
+    account_id: Option<String>,
+) -> Result<VaultScope, ApiError> {
+    let Some(value) = requested.filter(|v| !v.is_empty()) else {
+        return Ok(default_vault);
+    };
+    if value == "personal" {
+        return Ok(default_vault);
+    }
+    if let Some(org_id) = value.strip_prefix("org:") {
+        let org_id = org_id.trim();
+        if org_id.is_empty() || org_id.len() > 128 {
+            return Err(ApiError::rejection(
+                axum::http::StatusCode::BAD_REQUEST,
+                "invalid X-Persona-Vault header: org id is empty or too long",
+            ));
+        }
+        let Some(account_id) = account_id else {
+            return Err(ApiError::forbidden(
+                "org vault sync requires an account-bound token",
+            ));
+        };
+        return org_vault_scope_for(state, org_id, &account_id).await;
+    }
+    Err(ApiError::rejection(
+        axum::http::StatusCode::BAD_REQUEST,
+        "invalid X-Persona-Vault header (expected 'personal' or 'org:<org_id>')",
+    ))
+}
+
+/// Verify `account_id` is a confirmed member of an active org and build the
+/// `("org", org_id)` scope. Shared shape with `require_org_member` in
+/// `api::orgs` so sync/backups and the org member API never disagree on who
+/// belongs to a tenant vault.
+#[cfg(feature = "full")]
+async fn org_vault_scope_for(
+    state: &AppState,
+    org_id: &str,
+    account_id: &str,
+) -> Result<VaultScope, ApiError> {
+    let org_status: Option<String> = state
+        .db
+        .query_scalar("SELECT status FROM organizations WHERE id = ?")
+        .bind(org_id)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
+    let member_status: Option<String> = state
+        .db
+        .query_scalar("SELECT status FROM org_members WHERE org_id = ? AND account_id = ?")
+        .bind(org_id)
+        .bind(account_id)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?;
+
+    match (org_status.as_deref(), member_status.as_deref()) {
+        (Some(_), None) | (Some(_), Some("revoked")) => {
+            Err(ApiError::absent("organization not found"))
+        }
+        (Some(_), Some(member_status)) if member_status != "confirmed" => Err(ApiError::forbidden(
+            "org vault sync requires confirmed membership",
+        )),
+        (Some("active"), Some("confirmed")) => Ok(VaultScope {
+            vault_type: "org".to_owned(),
+            vault_id: org_id.to_owned(),
+        }),
+        (Some("suspended"), Some("confirmed")) => {
+            Err(ApiError::forbidden("organization is suspended"))
+        }
+        _ => Err(ApiError::absent("organization not found")),
     }
 }
 

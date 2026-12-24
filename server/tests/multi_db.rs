@@ -298,6 +298,49 @@ async fn admin_surface_sql_suite(db: &ServerDb) {
         .unwrap();
     assert!(group_rows.iter().any(|r| r.get::<i64, _>("cnt") >= 1));
 
+    // MT-CLIENT-001: member self-service key-envelope fetch + org VaultScope
+    // membership resolution must decode identically on PG/MySQL/SQLite.
+    db.query(
+        "UPDATE org_members SET key_envelope = ?, epoch = 1 WHERE org_id = ? AND account_id = ?",
+    )
+    .bind(vec![0xABu8; 80])
+    .bind("org-admin-sql")
+    .bind("acct-admin-sql")
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let env_row = db
+        .query(
+            "SELECT m.key_envelope, CAST(m.epoch AS BIGINT) AS member_epoch, \
+             CAST(o.key_epoch AS BIGINT) AS org_key_epoch \
+             FROM org_members m JOIN organizations o ON o.id = m.org_id \
+             WHERE m.org_id = ? AND m.account_id = ?",
+        )
+        .bind("org-admin-sql")
+        .bind("acct-admin-sql")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    let envelope: Option<Vec<u8>> = env_row.get("key_envelope");
+    assert_eq!(envelope.as_deref().map(|b| b.len()), Some(80));
+    assert_eq!(env_row.get::<i64, _>("member_epoch"), 1_i64);
+    assert!(env_row.get::<i64, _>("org_key_epoch") >= 1);
+    let org_status: String = db
+        .query_scalar("SELECT status FROM organizations WHERE id = ?")
+        .bind("org-admin-sql")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    let member_status: Option<String> = db
+        .query_scalar("SELECT status FROM org_members WHERE org_id = ? AND account_id = ?")
+        .bind("org-admin-sql")
+        .bind("acct-admin-sql")
+        .fetch_optional(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(org_status, "active");
+    assert_eq!(member_status.as_deref(), Some("confirmed"));
+
     // Decommission FK-safe child-to-parent delete list inside a transaction.
     let mut tx = db.begin().await.unwrap();
     for sql in [

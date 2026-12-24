@@ -71,6 +71,7 @@ fn deny_unauthorized_actions() {
     }
 }
 
+mod collection;
 mod decisions;
 mod management;
 mod scope;

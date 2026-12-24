@@ -27,6 +27,19 @@ impl HttpSyncRemote {
             http: SyncHttp::new(base_url, token)?,
         })
     }
+
+    /// MT-CLIENT-001: scope this remote to an explicit vault (`"personal"` or
+    /// `"org:<org_id>"`), sent as `X-Persona-Vault` on every push/pull/status/snapshot call.
+    pub fn with_vault_scope(self, scope: &str) -> Result<Self> {
+        Ok(Self {
+            http: self.http.with_vault_scope(scope)?,
+        })
+    }
+
+    /// The configured `X-Persona-Vault` selector, if any (`None` = server default).
+    pub fn vault_scope(&self) -> Option<&str> {
+        self.http.vault_scope()
+    }
 }
 
 #[async_trait::async_trait]

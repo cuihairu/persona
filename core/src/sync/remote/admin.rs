@@ -126,6 +126,19 @@ impl SyncAdminApi {
         })
     }
 
+    /// MT-CLIENT-001: scope this admin client (devices / group-key envelopes) to
+    /// an explicit vault (`"personal"` or `"org:<org_id>"`) via `X-Persona-Vault`.
+    pub fn with_vault_scope(self, scope: &str) -> Result<Self> {
+        Ok(Self {
+            http: self.http.with_vault_scope(scope)?,
+        })
+    }
+
+    /// The configured `X-Persona-Vault` selector, if any (`None` = server default).
+    pub fn vault_scope(&self) -> Option<&str> {
+        self.http.vault_scope()
+    }
+
     /// Registers a device (public key + device name) and returns the server-assigned device_id.
     /// A duplicate name is 409 (a public key must not be silently replaced) — the error string includes the server's message.
     pub async fn register_device(&self, device_name: &str, public_key: &[u8; 32]) -> Result<Uuid> {

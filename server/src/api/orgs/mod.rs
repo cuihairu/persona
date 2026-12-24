@@ -423,6 +423,71 @@ pub async fn get_org(
     Ok(Json(map_org_row(&row, membership.role, membership.status)))
 }
 
+#[derive(Debug, Serialize)]
+pub struct MyKeyEnvelopeResponse {
+    pub org_id: String,
+    pub account_id: String,
+    pub role: String,
+    pub status: String,
+    /// Epoch of the envelope sealed for this member (`org_members.epoch`).
+    pub member_epoch: i64,
+    /// Current org-wide `org_key` epoch (`organizations.key_epoch`): when
+    /// `member_epoch < org_key_epoch` the envelope belongs to a superseded
+    /// org_key generation and clients must NOT encrypt new sync data with it.
+    pub org_key_epoch: i64,
+    /// Base64 STANDARD of the sealed envelope bytes (same encoding accepted by
+    /// `PUT .../members/{id}/confirm`).
+    pub key_envelope: String,
+}
+
+/// GET /api/v1/orgs/{org_id}/key-envelope — fetch the caller's OWN sealed
+/// `org_key` envelope (MT-CLIENT-001). Only `confirmed` members may read it;
+/// non-members and revoked members get 404, invited/accepted members get 403,
+/// and a missing envelope on a confirmed row is a 409 for owner re-confirmation.
+/// The server only ever returns ciphertext — unwrapping happens on the client
+/// with the member's account X25519 private key.
+pub async fn get_my_key_envelope(
+    State(state): State<AppState>,
+    Extension(account): Extension<AccountId>,
+    Path(org_id): Path<String>,
+) -> Result<Json<MyKeyEnvelopeResponse>, ApiError> {
+    let membership = require_org_member(&state, &org_id, &account.0).await?;
+    if membership.status != "confirmed" {
+        return Err(ApiError::forbidden(
+            "key envelope is available only to confirmed members",
+        ));
+    }
+    let row = state
+        .db
+        .query(
+            "SELECT m.key_envelope, CAST(m.epoch AS BIGINT) AS member_epoch, \
+             CAST(o.key_epoch AS BIGINT) AS org_key_epoch \
+             FROM org_members m JOIN organizations o ON o.id = m.org_id \
+             WHERE m.org_id = ? AND m.account_id = ?",
+        )
+        .bind(&org_id)
+        .bind(&account.0)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::absent("organization not found"))?;
+    let raw: Option<Vec<u8>> = row.get("key_envelope");
+    let raw = raw
+        .filter(|bytes| !bytes.is_empty())
+        .ok_or_else(|| ApiError::conflict("org key envelope is not sealed yet"))?;
+    let member_epoch: i64 = row.get("member_epoch");
+    let org_key_epoch: i64 = row.get("org_key_epoch");
+    Ok(Json(MyKeyEnvelopeResponse {
+        org_id,
+        account_id: account.0,
+        role: membership.role,
+        status: membership.status,
+        member_epoch,
+        org_key_epoch,
+        key_envelope: B64.encode(raw),
+    }))
+}
+
 /// PATCH /api/v1/orgs/{org_id} — rename / billing email (owner or admin).
 pub async fn update_org(
     State(state): State<AppState>,

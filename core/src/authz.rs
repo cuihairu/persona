@@ -123,10 +123,12 @@ pub fn authorize(
 #[cfg(test)]
 mod tests;
 
+mod collection;
 mod rules;
 mod tiers;
 mod vocabulary;
 
+pub use collection::{authorize_with_collection, CollectionPermission};
 use rules::{authorize_agent_key, authorize_local, authorize_token};
 pub use tiers::*;
 pub use vocabulary::*;

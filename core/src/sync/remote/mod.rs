@@ -27,6 +27,7 @@ pub use admin::*;
 pub use client::*;
 pub use cloud::*;
 pub use group_key_store::*;
+pub use http::VAULT_SCOPE_HEADER;
 
 #[cfg(test)]
 mod tests;

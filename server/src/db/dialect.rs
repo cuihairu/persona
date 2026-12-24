@@ -28,10 +28,11 @@ impl Dialect {
     /// their index (allowing a single bind to be referenced more than once on
     /// engines that support numbered parameters).
     pub fn prepare(self, sql: &str) -> String {
-        if self.engine != DbEngine::Postgres {
-            return sql.to_owned();
+        match self.engine {
+            DbEngine::Postgres => rewrite_postgres_placeholders(sql),
+            DbEngine::MySql => rewrite_mysql_bigint_casts(sql),
+            DbEngine::Sqlite => sql.to_owned(),
         }
-        rewrite_postgres_placeholders(sql)
     }
 
     /// Prefix and suffix for an idempotent insert that skips unique-key conflicts.
@@ -151,6 +152,107 @@ fn rewrite_excluded_as_values(assignments: &str) -> String {
         }
     }
     out.push_str(rest);
+    out
+}
+
+/// MySQL's `CAST(expr AS type)` grammar accepts `SIGNED [INTEGER]` (which yields
+/// `BIGINT`) but **not** the type keyword `BIGINT` itself — `CAST(x AS BIGINT)`
+/// fails with error 1064 on MySQL while working on PostgreSQL and SQLite.
+/// Rewriting `AS <ws> BIGINT` (outside string literals, quoted identifiers and
+/// comments) to `AS SIGNED` lets cross-engine `COUNT`/`SUM`/flag/epoch casts
+/// decode uniformly as `i64` through `sqlx::Any` on all three engines.
+fn rewrite_mysql_bigint_casts(sql: &str) -> String {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0;
+    let mut block_depth = 0usize;
+
+    while i < bytes.len() {
+        if block_depth > 0 {
+            if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                block_depth += 1;
+                out.push_str("/*");
+                i += 2;
+            } else if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                block_depth -= 1;
+                out.push_str("*/");
+                i += 2;
+            } else {
+                let ch = sql[i..].chars().next().unwrap_or('\0');
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+
+        let at_ident_boundary = i == 0 || {
+            let prev = bytes[i - 1];
+            !(prev.is_ascii_alphanumeric() || prev == b'_')
+        };
+        if at_ident_boundary
+            && i + 2 <= bytes.len()
+            && bytes[i].eq_ignore_ascii_case(&b'a')
+            && bytes[i + 1].eq_ignore_ascii_case(&b's')
+            && i + 2 < bytes.len()
+            && bytes[i + 2].is_ascii_whitespace()
+        {
+            let mut p = i + 2;
+            while p < bytes.len() && bytes[p].is_ascii_whitespace() {
+                p += 1;
+            }
+            if p + 6 <= bytes.len() && bytes[p..p + 6].eq_ignore_ascii_case(b"bigint") {
+                let after = p + 6;
+                let end_boundary = after == bytes.len()
+                    || !(bytes[after].is_ascii_alphanumeric() || bytes[after] == b'_');
+                if end_boundary {
+                    out.push_str("AS SIGNED");
+                    i = after;
+                    continue;
+                }
+            }
+        }
+
+        match bytes[i] {
+            b'\'' | b'"' | b'`' => {
+                let quote = bytes[i];
+                out.push(quote as char);
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == quote {
+                        out.push(quote as char);
+                        i += 1;
+                        if i < bytes.len() && bytes[i] == quote {
+                            out.push(quote as char);
+                            i += 1;
+                            continue;
+                        }
+                        break;
+                    }
+                    let ch = sql[i..].chars().next().unwrap_or('\0');
+                    out.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            b'-' if i + 1 < bytes.len() && bytes[i + 1] == b'-' => {
+                let end = sql[i..]
+                    .find('\n')
+                    .map(|rel| i + rel)
+                    .unwrap_or(bytes.len());
+                out.push_str(&sql[i..end]);
+                i = end;
+            }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
+                block_depth = 1;
+                out.push_str("/*");
+                i += 2;
+            }
+            _ => {
+                let ch = sql[i..].chars().next().unwrap_or('\0');
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
     out
 }
 
@@ -292,6 +394,44 @@ mod tests {
             let dialect = Dialect::new(engine);
             assert_eq!(dialect.prepare("SELECT ?1, ?"), "SELECT ?1, ?");
         }
+    }
+
+    #[test]
+    fn mysql_rewrites_cast_bigint_outside_literals_and_comments() {
+        let mysql = Dialect::new(DbEngine::MySql);
+        assert_eq!(
+            mysql.prepare("SELECT CAST(COUNT(*) AS BIGINT) FROM accounts WHERE id = ?"),
+            "SELECT CAST(COUNT(*) AS SIGNED) FROM accounts WHERE id = ?"
+        );
+        assert_eq!(
+            mysql.prepare("CAST(COALESCE(SUM(a.size_bytes), 0) as  bigint )"),
+            "CAST(COALESCE(SUM(a.size_bytes), 0) AS SIGNED )"
+        );
+        // Column type declarations without AS are untouched.
+        assert_eq!(
+            mysql
+                .prepare("SELECT seats_limit FROM t -- CAST(x AS BIGINT)\n/* CAST(x AS BIGINT) */"),
+            "SELECT seats_limit FROM t -- CAST(x AS BIGINT)\n/* CAST(x AS BIGINT) */"
+        );
+        assert_eq!(
+            mysql.prepare(
+                "SELECT 'AS BIGINT)', \"AS BIGINT)\", `AS BIGINT)` , CAST(x AS INTEGER) FROM t"
+            ),
+            "SELECT 'AS BIGINT)', \"AS BIGINT)\", `AS BIGINT)` , CAST(x AS INTEGER) FROM t"
+        );
+        assert_eq!(
+            mysql.prepare("SELECT CAST(x AS BIGINTS) FROM t"),
+            "SELECT CAST(x AS BIGINTS) FROM t"
+        );
+        // Postgres and SQLite leave CAST(... AS BIGINT) unchanged.
+        assert_eq!(
+            Dialect::new(DbEngine::Postgres).prepare("SELECT CAST(COUNT(*) AS BIGINT) FROM t"),
+            "SELECT CAST(COUNT(*) AS BIGINT) FROM t"
+        );
+        assert_eq!(
+            Dialect::new(DbEngine::Sqlite).prepare("SELECT CAST(COUNT(*) AS BIGINT) FROM t"),
+            "SELECT CAST(COUNT(*) AS BIGINT) FROM t"
+        );
     }
 
     #[test]

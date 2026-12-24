@@ -25,6 +25,7 @@ pub mod import_mafile;
 pub mod import_plan;
 pub mod logging;
 pub mod models;
+pub mod multi_vault;
 pub mod password;
 pub mod service;
 #[cfg(unix)]
