@@ -938,6 +938,43 @@ pub async fn require_send_bearer(
     next.run(req).await
 }
 
+/// The Bearer middleware for the Emergency Access surface (MT-COLLAB-002,
+/// DR-8): arrangements are account-owned on both ends (grantor / trustee), so
+/// the caller's [`AccountId`] is derived from the winning token exactly like
+/// the org and Send surfaces (SRP device tokens → the owning account, account
+/// session tokens → the session owner). Static tokens carry no account
+/// identity and are rejected with the uniform 401.
+#[cfg(feature = "full")]
+pub async fn require_emergency_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(tokens) = state.auth.as_deref() else {
+        return ApiError::disabled().into_response();
+    };
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(extract_bearer);
+    if provided
+        .and_then(|token| tokens.authenticate(token.as_bytes()))
+        .is_some()
+    {
+        return ApiError::unauthorized().into_response();
+    }
+    let Some((account_id, device_name)) = account_bearer_identity(&state, provided).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    if let Some(token) = provided {
+        touch_session_activity(&state, token).await;
+    }
+    let mut req = req;
+    req.extensions_mut().insert(DeviceName(device_name));
+    req.extensions_mut().insert(AccountId(account_id));
+    next.run(req).await
+}
+
 /// The Bearer middleware dedicated to the account routes (M2: the consumer of
 /// `account_sessions` tokens).
 ///

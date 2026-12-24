@@ -37,6 +37,10 @@ pub struct AppState {
     /// fan-out. Constructed unconditionally so the ledger works even when
     /// notifications are unconfigured.
     pub login_watch: Arc<crate::login_watch::LoginWatch>,
+    /// Injectable wall clock (RFC3339) for server-side time gates (Emergency
+    /// Access wait windows, DR-8). Production = the system clock; tests pin
+    /// and advance it to exercise the wait gate deterministically.
+    pub now: Arc<dyn Fn() -> String + Send + Sync>,
     /// Directory where backup files are written (POST writes, GET downloads; `{dir}/{id}.persenc`).
     pub backup_dir: PathBuf,
     /// Max number of retained versions; 0 = unlimited (PERSONA_SERVER_BACKUP_MAX_VERSIONS).
@@ -96,6 +100,7 @@ impl AppState {
             #[cfg(feature = "full")]
             account_webauthn: Arc::new(crate::api::AccountWebauthnState::new()),
             login_watch: Arc::new(crate::login_watch::LoginWatch::new(None)),
+            now: Arc::new(crate::db::Dialect::now_rfc3339),
             backup_dir: PathBuf::from("./backups"),
             backup_max_versions: 0,
             max_backup_bytes: MAX_BACKUP_BYTES,
@@ -172,6 +177,14 @@ impl AppState {
     /// resolver/clock; prod wiring uses [`with_herald`]).
     pub fn with_login_watch(mut self, watch: Arc<crate::login_watch::LoginWatch>) -> Self {
         self.login_watch = watch;
+        self
+    }
+
+    /// Replaces the server wall clock (test wiring: a pinned/advanceable
+    /// RFC3339 source for the Emergency Access wait gate; prod keeps the
+    /// default system clock).
+    pub fn with_clock(mut self, now: Arc<dyn Fn() -> String + Send + Sync>) -> Self {
+        self.now = now;
         self
     }
 }

@@ -9,6 +9,8 @@ mod auth;
 #[cfg(feature = "full")]
 mod backups;
 #[cfg(feature = "full")]
+mod emergency_access;
+#[cfg(feature = "full")]
 mod events;
 #[cfg(feature = "full")]
 mod number_matching;
@@ -55,6 +57,13 @@ pub use auth::{
 };
 #[cfg(feature = "full")]
 pub use backups::{delete, download, list, size_guard, upload};
+#[cfg(feature = "full")]
+pub use emergency_access::{
+    accept_emergency_access, approve_emergency_access, cancel_emergency_access,
+    confirm_emergency_access, create_emergency_access, get_emergency_access,
+    initiate_emergency_access, list_emergency_access, reject_emergency_access,
+    release_emergency_access,
+};
 #[cfg(feature = "full")]
 pub use events::{ingest, query};
 #[cfg(feature = "full")]

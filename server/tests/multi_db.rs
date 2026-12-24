@@ -84,7 +84,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 22, "all 0001-0022 migrations must apply");
+    assert_eq!(applied, 23, "all 0001-0023 migrations must apply");
 
     for table in [
         "audit_events",
@@ -111,6 +111,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         "admin_policies",
         "sends",
         "send_access_throttle",
+        "emergency_access",
     ] {
         assert!(table_exists(&db, table).await, "{table} must exist");
     }
@@ -141,6 +142,7 @@ async fn migration_and_relay_suite(url: &str, expected: DbEngine) {
         "admin_policies",
         "sends",
         "send_access_throttle",
+        "emergency_access",
     ] {
         assert!(
             !table_exists(&relay_db, table).await,
@@ -888,7 +890,7 @@ async fn sqlite_baseline_smoke() {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 22);
+    assert_eq!(applied, 23);
 
     // MT-001: legacy (unscoped) inserts default to the ('personal', '') bucket.
     db.query("INSERT INTO sync_devices (id, device_name, public_key) VALUES (?, ?, ?)")

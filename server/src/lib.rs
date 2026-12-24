@@ -250,6 +250,34 @@ fn full_api(state: &AppState) -> Router<AppState> {
         // gate (route_layer); the anonymous /sends/access/{id} delivery is
         // outside it by construction.
         .nest("/sends", sends_routes(state))
+        // Emergency Access (MT-COLLAB-002, DR-8): the grantor/trustee state
+        // machine + escrowed key envelope. Account-keyed on both ends, so the
+        // nest sits behind the account bearer gate (static tokens carry no
+        // account identity and are rejected), registered before the api-wide
+        // static-only require_bearer layer.
+        .nest(
+            "/emergency-access",
+            Router::new()
+                .route(
+                    "/",
+                    post(api::create_emergency_access).get(api::list_emergency_access),
+                )
+                .route(
+                    "/{id}",
+                    get(api::get_emergency_access).delete(api::cancel_emergency_access),
+                )
+                .route("/{id}/accept", post(api::accept_emergency_access))
+                .route("/{id}/confirm", post(api::confirm_emergency_access))
+                .route("/{id}/initiate", post(api::initiate_emergency_access))
+                .route("/{id}/approve", post(api::approve_emergency_access))
+                .route("/{id}/reject", post(api::reject_emergency_access))
+                .route("/{id}/release", post(api::release_emergency_access))
+                .route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_emergency_bearer,
+                ))
+                .layer(DefaultBodyLimit::max(64 * 1024)),
+        )
         // Organization management (ORG-002, DR-2/DR-3): org CRUD + two-step
         // zero-knowledge enrollment. Account-keyed surface — the whole nest
         // sits behind require_org_bearer, which derives the caller's

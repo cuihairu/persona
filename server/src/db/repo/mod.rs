@@ -2,6 +2,7 @@
 
 mod auth;
 mod backups;
+mod emergency_access;
 mod events;
 mod nm;
 mod oidc;
@@ -12,6 +13,7 @@ mod sync;
 
 pub use auth::AuthRepository;
 pub use backups::{BackupInsert, BackupRow, BackupsRepository};
+pub use emergency_access::{EmergencyAccessRepository, EmergencyAccessRow, EmergencyAccessWrite};
 pub use events::{EventFilters, EventsRepository, NewAuditEvent};
 pub use nm::{NmAlertRow, NmRepository};
 pub use oidc::OidcRepository;

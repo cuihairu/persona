@@ -129,8 +129,20 @@ impl HeraldNotifier {
     /// provider failure (the body `code` turns 422), so the body code is
     /// checked too.
     pub async fn send(&self, level: &str, title: &str, body: &str) -> Result<(), String> {
+        self.send_event("persona.login", level, title, body).await
+    }
+
+    /// Sends one notification with an explicit event type (the login watch
+    /// uses `persona.login`; Emergency Access uses `persona.emergency_access`).
+    pub async fn send_event(
+        &self,
+        event_type: &str,
+        level: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<(), String> {
         let payload = serde_json::json!({
-            "type": "persona.login",
+            "type": event_type,
             "level": level,
             "title": title,
             "body": body,
@@ -173,11 +185,28 @@ pub(crate) fn dispatch_login_notice(
     title: String,
     body: String,
 ) {
+    dispatch_event_notice(notifier, "persona.login", level, title, body);
+}
+
+/// Fire-and-forget delivery of any security event (login notices and the
+/// Emergency Access `Initiated` alert): a dead gateway logs a warning and
+/// moves on, never blocking the calling flow.
+pub(crate) fn dispatch_event_notice(
+    notifier: &Arc<HeraldNotifier>,
+    event_type: &str,
+    level: &str,
+    title: String,
+    body: String,
+) {
     let notifier = Arc::clone(notifier);
     let level = level.to_string();
+    let event_type = event_type.to_string();
     tokio::spawn(async move {
-        if let Err(e) = notifier.send(&level, &title, &body).await {
-            tracing::warn!(target: "persona_server::login_watch", error = %e, "herald notification failed");
+        if let Err(e) = notifier
+            .send_event(&event_type, &level, &title, &body)
+            .await
+        {
+            tracing::warn!(target: "persona_server::login_watch", error = %e, event_type = %event_type, "herald notification failed");
         }
     });
 }
@@ -432,6 +461,17 @@ impl LoginWatch {
     pub fn recent_events(&self) -> Vec<LoginEvent> {
         let registry = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         registry.events.iter().rev().cloned().collect()
+    }
+
+    /// Fire-and-forget fan-out of a non-login security event through the
+    /// configured Herald gateway (Emergency Access `Initiated` alerts, DR-8).
+    /// Silent when no gateway is configured; delivery never blocks or fails
+    /// the calling flow. The body must carry metadata only — never vault
+    /// content or key material.
+    pub fn notify_event(&self, event_type: &str, level: &str, title: String, body: String) {
+        if let Some(notifier) = &self.notifier {
+            dispatch_event_notice(notifier, event_type, level, title, body);
+        }
     }
 
     /// Non-secret Herald fan-out summary for admin diagnostics (ADMIN-005):
