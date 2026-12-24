@@ -1,9 +1,9 @@
+#[cfg(unix)]
+use super::super::agent::is_persona_agent_process;
 use super::super::agent::{
     agent_binary_name, agent_state_dir, find_agent_binary_near, format_sock_export_lines,
     resolve_agent_binary, with_startup_deadline,
 };
-#[cfg(unix)]
-use super::super::agent::is_persona_agent_process;
 #[cfg(unix)]
 use super::protocol::serve_one_identity_query;
 use super::*;
