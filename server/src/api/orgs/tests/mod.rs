@@ -577,6 +577,8 @@ mod org004;
 
 mod vault_sync;
 
+mod api_keys;
+
 // ---------- DR-10 SMTP mail flow ----------
 
 use crate::mail::test_support::{mock_config, spawn_mock_smtp};

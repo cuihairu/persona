@@ -34,6 +34,8 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
 #[cfg(feature = "full")]
+pub use crate::icons::proxy_icon as icons_proxy_icon;
+#[cfg(feature = "full")]
 pub use accounts::{
     account_srp_challenge, account_srp_register, account_srp_verify, authorize_device,
     create_account_session, duo_challenge, duo_enroll, duo_status, email_challenge, email_enroll,
@@ -78,18 +80,36 @@ pub use number_matching::{
     enroll_key as nm_enroll_key, inbox as nm_inbox, submit_response as nm_submit_response,
 };
 #[cfg(feature = "full")]
+pub use orgs::api_keys::{
+    dummy_phc as org_api_key_dummy_phc, verify_secret as verify_org_api_secret,
+};
+#[cfg(feature = "full")]
 pub use orgs::{
     accept_invite as org_accept_invite, confirm_member as org_confirm_member,
-    create_collection as org_create_collection, create_group as org_create_group, create_org,
-    delete_collection as org_delete_collection, delete_group as org_delete_group, delete_org,
-    download_attachment as org_download_attachment, escrow_reset_key as org_escrow_reset_key,
-    get_my_key_envelope as org_get_my_key_envelope, get_org, invite_member as org_invite_member,
+    create_api_key as org_create_api_key, create_collection as org_create_collection,
+    create_group as org_create_group, create_org, delete_collection as org_delete_collection,
+    delete_group as org_delete_group, delete_org, download_attachment as org_download_attachment,
+    escrow_reset_key as org_escrow_reset_key, get_my_key_envelope as org_get_my_key_envelope,
+    get_org, invite_member as org_invite_member, list_api_keys as org_list_api_keys,
     list_attachments as org_list_attachments, list_collection_access as org_list_collection_access,
     list_collections as org_list_collections, list_events as org_list_events,
     list_group_members as org_list_group_members, list_groups as org_list_groups,
     list_members as org_list_members, list_my_orgs, list_policies as org_list_policies,
+    machine_create_collection as org_machine_create_collection,
+    machine_create_group as org_machine_create_group,
+    machine_delete_collection as org_machine_delete_collection,
+    machine_delete_group as org_machine_delete_group,
+    machine_invite_member as org_machine_invite_member,
+    machine_list_collections as org_machine_list_collections,
+    machine_list_group_members as org_machine_list_group_members,
+    machine_list_groups as org_machine_list_groups,
+    machine_list_members as org_machine_list_members,
+    machine_set_group_members as org_machine_set_group_members,
+    machine_update_collection as org_machine_update_collection,
+    machine_update_group as org_machine_update_group,
     perform_password_reset as org_perform_password_reset, purge_attachment as org_purge_attachment,
     remove_member as org_remove_member, restore_attachment as org_restore_attachment,
+    revoke_api_key as org_revoke_api_key, rotate_api_key as org_rotate_api_key,
     set_collection_access as org_set_collection_access, set_group_members as org_set_group_members,
     set_policy as org_set_policy, trash_attachment as org_trash_attachment,
     update_collection as org_update_collection, update_group as org_update_group,

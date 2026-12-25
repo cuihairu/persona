@@ -31,6 +31,10 @@ use subtle::ConstantTimeEq;
 use crate::api::ApiError;
 use crate::state::AppState;
 
+/// Request header carrying a DR-11 org machine API key (MT-RT-001f):
+/// `X-Org-Api-Key: <client_id>:<client_secret>`.
+pub const ORG_API_KEY_HEADER: &str = "x-org-api-key";
+
 /// A single named-device token.
 struct DeviceToken {
     device_name: String,
@@ -179,6 +183,37 @@ pub const ADMIN_STEP_UP_MAX_AGE_SECS: i64 = 300;
 /// layer was bypassed, and extraction fails with 500.
 #[derive(Clone, Debug)]
 pub struct AccountId(pub String);
+
+/// The machine principal of a DR-11 org API key request (MT-RT-001f), injected
+/// by [`require_org_machine_bearer`]. Distinct from [`AccountId`] on purpose:
+/// an `X-Org-Api-Key` identifies an *automation credential of an org*, not a
+/// human account. Handlers use it to resolve their audit actor and to enforce
+/// the key's scope allow-list on the called endpoint.
+///
+/// `account_id` is `None` for a machine call — the identity has no account, so
+/// an account-scoped operation must refuse. A missing extension means the auth
+/// layer was bypassed, and extraction fails with 500.
+#[derive(Clone, Debug)]
+pub struct MachineAuth {
+    /// The org the key belongs to (the org it may touch).
+    pub org_id: String,
+    /// The key's row id (`org_api_keys.id`); `last_used_at` is stamped per call.
+    pub key_id: String,
+    /// The public credential id (`org_api_keys.client_id` — not a secret).
+    pub client_id: String,
+    /// The frozen scope allow-list (`members.read`, `collections.write`, ...).
+    pub scopes: Vec<String>,
+    /// `Some(account_id)` when the request authenticated on a human account rail
+    /// (a Bearer session token), `None` when it authenticated on the machine rail.
+    pub account_id: Option<String>,
+}
+
+impl MachineAuth {
+    /// Whether the key's allow-list covers `scope`.
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.scopes.iter().any(|s| s == scope)
+    }
+}
 
 /// Optional request header selecting the sync/backups vault bucket (`X-Persona-Vault`).
 /// Values: absent or `"personal"` = the caller's default personal/legacy vault;
@@ -898,6 +933,133 @@ pub async fn require_org_bearer(
     req.extensions_mut().insert(DeviceName(device_name));
     req.extensions_mut().insert(AccountId(account_id));
     next.run(req).await
+}
+
+/// The machine-key middleware for the DR-11 org automation surface (MT-RT-001f).
+///
+/// Reads `X-Org-Api-Key: <client_id>:<client_secret>` and resolves it to a
+/// [`MachineAuth`] principal. Verification is fail-closed and shape-uniform:
+/// an unknown `client_id`, a wrong secret, a revoked key, an expired key, or a
+/// key presented on the wrong org's path all answer the **identical 401**, so
+/// the response never reveals which of the five it was. The org-path check is
+/// part of the identity verification: a key for org A presented on org B's
+/// routes is a bad credential, not an authorization error.
+///
+/// A live call stamps `org_api_keys.last_used_at` and writes an `org_events`
+/// audit row under the machine principal (`machine_api_key:<client_id>`) —
+/// the machine principal is identifiable in the audit stream and is distinct
+/// from any human account actor.
+#[cfg(feature = "full")]
+pub async fn require_org_machine_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let unauthorized = ApiError::unauthorized();
+    let provided = req
+        .headers()
+        .get(ORG_API_KEY_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim);
+    let Some(raw) = provided.filter(|v| !v.is_empty()) else {
+        return unauthorized.into_response();
+    };
+    // Exactly one `:` separator: `client_id:secret`. Anything else is a
+    // malformed credential and gets the same 401 (no "which part was wrong").
+    let Some((client_id, secret)) = raw.split_once(':') else {
+        return unauthorized.into_response();
+    };
+    let client_id = client_id.trim();
+    let secret = secret.trim();
+    if client_id.is_empty() || secret.is_empty() || client_id.len() > 255 || secret.len() > 256 {
+        return unauthorized.into_response();
+    }
+    let now = crate::db::dialect::Dialect::now_rfc3339();
+    let row = match crate::db::repo::OrgApiKeysRepository::fetch_by_client_id(&state.db, client_id)
+        .await
+    {
+        Ok(row) => row,
+        Err(_) => return unauthorized.into_response(),
+    };
+    // Always pay the Argon2 verification — against the stored hash when the
+    // client id exists, against a fixed dummy otherwise — so the refusal
+    // reasons cannot be told apart by response *time* either (not just shape).
+    let hash = match &row {
+        Some(row) => row.secret_hash.as_str(),
+        None => crate::api::org_api_key_dummy_phc(),
+    };
+    let matches = match crate::api::verify_org_api_secret(hash, secret) {
+        Ok(v) => v,
+        Err(_) => return unauthorized.into_response(),
+    };
+    let Some(row) = row.filter(|_| matches) else {
+        return unauthorized.into_response();
+    };
+    // Org-path check: the key may only be presented on its own org's routes.
+    // `OriginalUri` carries the full path the client sent (nesting strips the
+    // `/api/v1/orgs/{org_id}/machine` prefix from `req.uri()`). A conservative
+    // parse can only cause rejection.
+    let original = req
+        .extensions()
+        .get::<axum::extract::OriginalUri>()
+        .map(|u| u.0.path());
+    let path_org = original.and_then(org_path_id);
+    let expired = row.expires_at.as_deref().is_some_and(|e| e <= now.as_str());
+    if row.revoked_at.is_some() || expired || path_org != Some(row.org_id.as_str()) {
+        return unauthorized.into_response();
+    }
+    // Successful machine call: stamp last_used_at and write the audit row.
+    // Failures here do not block the request — audit is best-effort, but a
+    // refusal would leak nothing the 401 already does.
+    let _ = crate::db::repo::OrgApiKeysRepository::touch_last_used(&state.db, &row.id, &now).await;
+    let _ = state
+        .db
+        .query(
+            "INSERT INTO org_events (id, org_id, actor_account_id, event_type, target_type, target_id, payload) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&row.org_id)
+        .bind(format!("machine_api_key:{client_id}"))
+        .bind("machine_call")
+        .bind(Some("organization"))
+        .bind(Some(&row.org_id))
+        .bind(Some(
+            serde_json::json!({
+                "client_id": client_id,
+                "path": req.uri().path(),
+            })
+            .to_string(),
+        ))
+        .execute(state.db.pool())
+        .await;
+    let mut req = req;
+    req.extensions_mut().insert(MachineAuth {
+        org_id: row.org_id.clone(),
+        key_id: row.id.clone(),
+        client_id: row.client_id.clone(),
+        scopes: row.scope_list(),
+        account_id: None,
+    });
+    next.run(req).await
+}
+
+/// The DR-11 machine-rail original URI -> the org id segment. The machine nest
+/// sits at `/api/v1/orgs/{org_id}/machine`, so on the full path
+/// (`OriginalUri`, since nesting strips that prefix from `req.uri()`) the org
+/// id is the fourth segment. A shape mismatch returns `None`, which the
+/// caller treats as a refusal — a conservative parse can only cause rejection.
+#[cfg(feature = "full")]
+fn org_path_id(path: &str) -> Option<&str> {
+    let mut segments = path.strip_prefix('/')?.split('/');
+    for _ in 0..3 {
+        let leading = segments.next()?;
+        if leading.is_empty() {
+            return None;
+        }
+    }
+    let org_id = segments.next()?;
+    (!org_id.is_empty()).then_some(org_id)
 }
 
 /// The Bearer middleware for the DR-10 TOTP 2FA surface (MT-RT-001c): the

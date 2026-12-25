@@ -13,6 +13,10 @@ mod api;
 pub mod auth;
 pub mod db;
 pub mod duo;
+/// DR-11 favicon privacy proxy (MT-RT-001f). Compiled only for the full
+/// server: the relay build has no icon route, so it has no use for the proxy.
+#[cfg(feature = "full")]
+pub mod icons;
 pub mod login_watch;
 pub mod mail;
 pub mod metrics;
@@ -495,11 +499,36 @@ fn full_api(state: &AppState) -> Router<AppState> {
                     "/{org_id}/attachments/{attachment_id}/purge",
                     delete(api::org_purge_attachment),
                 )
+                // DR-11 org machine API keys (MT-RT-001f): the management
+                // side is confirmed owner/admin only (a human Bearer) — a
+                // machine key never creates or rotates other machine keys.
+                // The `client_secret` is returned exactly once, on create and
+                // rotate; list is metadata only.
+                .route(
+                    "/{org_id}/api-keys",
+                    post(api::org_create_api_key).get(api::org_list_api_keys),
+                )
+                .route(
+                    "/{org_id}/api-keys/{key_id}/rotate",
+                    post(api::org_rotate_api_key),
+                )
+                .route(
+                    "/{org_id}/api-keys/{key_id}/revoke",
+                    post(api::org_revoke_api_key),
+                )
                 .route_layer(middleware::from_fn_with_state(
                     state.clone(),
                     auth::require_org_bearer,
                 ))
-                .layer(DefaultBodyLimit::max(64 * 1024)),
+                .layer(DefaultBodyLimit::max(64 * 1024))
+                // DR-11 machine rail (MT-RT-001f): the scoped automation
+                // subset, authenticated by `X-Org-Api-Key` instead of a human
+                // Bearer. Registered AFTER the nest's `require_org_bearer`
+                // route_layer so these routes never pass through it — the
+                // machine gate is its own layer on the merged router. A machine
+                // key never reaches envelopes, vault content or the org key,
+                // because those routes are not on this rail at all.
+                .merge(org_machine_routes(state)),
         )
         // Instance admin surface (ADMIN-001, DR-4): overview, tenant/org
         // quota & suspension, user governance (lock/revoke/devices), instance
@@ -559,11 +588,66 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .nest("/pairing", pairing_routes())
+        // DR-11 favicon privacy proxy (MT-RT-001f): the client asks the server
+        // for a site's icon so it never has to contact the target itself (that
+        // would leak browse targets). The server fetches, caches, and refuses
+        // any internal/reserved answer — including through a redirect. This
+        // nest is bearer-free like the OIDC discovery documents: an icon is
+        // public metadata, so the guards are the SSRF chain and the per-caller
+        // fetch budget rather than authentication.
+        .nest(
+            "/icons",
+            Router::new()
+                .route("/{domain}/icon.png", get(api::icons_proxy_icon))
+                // The per-caller fetch budget is keyed on the caller's peer IP,
+                // so the guard that inserts it runs here (outermost).
+                .layer(middleware::from_fn(api::peer_ip_guard)),
+        )
         // OIDC management face (单3): the desktop's pending-authorization
         // queue + approval decisions + the client review toggle. Carries its
         // own require_bearer layer (below the api-wide one, which only wraps
         // the routes registered before it).
         .nest("/oidc", api::oidc_management_routes(state))
+}
+
+/// The DR-11 machine rail (MT-RT-001f): the scoped subset of the org
+/// management surface reachable with `X-Org-Api-Key`. Merged into the `/orgs`
+/// nest after its human `require_org_bearer` layer, so these routes are gated
+/// only by [`auth::require_org_machine_bearer`]; the handlers enforce each
+/// endpoint's scope. There is deliberately no route here for key envelopes,
+/// attachments, vault content or the org keys themselves.
+#[cfg(feature = "full")]
+fn org_machine_routes(state: &AppState) -> Router<AppState> {
+    Router::new()
+        .route(
+            "/{org_id}/machine/members",
+            get(api::org_machine_list_members).post(api::org_machine_invite_member),
+        )
+        .route(
+            "/{org_id}/machine/collections",
+            get(api::org_machine_list_collections).post(api::org_machine_create_collection),
+        )
+        .route(
+            "/{org_id}/machine/collections/{collection_id}",
+            patch(api::org_machine_update_collection).delete(api::org_machine_delete_collection),
+        )
+        .route(
+            "/{org_id}/machine/groups",
+            get(api::org_machine_list_groups).post(api::org_machine_create_group),
+        )
+        .route(
+            "/{org_id}/machine/groups/{group_id}",
+            patch(api::org_machine_update_group).delete(api::org_machine_delete_group),
+        )
+        .route(
+            "/{org_id}/machine/groups/{group_id}/members",
+            get(api::org_machine_list_group_members).put(api::org_machine_set_group_members),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_org_machine_bearer,
+        ))
+        .layer(DefaultBodyLimit::max(64 * 1024))
 }
 
 /// E2EE sync sub-routes (phase 2 batch 3, E2EE_SYNC_DESIGN §5/§6): ciphertext relay +

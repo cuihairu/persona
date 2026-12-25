@@ -19,7 +19,7 @@ use crate::auth::AccountId;
 use crate::db::dialect::Dialect;
 use crate::state::AppState;
 
-const MAX_COLLECTION_NAME_LEN: usize = 4 * 1024; // sealed ciphertext, b64-ish
+pub(super) const MAX_COLLECTION_NAME_LEN: usize = 4 * 1024; // sealed ciphertext, b64-ish
 const MAX_GRANTS_PER_CALL: usize = 200;
 
 pub(super) const PERMISSIONS: [&str; 3] = ["read_only", "hide_passwords", "manage"];
@@ -189,7 +189,10 @@ pub async fn create_collection(
     ))
 }
 
-fn collection_response(row: &sqlx::any::AnyRow, my_permission: &str) -> CollectionResponse {
+pub(super) fn collection_response(
+    row: &sqlx::any::AnyRow,
+    my_permission: &str,
+) -> CollectionResponse {
     CollectionResponse {
         id: row.get("id"),
         org_id: row.get("org_id"),

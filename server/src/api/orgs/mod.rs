@@ -28,12 +28,15 @@ use crate::state::AppState;
 #[cfg(test)]
 mod tests;
 
+pub(crate) mod api_keys;
 mod attachments;
 mod collections;
 mod groups;
+mod machine_rail;
 mod policies;
 mod recovery;
 
+pub use api_keys::{create_api_key, list_api_keys, revoke_api_key, rotate_api_key};
 pub use attachments::{
     download_attachment, list_attachments, purge_attachment, restore_attachment, trash_attachment,
     upload_attachment, MAX_ATTACHMENT_BYTES,
@@ -44,6 +47,14 @@ pub use collections::{
 };
 pub use groups::{
     create_group, delete_group, list_group_members, list_groups, set_group_members, update_group,
+};
+pub use machine_rail::{
+    create_collection as machine_create_collection, create_group as machine_create_group,
+    delete_collection as machine_delete_collection, delete_group as machine_delete_group,
+    invite_member as machine_invite_member, list_collections as machine_list_collections,
+    list_group_members as machine_list_group_members, list_groups as machine_list_groups,
+    list_members as machine_list_members, set_group_members as machine_set_group_members,
+    update_collection as machine_update_collection, update_group as machine_update_group,
 };
 pub use policies::{list_events, list_policies, set_policy};
 pub use recovery::{escrow_reset_key, perform_password_reset, withdraw_reset_key};
@@ -570,13 +581,13 @@ pub async fn delete_org(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// GET /api/v1/orgs/{org_id}/members — member roster (members only).
-pub async fn list_members(
-    State(state): State<AppState>,
-    Extension(account): Extension<AccountId>,
-    Path(org_id): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    require_org_member(&state, &org_id, &account.0).await?;
+/// The org member roster (metadata only — role/status, never an envelope).
+/// Shared by the account rail (`list_members`) and the DR-11 machine rail
+/// (`machine_rail::list_members`), so both read identical data.
+pub(super) async fn org_members_list(
+    state: &AppState,
+    org_id: &str,
+) -> Result<Vec<MemberResponse>, ApiError> {
     let rows = state
         .db
         .query(
@@ -587,7 +598,7 @@ pub async fn list_members(
              FROM org_members m JOIN accounts a ON a.id = m.account_id \
              WHERE m.org_id = ? AND m.status != 'revoked' ORDER BY m.invited_at",
         )
-        .bind(&org_id)
+        .bind(org_id)
         .fetch_all(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
@@ -599,7 +610,7 @@ pub async fn list_members(
             Err(_) => row.get::<i64, _>(col) != 0,
         }
     }
-    let members: Vec<MemberResponse> = rows
+    Ok(rows
         .iter()
         .map(|row| MemberResponse {
             account_id: row.get("account_id"),
@@ -614,7 +625,17 @@ pub async fn list_members(
             accepted_at: row.get("accepted_at"),
             confirmed_at: row.get("confirmed_at"),
         })
-        .collect();
+        .collect())
+}
+
+/// GET /api/v1/orgs/{org_id}/members — member roster (members only).
+pub async fn list_members(
+    State(state): State<AppState>,
+    Extension(account): Extension<AccountId>,
+    Path(org_id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_org_member(&state, &org_id, &account.0).await?;
+    let members = org_members_list(&state, &org_id).await?;
     Ok(Json(serde_json::json!({ "members": members })))
 }
 

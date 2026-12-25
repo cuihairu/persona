@@ -64,6 +64,14 @@ pub struct AppState {
     /// refused, fail-closed). The secret key lives only inside this client and
     /// is never logged, stored, or sent — only its HMAC travels.
     pub duo: Option<Arc<crate::duo::DuoClient>>,
+    /// DR-11 favicon privacy proxy (MT-RT-001f): the in-memory icon cache +
+    /// the per-caller upstream fetch budget behind
+    /// `GET /api/v1/icons/{domain}/icon.png`. It has no external
+    /// configuration, so an unconfigured deployment still refuses internal
+    /// hosts (the guard chain is the point). Compiled only for the full server
+    /// — the relay has no icon route.
+    #[cfg(feature = "full")]
+    pub icons: Arc<crate::icons::IconProxy>,
     /// Injectable wall clock (RFC3339) for server-side time gates (Emergency
     /// Access wait windows, DR-8). Production = the system clock; tests pin
     /// and advance it to exercise the wait gate deterministically.
@@ -132,6 +140,8 @@ impl AppState {
             totp_key: None,
             yubikey: None,
             duo: None,
+            #[cfg(feature = "full")]
+            icons: Arc::new(crate::icons::IconProxy::new()),
             now: Arc::new(crate::db::Dialect::now_rfc3339),
             backup_dir: PathBuf::from("./backups"),
             backup_max_versions: 0,
@@ -240,6 +250,20 @@ impl AppState {
     /// reads `PERSONA_YUBIKEY_*`; tests attach a loopback mock config.
     pub fn with_yubikey(mut self, config: crate::yubikey::YubikeyConfig) -> Self {
         self.yubikey = Some(Arc::new(crate::yubikey::YubikeyValidator::new(config)));
+        self
+    }
+
+    /// Attaches a favicon proxy with a loopback mock origin behind it (MT-RT-001f
+    /// tests): `resolver` stands in for DNS and is still checked against the
+    /// internal-IP blocklist, so only public-looking answers are fetched. `main`
+    /// never calls this — production builds the proxy from [`IconProxy::new`].
+    #[cfg(all(test, feature = "full"))]
+    pub fn with_icons(
+        mut self,
+        origin: std::net::SocketAddr,
+        resolver: impl Fn(&str) -> Vec<std::net::IpAddr> + Send + Sync + 'static,
+    ) -> Self {
+        self.icons = Arc::new(crate::icons::IconProxy::with_test_origin(origin, resolver));
         self
     }
 
