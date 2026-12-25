@@ -28,6 +28,7 @@ use crate::state::AppState;
 
 mod account_srp;
 mod devices;
+mod email_2fa;
 mod recovery;
 mod register;
 mod sessions;
@@ -36,6 +37,7 @@ mod webauthn;
 
 pub use account_srp::{account_srp_challenge, account_srp_register, account_srp_verify};
 pub use devices::{authorize_device, list_account_devices, revoke_account_device};
+pub use email_2fa::{email_challenge, email_enroll, email_status, email_verify};
 pub use recovery::{generate_recovery_codes, verify_recovery_code};
 pub use register::{get_account, register_account, set_account_public_key};
 pub use sessions::{create_account_session, revoke_account_session};

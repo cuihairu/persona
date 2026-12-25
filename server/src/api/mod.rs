@@ -36,11 +36,11 @@ use serde::Serialize;
 #[cfg(feature = "full")]
 pub use accounts::{
     account_srp_challenge, account_srp_register, account_srp_verify, authorize_device,
-    create_account_session, generate_recovery_codes, get_account, list_account_devices,
-    passkey_create_options, passkey_login_options, passkey_register, register_account,
-    revoke_account_device, revoke_account_session, set_account_public_key, totp_challenge,
-    totp_disable, totp_enroll, totp_status, totp_verify, verify_recovery_code,
-    AccountWebauthnState,
+    create_account_session, email_challenge, email_enroll, email_status, email_verify,
+    generate_recovery_codes, get_account, list_account_devices, passkey_create_options,
+    passkey_login_options, passkey_register, register_account, revoke_account_device,
+    revoke_account_session, set_account_public_key, totp_challenge, totp_disable, totp_enroll,
+    totp_status, totp_verify, verify_recovery_code, AccountWebauthnState,
 };
 #[cfg(feature = "full")]
 pub use admin::{
@@ -375,6 +375,21 @@ impl ApiError {
             StatusCode::SERVICE_UNAVAILABLE,
             "two_factor_unavailable",
             "two-factor authentication is not available on this server: PERSONA_SERVER_SECRET_KEY is not configured",
+            Vec::new(),
+        )
+    }
+
+    /// 503: the DR-10 email-code second factor cannot work here (MT-RT-001d):
+    /// SMTP is unconfigured, or the account has no address to mail to. Same
+    /// error code as [`two_factor_unavailable`] — the client can only tell "the
+    /// second factor cannot be used right now", which is the whole point: at
+    /// login the refusal must fail the sign-in closed, never fall back to
+    /// password-only.
+    pub fn email_two_factor_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "two_factor_unavailable",
+            "email two-factor authentication is not available on this server: PERSONA_SMTP_HOST is not configured or the account has no email address",
             Vec::new(),
         )
     }

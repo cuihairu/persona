@@ -41,10 +41,15 @@
 //! replayed within its window. The code comparison is constant-time. MFA tickets
 //! are single-use (SHA-256 stored, one-shot conditional `UPDATE`) with a
 //! 2-minute TTL.
+//!
+//! `SecondFactor` (this module's [`second_factor_enabled`]) is the one concept
+//! both the login path and the organization policy read: TOTP *or* the
+//! email-code factor (MT-RT-001d, `email_2fa.rs`) satisfy it, and the two are
+//! mutually exclusive per account.
 
 use super::*;
 use crate::auth::{constant_time_eq, AccountId};
-use crate::db::repo::{MfaTicketsRepository, TotpRepository, TotpRow};
+use crate::db::repo::{EmailOtpRepository, MfaTicketsRepository, TotpRepository, TotpRow};
 use aes_gcm::aead::Aead;
 use aes_gcm::{Aes256Gcm, KeyInit};
 use data_encoding::BASE32_NOPAD;
@@ -82,10 +87,14 @@ pub struct TotpEnabledResponse {
     pub enabled: bool,
 }
 
-/// `GET .../2fa/` — status only; the secret never appears here.
+/// `GET .../2fa/` — status only; the secret never appears here. `totp` /
+/// `email` report the two mutually exclusive second factors (DR-10, MT-RT-001d)
+/// so a client can tell which one it has to ask for — at most one is true.
 #[derive(Debug, Serialize)]
 pub struct TotpStatusResponse {
     pub enabled: bool,
+    pub totp: bool,
+    pub email: bool,
 }
 
 /// `POST .../2fa/totp/challenge` — anonymous second-factor completion.
@@ -115,7 +124,7 @@ pub struct TotpCodeRequest {
 /// only, within the RFC 6238 digit range. Malformed input is a request error
 /// (422); every authentication failure below it stays a uniform 401, so this
 /// cannot be used to tell a wrong code from an unusable one.
-fn validate_code_field(field: &str, raw: &str) -> Result<(), ApiError> {
+pub(super) fn validate_code_field(field: &str, raw: &str) -> Result<(), ApiError> {
     let code = raw.trim();
     if code.len() != TOTP_DIGITS as usize || !code.bytes().all(|b| b.is_ascii_digit()) {
         return Err(ApiError::validation(
@@ -181,7 +190,7 @@ fn decrypt_secret(key: &TotpKey, blob: &[u8]) -> Result<Vec<u8>, ApiError> {
 
 /// The server clock as a `DateTime` (RFC3339), used for the time-step window
 /// and the replay guard. Injectable in tests via `AppState::with_clock`.
-fn server_now(state: &AppState) -> Result<chrono::DateTime<chrono::Utc>, ApiError> {
+pub(super) fn server_now(state: &AppState) -> Result<chrono::DateTime<chrono::Utc>, ApiError> {
     chrono::DateTime::parse_from_rfc3339(&(state.now)())
         .map(|dt| dt.with_timezone(&chrono::Utc))
         .map_err(|e| ApiError::internal(format!("server clock is not RFC3339: {e}")))
@@ -298,12 +307,47 @@ fn otpauth_uri(issuer: &str, account_name: &str, secret: &str) -> String {
 // ---- Shared SRP-verify integration points ----
 
 /// Whether the account has a live (enabled) TOTP second factor.
-pub(super) async fn totp_enabled(state: &AppState, account_id: &str) -> Result<bool, ApiError> {
+pub(super) async fn totp_factor_enabled(
+    state: &AppState,
+    account_id: &str,
+) -> Result<bool, ApiError> {
     Ok(TotpRepository::get(&state.db, account_id)
         .await
         .map_err(ApiError::internal)?
         .and_then(|row| row.enabled_at)
         .is_some())
+}
+
+/// The account's live second factor (DR-10, MT-RT-001d): the login path and
+/// the organization policy both have to see TOTP *and* email-code through one
+/// concept, because a factor is exactly one — an account has at most one
+/// enabled (the enroll endpoints refuse to add a second, fail closed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SecondFactor {
+    /// RFC 6238 time-step codes (MT-RT-001c).
+    Totp,
+    /// One-time codes mailed to the account's verified email (MT-RT-001d).
+    Email,
+}
+
+/// The account's enabled second factor, or `None` when it has none.
+///
+/// TOTP wins the lookup: the enroll endpoints keep the two mutually exclusive,
+/// so any account reaching this with both rows enabled is operator damage, and
+/// answering with the stronger (self-contained) factor is fail-closed either way.
+pub(super) async fn second_factor_enabled(
+    state: &AppState,
+    account_id: &str,
+) -> Result<Option<SecondFactor>, ApiError> {
+    if totp_factor_enabled(state, account_id).await? {
+        return Ok(Some(SecondFactor::Totp));
+    }
+    let email = EmailOtpRepository::get(&state.db, account_id)
+        .await
+        .map_err(ApiError::internal)?
+        .and_then(|row| row.enabled_at)
+        .is_some();
+    Ok(email.then_some(SecondFactor::Email))
 }
 
 /// Whether any organization the account is a **confirmed** member of (among
@@ -487,12 +531,19 @@ pub async fn totp_disable(
 
 /// GET /api/v1/accounts/:account_id/2fa/
 /// Status only — the secret never appears here (it was returned once at enroll).
+/// `totp` and `email` name the enabled factor (DR-10 has exactly two kinds, and
+/// an account has at most one live): `enabled` is their disjunction.
 pub async fn totp_status(
     State(state): State<AppState>,
     Extension(AccountId(account_id)): Extension<AccountId>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let enabled = totp_enabled(&state, &account_id).await?;
-    Ok(Json(TotpStatusResponse { enabled }))
+    let totp = totp_factor_enabled(&state, &account_id).await?;
+    let email = super::email_2fa::email_factor_enabled(&state, &account_id).await?;
+    Ok(Json(TotpStatusResponse {
+        enabled: totp || email,
+        totp,
+        email,
+    }))
 }
 
 /// POST /api/v1/accounts/:account_id/2fa/totp/challenge

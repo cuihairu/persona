@@ -279,6 +279,35 @@ fn full_api(state: &AppState) -> Router<AppState> {
                     "/{account_id}/2fa/totp/challenge",
                     post(api::totp_challenge),
                 )
+                // DR-10 email-code 2FA (MT-RT-001d): same split as TOTP above —
+                // enroll / verify / status are account-keyed and self-Bearer
+                // gated; the challenge is anonymous (it carries the single-use
+                // MFA ticket the SRP round issued) and Bearer-exempt.
+                .route(
+                    "/{account_id}/2fa/email",
+                    get(api::email_status).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/email/enroll",
+                    post(api::email_enroll).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/email/verify",
+                    post(api::email_verify).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/email/challenge",
+                    post(api::email_challenge),
+                )
                 .route(
                     "/{account_id}/sessions/{session_token}",
                     delete(api::revoke_account_session).route_layer(

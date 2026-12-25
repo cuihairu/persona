@@ -19,23 +19,23 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 /// The server-held AES-256-GCM key protecting stored TOTP secrets at rest.
-const TOTP_KEY: [u8; 32] = [7u8; 32];
+pub(super) const TOTP_KEY: [u8; 32] = [7u8; 32];
 /// A fixed wall clock origin: every time step in these tests is deterministic.
 const PINNED_NOW: &str = "2026-06-01T12:00:00Z";
 /// One TOTP period: the guard is advanced a whole step, never a fraction.
 const TOTP_STEP_SECS: i64 = 30;
 /// The account session the account-keyed 2FA endpoints authenticate with.
-const ACCOUNT_TOK: &str = "totp-2fa-bearer-session";
+pub(super) const ACCOUNT_TOK: &str = "totp-2fa-bearer-session";
 
 type TestState = crate::state::AppState;
 
 /// An injectable wall clock the test can advance by a whole TOTP step.
-struct TestClock {
+pub(super) struct TestClock {
     secs: AtomicI64,
 }
 
 impl TestClock {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         let start = DateTime::parse_from_rfc3339(PINNED_NOW)
             .unwrap()
             .timestamp();
@@ -44,11 +44,11 @@ impl TestClock {
         })
     }
 
-    fn now(&self) -> DateTime<Utc> {
+    pub(super) fn now(&self) -> DateTime<Utc> {
         DateTime::from_timestamp(self.secs.load(Ordering::SeqCst), 0).unwrap()
     }
 
-    fn rfc3339(&self) -> String {
+    pub(super) fn rfc3339(&self) -> String {
         self.now().to_rfc3339()
     }
 
@@ -57,7 +57,7 @@ impl TestClock {
     }
 }
 
-async fn setup_totp_state() -> (axum::Router, TestState, Arc<TestClock>) {
+pub(super) async fn setup_totp_state() -> (axum::Router, TestState, Arc<TestClock>) {
     let clock = TestClock::new();
     let clock_for_state = Arc::clone(&clock);
     let state = crate::state::test_state(Some(TOKEN))
@@ -82,13 +82,17 @@ fn totp_at(secret: &str, at: DateTime<Utc>) -> String {
 }
 
 /// A code for `secret` at the test clock — what the client would present now.
-fn totp_code(clock: &TestClock, secret: &str) -> String {
+pub(super) fn totp_code(clock: &TestClock, secret: &str) -> String {
     totp_at(secret, clock.now())
 }
 
 /// A live account session for `ACCOUNT_TOK`: the account-keyed identity the 2FA
 /// surface authenticates (a static token carries no account and is refused).
-async fn account_bearer(router: &axum::Router, state: &TestState, username: &str) -> String {
+pub(super) async fn account_bearer(
+    router: &axum::Router,
+    state: &TestState,
+    username: &str,
+) -> String {
     let account_id = create_account(router, username).await;
     sqlx::query(
         "INSERT INTO account_sessions \
@@ -104,7 +108,7 @@ async fn account_bearer(router: &axum::Router, state: &TestState, username: &str
     account_id
 }
 
-fn bearer_request(method: &str, uri: &str, body: &str) -> axum::http::Request<String> {
+pub(super) fn bearer_request(method: &str, uri: &str, body: &str) -> axum::http::Request<String> {
     request(
         method,
         uri,
@@ -114,7 +118,7 @@ fn bearer_request(method: &str, uri: &str, body: &str) -> axum::http::Request<St
     )
 }
 
-async fn totp_enroll(router: &axum::Router, account_id: &str) -> String {
+pub(super) async fn totp_enroll(router: &axum::Router, account_id: &str) -> String {
     let (status, body) = send(
         router.clone(),
         bearer_request(
@@ -142,7 +146,11 @@ async fn totp_enroll(router: &axum::Router, account_id: &str) -> String {
     secret
 }
 
-async fn totp_verify(router: &axum::Router, account_id: &str, code: &str) -> (StatusCode, Value) {
+pub(super) async fn totp_verify(
+    router: &axum::Router,
+    account_id: &str,
+    code: &str,
+) -> (StatusCode, Value) {
     send(
         router.clone(),
         bearer_request(
@@ -154,7 +162,7 @@ async fn totp_verify(router: &axum::Router, account_id: &str, code: &str) -> (St
     .await
 }
 
-async fn totp_status(router: &axum::Router, account_id: &str) -> (StatusCode, Value) {
+pub(super) async fn totp_status(router: &axum::Router, account_id: &str) -> (StatusCode, Value) {
     send(
         router.clone(),
         bearer_request("GET", &format!("/api/v1/accounts/{account_id}/2fa/"), ""),
@@ -186,7 +194,7 @@ async fn enabled_totp(router: &axum::Router, account_id: &str, clock: &TestClock
 
 /// One account SRP handshake, returning the verify response plus the client
 /// proof (so the server's mutual proof M2 can be verified client-side).
-async fn srp_login(
+pub(super) async fn srp_login(
     router: &axum::Router,
     account_id: &str,
 ) -> (StatusCode, Value, srp::SrpClientProof) {
@@ -245,7 +253,7 @@ async fn totp_challenge(
 }
 
 /// Login sessions only: the fixed bearer session used for 2FA setup is excluded.
-async fn login_sessions(state: &TestState, account_id: &str) -> i64 {
+pub(super) async fn login_sessions(state: &TestState, account_id: &str) -> i64 {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM account_sessions WHERE account_id = ? AND session_token <> ?",
     )
@@ -256,7 +264,7 @@ async fn login_sessions(state: &TestState, account_id: &str) -> i64 {
     .unwrap()
 }
 
-async fn pending_tickets(state: &TestState) -> i64 {
+pub(super) async fn pending_tickets(state: &TestState) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM mfa_tickets WHERE consumed_at IS NULL")
         .fetch_one(state.db.pool())
         .await
@@ -265,7 +273,7 @@ async fn pending_tickets(state: &TestState) -> i64 {
 
 /// `require_passkey_or_2fa` on for an active org the account is a confirmed
 /// member of — the DR-10 organization enforcement policy.
-async fn enable_org_policy(state: &TestState, account_id: &str) {
+pub(super) async fn enable_org_policy(state: &TestState, account_id: &str) {
     sqlx::query(
         "INSERT INTO organizations (id, name, kind) VALUES ('org-2fa', 'Policy Org', 'team')",
     )

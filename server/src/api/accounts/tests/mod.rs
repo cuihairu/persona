@@ -42,7 +42,7 @@ async fn setup_state() -> (axum::Router, crate::state::AppState) {
     crate::test_support::setup(Some(TOKEN)).await
 }
 
-async fn create_account(router: &axum::Router, username: &str) -> String {
+pub(super) async fn create_account(router: &axum::Router, username: &str) -> String {
     let (status, body) = send(
         router.clone(),
         request(
@@ -277,6 +277,7 @@ fn assertion_body(passkey_id: &str, client_data: &str, out: &passkey::AssertionO
 
 mod account_srp;
 mod edge;
+mod email_2fa;
 mod flow;
 mod passkey_ep;
 mod public_key;

@@ -2,6 +2,7 @@
 
 mod auth;
 mod backups;
+mod email_2fa;
 mod emergency_access;
 mod events;
 mod nm;
@@ -15,6 +16,7 @@ mod totp_2fa;
 
 pub use auth::AuthRepository;
 pub use backups::{BackupInsert, BackupRow, BackupsRepository};
+pub use email_2fa::{EmailOtpRepository, EmailTwoFactorRow, MAX_EMAIL_OTP_ATTEMPTS};
 pub use emergency_access::{EmergencyAccessRepository, EmergencyAccessRow, EmergencyAccessWrite};
 pub use events::{EventFilters, EventsRepository, NewAuditEvent};
 pub use nm::{NmAlertRow, NmRepository};

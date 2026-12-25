@@ -292,12 +292,37 @@ pub fn ea_initiate_subject() -> String {
     "Emergency access initiated on your account".to_string()
 }
 
+/// Whether the mail transport is configured at all (`None` in `AppState` = the
+/// DR-10 mail subsystem is off). Callers that need to *receive* mail (email-code
+/// 2FA) treat `false` as fail-closed: they refuse rather than pretend.
+pub(crate) fn smtp_configured(state: &crate::state::AppState) -> bool {
+    state.smtp.is_some()
+}
+
 pub fn ea_initiate_body(mode: &str, wait_days: i64) -> String {
     format!(
         "An emergency access request has been initiated on your account (mode: {mode}).\n\n\
          The waiting period is {wait_days} days. You can approve or reject this request \
          from your Persona app.\n\n\
          If you did not expect this, reject the request immediately.\n"
+    )
+}
+
+/// DR-10 email-code 2FA subject. Generic on purpose: it carries no account name,
+/// so the subject line is not a metadata leak about who is signing in.
+pub fn email_code_subject() -> String {
+    "Your Persona login code".to_string()
+}
+
+/// DR-10 email-code 2FA body: the code and a short expiry note, and nothing
+/// else. Never vault content, never a credential the user has not already
+/// presented — a code mail is the one place a secret legitimately travels to
+/// the account's own mailbox.
+pub fn email_code_body(code: &str, minutes: u64) -> String {
+    format!(
+        "Your Persona login code is {code}.\n\n\
+         Enter it in the Persona app to finish signing in. It expires in {minutes} minutes.\n\n\
+         If you did not try to sign in, close this mail and check your active sessions.\n"
     )
 }
 
