@@ -47,7 +47,12 @@ pub fn build_router(state: AppState) -> Router {
             "/.well-known/openid-configuration",
             get(api::oidc_discovery),
         )
-        .route("/.well-known/jwks.json", get(api::oidc_jwks));
+        .route("/.well-known/jwks.json", get(api::oidc_jwks))
+        // MT-IAM-001a SCIM 2.0 directory sync: the provisioning face mounts at
+        // the server root (/scim/v2). It carries its own org-scoped Bearer
+        // gate (require_scim_bearer) and never passes through any account
+        // gate; build_relay_router serves none of this.
+        .nest("/scim", api::scim_routes(&state));
     with_base(full_api(&state), browser_face, state)
 }
 
@@ -515,6 +520,22 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .route(
                     "/{org_id}/api-keys/{key_id}/revoke",
                     post(api::org_revoke_api_key),
+                )
+                // MT-IAM-001a SCIM token management: confirmed owner/admin
+                // only (a human Bearer), like the machine api keys. The bearer
+                // plaintext is returned exactly once, on create and rotate;
+                // list is metadata only.
+                .route(
+                    "/{org_id}/scim-tokens",
+                    post(api::org_create_scim_token).get(api::org_list_scim_tokens),
+                )
+                .route(
+                    "/{org_id}/scim-tokens/{token_id}/rotate",
+                    post(api::org_rotate_scim_token),
+                )
+                .route(
+                    "/{org_id}/scim-tokens/{token_id}/revoke",
+                    post(api::org_revoke_scim_token),
                 )
                 .route_layer(middleware::from_fn_with_state(
                     state.clone(),

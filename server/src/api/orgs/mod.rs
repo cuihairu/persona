@@ -35,6 +35,7 @@ mod groups;
 mod machine_rail;
 mod policies;
 mod recovery;
+mod scim_tokens;
 
 pub use api_keys::{create_api_key, list_api_keys, revoke_api_key, rotate_api_key};
 pub use attachments::{
@@ -58,6 +59,7 @@ pub use machine_rail::{
 };
 pub use policies::{list_events, list_policies, set_policy};
 pub use recovery::{escrow_reset_key, perform_password_reset, withdraw_reset_key};
+pub use scim_tokens::{create_scim_token, list_scim_tokens, revoke_scim_token, rotate_scim_token};
 
 /// Envelope ciphertext bounds (base64 on the wire): an X25519-sealed 256-bit
 /// key is ~100 bytes raw; 8 KiB leaves generous headroom and blocks abuse.

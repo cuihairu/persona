@@ -1062,6 +1062,97 @@ fn org_path_id(path: &str) -> Option<&str> {
     (!org_id.is_empty()).then_some(org_id)
 }
 
+/// The provisioning principal of an MT-IAM-001a SCIM request, injected by
+/// [`require_scim_bearer`]. A SCIM token resolves to exactly one org; the
+/// bearer is usable **only** on the `/scim/v2` surface (never the org
+/// management API, vault content, or envelope routes — those live on
+/// different nests with different gates). A missing extension means the auth
+/// layer was bypassed, and extraction fails with 500.
+#[derive(Clone, Debug)]
+pub struct ScimAuth {
+    /// The org the token belongs to (the only org it may touch).
+    pub org_id: String,
+    /// The token's row id (`org_scim_tokens.id`); audit actor is `scim:<id>`.
+    pub token_id: String,
+}
+
+impl ScimAuth {
+    /// The MT-IAM-001a audit actor for a provisioning call — identifiable in
+    /// `org_events` and distinct from any human account actor.
+    pub fn actor(&self) -> String {
+        format!("scim:{}", self.token_id)
+    }
+}
+
+/// The Bearer middleware for the MT-IAM-001a SCIM provisioning surface
+/// (`/scim/v2`). Reads `Authorization: Bearer <token>`, hashes it (base64url
+/// SHA-256, like notification tickets) and resolves the digest to a live
+/// `org_scim_tokens` row.
+///
+/// Verification is fail-closed and shape-uniform: an unknown token and a
+/// revoked token answer the **identical 401** (a SCIM error body), so the
+/// response never reveals which state the credential is in. There is no org
+/// path check because the SCIM surface carries no org segment — the token
+/// itself resolves to exactly one org, and that org is injected.
+///
+/// Every authenticated call stamps `org_scim_tokens.last_used_at` and writes
+/// an `org_events` audit row under the provisioning principal
+/// (`scim:<token_id>`). Failures there do not block the request — audit is
+/// best-effort, and a refusal would leak nothing the 401 already does.
+#[cfg(feature = "full")]
+pub async fn require_scim_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(extract_bearer);
+    let Some(raw) = provided.filter(|token| !token.is_empty() && token.len() <= 256) else {
+        return crate::api::scim_unauthorized().into_response();
+    };
+    let token_hash = persona_core::auth::oidc::hash_secret(raw);
+    let row = crate::db::repo::OrgScimTokensRepository::fetch_by_token_hash(&state.db, &token_hash)
+        .await
+        .ok()
+        .flatten()
+        .filter(|row| row.revoked_at.is_none());
+    let Some(row) = row else {
+        return crate::api::scim_unauthorized().into_response();
+    };
+    let now = crate::db::dialect::Dialect::now_rfc3339();
+    let _ =
+        crate::db::repo::OrgScimTokensRepository::touch_last_used(&state.db, &row.id, &now).await;
+    let _ = state
+        .db
+        .query(
+            "INSERT INTO org_events (id, org_id, actor_account_id, event_type, target_type, target_id, payload) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&row.org_id)
+        .bind(format!("scim:{}", row.id))
+        .bind("scim_call")
+        .bind(Some("organization"))
+        .bind(Some(&row.org_id))
+        .bind(Some(
+            serde_json::json!({
+                "token_id": row.id,
+                "path": req.uri().path(),
+            })
+            .to_string(),
+        ))
+        .execute(state.db.pool())
+        .await;
+    let mut req = req;
+    req.extensions_mut().insert(ScimAuth {
+        org_id: row.org_id,
+        token_id: row.id,
+    });
+    next.run(req).await
+}
+
 /// The Bearer middleware for the DR-10 TOTP 2FA surface (MT-RT-001c): the
 /// enroll / verify / disable / status endpoints are account-keyed, so the
 /// caller's [`AccountId`] is derived from the winning token exactly like the

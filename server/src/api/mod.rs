@@ -22,6 +22,8 @@ mod oidc;
 mod orgs;
 mod pairing;
 #[cfg(feature = "full")]
+mod scim;
+#[cfg(feature = "full")]
 pub(crate) mod sends;
 mod sync;
 
@@ -117,6 +119,16 @@ pub use orgs::{
     upload_attachment as org_upload_attachment, withdraw_reset_key as org_withdraw_reset_key,
     MAX_ATTACHMENT_BYTES,
 };
+#[cfg(feature = "full")]
+pub use orgs::{
+    create_scim_token as org_create_scim_token, list_scim_tokens as org_list_scim_tokens,
+    revoke_scim_token as org_revoke_scim_token, rotate_scim_token as org_rotate_scim_token,
+};
+// MT-IAM-001a SCIM 2.0 directory sync (单3): router instead of handlers —
+// the provisioning face mounts at the server root (/scim/v2), like the OIDC
+// browser face; build_relay_router omits it.
+#[cfg(feature = "full")]
+pub(crate) use scim::{routes as scim_routes, scim_unauthorized};
 #[cfg(feature = "full")]
 pub use sends::{
     access_send, create_send, delete_send, get_send, list_sends, send_access_silence_guard,
