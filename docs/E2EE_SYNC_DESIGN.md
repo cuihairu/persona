@@ -223,11 +223,11 @@ recover the secret itself, which is not a restore at all.
 Three-state lifecycle, expressed entirely on the existing LWW with
 **no new adjudication dimension**:
 
-| State   | Local `credentials` row          | oplog entry                                                                                              |
-| ------- | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| live    | `deleted_at IS NULL`             | `put` with `deleted_at = NULL`                                                                            |
-| trashed | `deleted_at = <rfc3339>`         | `put` with the **payload retained** (ciphertext + wrapped item key) and a non-empty `deleted_at`           |
-| purged  | row physically removed (hard)    | `delete` tombstone with an empty payload                                                                  |
+| State   | Local `credentials` row       | oplog entry                                                                                      |
+| ------- | ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| live    | `deleted_at IS NULL`          | `put` with `deleted_at = NULL`                                                                   |
+| trashed | `deleted_at = <rfc3339>`      | `put` with the **payload retained** (ciphertext + wrapped item key) and a non-empty `deleted_at` |
+| purged  | row physically removed (hard) | `delete` tombstone with an empty payload                                                         |
 
 - **Soft delete (move to trash)** keeps the local row, marks it `deleted_at`, and
   pushes a `put` carrying `deleted_at` whose `ciphertext` and `wrapped_item_key`

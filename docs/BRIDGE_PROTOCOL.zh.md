@@ -1408,7 +1408,7 @@ manifest 文件内容示例：
 | 9        | 0.1.0+   | v8 全部 + get_item_detail（popup 详情面：分种类详情块，含卡片/身份/安全笔记/API key/SSH key）                                                               |
 | 10       | 0.1.0+   | v9 全部 + update_item（popup 编辑面，按种类保并块）+ create_item（popup 新建面，任意库种类）                                                                |
 | 11       | 0.1.0+   | v10 全部 + list_items（popup 本地库面：无需 Connect server 的仅元数据列表，§22）                                                                            |
-| 12       | 0.1.0+   | v11 全部 + list_deleted / restore_trashed / purge_trashed（popup 回收站栏：软删列表、恢复、永久删除，§23）                                                     |
+| 12       | 0.1.0+   | v11 全部 + list_deleted / restore_trashed / purge_trashed（popup 回收站栏：软删列表、恢复、永久删除，§23）                                                  |
 
 > v2 起未改变帧格式与 HMAC 签名规则，只是新增消息类型并升级 `protocol_version`；旧扩展对桥接发送的未知消息仍会得到 `unknown_type`，向后兼容。
 

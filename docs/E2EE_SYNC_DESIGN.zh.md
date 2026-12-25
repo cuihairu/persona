@@ -168,11 +168,11 @@ SyncOp {
 
 三态生命周期，全部在既有 LWW 上表达，**不引入新的裁决维度**：
 
-| 状态   | 本地 `credentials` 行          | oplog 条目                                     |
-| ------ | ----------------------------- | ---------------------------------------------- |
-| 活     | `deleted_at IS NULL`          | `put`，`deleted_at = NULL`                     |
-| 回收站 | `deleted_at = <rfc3339>`       | `put`，**载荷保留**（密文 + 包裹 item key），`deleted_at` 非空 |
-| 已清除 | 行物理删除（同硬删）          | `delete` 墓碑，payload 为空                    |
+| 状态   | 本地 `credentials` 行    | oplog 条目                                                     |
+| ------ | ------------------------ | -------------------------------------------------------------- |
+| 活     | `deleted_at IS NULL`     | `put`，`deleted_at = NULL`                                     |
+| 回收站 | `deleted_at = <rfc3339>` | `put`，**载荷保留**（密文 + 包裹 item key），`deleted_at` 非空 |
+| 已清除 | 行物理删除（同硬删）     | `delete` 墓碑，payload 为空                                    |
 
 - **软删（移入回收站）**：本地行保留并打 `deleted_at`，同步侧发一条带
   `deleted_at` 的 `put`，`ciphertext` 与 `wrapped_item_key` **必须非空**——恢复
