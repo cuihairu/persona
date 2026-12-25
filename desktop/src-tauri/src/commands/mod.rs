@@ -153,6 +153,7 @@ mod identity;
 mod lifecycle;
 mod nm;
 mod oidc;
+mod org;
 mod passkey;
 mod quickaccess;
 mod reveal;
@@ -195,6 +196,9 @@ pub(crate) use self::nm::*;
 pub use self::oidc::*;
 #[allow(unused_imports)]
 pub(crate) use self::oidc::*;
+pub use self::org::*;
+#[allow(unused_imports)]
+pub(crate) use self::org::*;
 pub use self::passkey::*;
 #[allow(unused_imports)]
 pub(crate) use self::passkey::*;

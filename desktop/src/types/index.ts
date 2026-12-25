@@ -13,3 +13,4 @@ export * from './oidc';
 export * from './ssh';
 export * from './wallet';
 export * from './health';
+export * from './org';

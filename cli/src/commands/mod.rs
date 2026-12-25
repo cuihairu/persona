@@ -18,6 +18,7 @@ pub mod import_generic;
 pub mod init;
 pub mod list;
 pub mod migrate;
+pub mod org;
 pub mod passkey;
 pub mod passwd;
 pub mod password;

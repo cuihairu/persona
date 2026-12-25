@@ -8,6 +8,7 @@ import { useAppStore } from '@/stores/appStore';
 import type { FeatureFlags, ThemePreference } from '@/types';
 import ConnectAutomationSection from '../ConnectAutomationSection';
 import AccountSection from '../AccountSection';
+import OrgVaultsSection from './OrgVaultsSection';
 import QuickAccessSection from '../QuickAccessSection';
 import GeneratorHotkeySection from '../GeneratorHotkeySection';
 import UpdateCheckSection from '../UpdateCheckSection';
@@ -207,6 +208,10 @@ const GeneralPane: React.FC<{
 
       <section className="mb-5">
         <AccountSection />
+      </section>
+
+      <section className="mb-5">
+        <OrgVaultsSection />
       </section>
 
       <section className="mb-5">

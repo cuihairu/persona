@@ -272,6 +272,17 @@ pub struct WorkspaceSettings {
     /// one piece of clearing evidence for "a backup has been exported".
     #[serde(default)]
     pub backup: Option<BackupEvidence>,
+
+    /// The vault target that sync and vault-scoped operations act on
+    /// (MT-CLIENT-002): `"personal"` or `"org:<org_id>"` — the same selector
+    /// vocabulary as the `X-Persona-Vault` header and core `VaultTarget`.
+    /// None / "personal" = the account's personal vault (the default); old
+    /// JSON without the key falls back to None, so an unset selection never
+    /// changes behavior. The value is not secret, but clients must validate it
+    /// with `VaultTarget::from_selector_header` on read — a malformed stored
+    /// selector is an error (fail-closed), never a silent personal fallback.
+    #[serde(default)]
+    pub active_vault: Option<String>,
 }
 
 impl Default for WorkspaceSettings {
@@ -296,6 +307,7 @@ impl Default for WorkspaceSettings {
             generator_panel_hotkey: None,
             account: None,
             backup: None,
+            active_vault: None,
         }
     }
 }

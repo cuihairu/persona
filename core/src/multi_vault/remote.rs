@@ -38,6 +38,45 @@ pub struct OrgCollection {
     pub my_permission: CollectionPermission,
 }
 
+/// Organization detail (`GET /api/v1/orgs/{org_id}`) plus the caller's own
+/// membership projection (`my_role` / `my_status`). Only the fields a client
+/// needs to drive the enrollment ceremony and the vault switch are carried.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OrgDetail {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub status: String,
+    #[serde(default)]
+    pub key_epoch: i64,
+    pub my_role: String,
+    pub my_status: String,
+}
+
+/// One org member roster row (`GET /api/v1/orgs/{org_id}/members` entry).
+/// The member's public key bytes are deliberately not part of this shape —
+/// the server exposes only `has_public_key`; the two-step enrollment verifies
+/// the fingerprint out-of-band.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OrgMember {
+    pub account_id: String,
+    pub username: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    pub role: String,
+    pub status: String,
+    #[serde(default)]
+    pub has_public_key: bool,
+    #[serde(default)]
+    pub has_key_envelope: bool,
+    #[serde(default)]
+    pub invited_at: Option<String>,
+    #[serde(default)]
+    pub accepted_at: Option<String>,
+    #[serde(default)]
+    pub confirmed_at: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct WireOrgList {
     orgs: Vec<OrgSummary>,
@@ -65,6 +104,11 @@ struct WireKeyEnvelope {
     member_epoch: i64,
     org_key_epoch: i64,
     key_envelope: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireMemberList {
+    members: Vec<OrgMember>,
 }
 
 /// Outcome of a bulk mount/discovery refresh (`mount_joined_orgs`).
@@ -139,10 +183,89 @@ impl OrgApiClient {
             .map_err(|e| PersonaError::Io(format!("malformed org api {step} response: {e}")))?)
     }
 
+    async fn post_json_empty_ok(
+        &self,
+        method: reqwest::Method,
+        segments: &[&str],
+        body: &serde_json::Value,
+        step: &str,
+    ) -> Result<()> {
+        let url = self.url(segments)?;
+        let resp = self
+            .http
+            .request(method, url)
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| PersonaError::Io(format!("org api {step} request failed: {e}")))?;
+        ensure_success(resp, step).await?;
+        Ok(())
+    }
+
     /// List the organizations where the account has a non-revoked membership.
     pub async fn list_orgs(&self) -> Result<Vec<OrgSummary>> {
         let wire: WireOrgList = self.get_json(&["api", "v1", "orgs"], "list orgs").await?;
         Ok(wire.orgs)
+    }
+
+    /// Fetch one org's detail (members only; non-members get the uniform 404).
+    pub async fn get_org(&self, org_id: &str) -> Result<OrgDetail> {
+        self.get_json(&["api", "v1", "orgs", org_id], "get org")
+            .await
+    }
+
+    /// List the org's member roster (members only). Used by the enrollment
+    /// ceremony (which member still needs confirmation) and by owner/admin
+    /// tooling to reconcile `has_public_key` / `has_key_envelope` before
+    /// sealing an envelope.
+    pub async fn list_members(&self, org_id: &str) -> Result<Vec<OrgMember>> {
+        let wire: WireMemberList = self
+            .get_json(&["api", "v1", "orgs", org_id, "members"], "list members")
+            .await?;
+        Ok(wire.members)
+    }
+
+    /// Step 2a of the zero-knowledge enrollment: the invitee accepts the
+    /// invitation. Their hosted `accounts.public_key` is the fingerprint
+    /// anchor the confirmer verifies out-of-band. Only valid while the
+    /// membership status is `invited` (the server 409s otherwise, which the
+    /// caller must surface, not paper over).
+    pub async fn accept_invite(&self, org_id: &str) -> Result<()> {
+        self.post_json_empty_ok(
+            reqwest::Method::POST,
+            &["api", "v1", "orgs", org_id, "members", "accept"],
+            &serde_json::json!({}),
+            "accept invitation",
+        )
+        .await
+    }
+
+    /// Step 2b of the zero-knowledge enrollment (owner/admin side): upload the
+    /// `org_key` envelope sealed to the accepted member's public key. The
+    /// envelope is computed locally — the server stores only ciphertext. The
+    /// target membership must be `accepted` (the server 409s otherwise).
+    pub async fn confirm_member(
+        &self,
+        org_id: &str,
+        member_account_id: &str,
+        key_envelope_b64: &str,
+    ) -> Result<()> {
+        self.post_json_empty_ok(
+            reqwest::Method::PUT,
+            &[
+                "api",
+                "v1",
+                "orgs",
+                org_id,
+                "members",
+                member_account_id,
+                "confirm",
+            ],
+            &serde_json::json!({ "key_envelope": key_envelope_b64 }),
+            "confirm member",
+        )
+        .await
     }
 
     /// Fetch this member's own sealed `org_key` envelope and epoch metadata.
@@ -531,6 +654,86 @@ mod tests {
             Some(CollectionPermission::HidePasswords)
         );
         assert_eq!(ok.collection_permission("c2"), None);
+    }
+
+    #[tokio::test]
+    async fn org_detail_members_accept_and_confirm_member_round_trip() {
+        let (base, seen) = spawn_mock(Arc::new(|req| {
+            match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/api/v1/orgs/org-1") => (
+                200,
+                serde_json::json!({
+                    "id": "org-1", "name": "Acme", "kind": "team", "status": "active",
+                    "seats_limit": 0, "collections_limit": 0, "storage_quota_bytes": 0,
+                    "key_epoch": 3, "billing_email": null, "created_at": "2026-01-01T00:00:00Z",
+                    "my_role": "owner", "my_status": "confirmed"
+                })
+                .to_string(),
+            ),
+            ("GET", "/api/v1/orgs/org-1/members") => (
+                200,
+                serde_json::json!({
+                    "members": [{
+                        "account_id": "acct-2", "username": "invitee", "display_name": null,
+                        "role": "user", "status": "accepted", "epoch": 0,
+                        "has_public_key": true, "has_key_envelope": false,
+                        "invited_at": "2026-01-01T00:00:00Z", "accepted_at": "2026-01-02T00:00:00Z",
+                        "confirmed_at": null
+                    }]
+                })
+                .to_string(),
+            ),
+            ("POST", "/api/v1/orgs/org-1/members/accept") => {
+                (200, r#"{"ok":true}"#.to_string())
+            }
+            ("PUT", "/api/v1/orgs/org-1/members/acct-2/confirm") => {
+                (200, r#"{"ok":true}"#.to_string())
+            }
+            (_, p) if p.starts_with("/api/v1/orgs/org-gone") => {
+                (404, r#"{"error":{"message":"organization not found"}}"#.to_string())
+            }
+            _ => (404, r#"{"error":{"message":"not found"}}"#.to_string()),
+        }
+        }))
+        .await;
+
+        let client = OrgApiClient::new(&base, "sess-tok").unwrap();
+
+        let org = client.get_org("org-1").await.unwrap();
+        assert_eq!(org.name, "Acme");
+        assert_eq!(org.my_status, "confirmed");
+        assert_eq!(org.key_epoch, 3);
+
+        let members = client.list_members("org-1").await.unwrap();
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].account_id, "acct-2");
+        assert_eq!(members[0].status, "accepted");
+        assert!(members[0].has_public_key);
+        assert!(!members[0].has_key_envelope);
+
+        client.accept_invite("org-1").await.unwrap();
+        client
+            .confirm_member("org-1", "acct-2", "dGVzdA==")
+            .await
+            .unwrap();
+
+        // The accept carries an empty JSON body and the confirm carries the
+        // envelope field; bearer auth is attached to every call. Snapshot
+        // the captures and release the lock before the final await.
+        let auths: Vec<Option<String>> = {
+            let reqs = seen.lock().unwrap();
+            assert_eq!(reqs.len(), 4);
+            reqs.iter().map(|r| r.auth.clone()).collect()
+        };
+        assert_eq!(
+            auths,
+            vec![Some("Bearer sess-tok".to_string()); 4],
+            "bearer auth on every call"
+        );
+
+        // Non-members are refused (404 surfaces as an error, never an empty list).
+        let err = client.get_org("org-gone").await.unwrap_err();
+        assert!(err.to_string().contains("404"), "{err}");
     }
 
     #[tokio::test]

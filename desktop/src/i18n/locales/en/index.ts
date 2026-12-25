@@ -9,6 +9,7 @@ import ssh from './ssh';
 import nm from './nm';
 import wallet from './wallet';
 import tools from './tools';
+import org from './org';
 
 export default {
   ...common,
@@ -18,4 +19,5 @@ export default {
   ...ssh,
   ...wallet,
   ...tools,
+  ...org,
 };

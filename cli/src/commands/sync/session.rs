@@ -8,9 +8,13 @@
 //! reason as the bridge/sync.rs comment); writes made outside this command through the CLI are
 //! reconciled idempotently by the next round of `backfill_existing`.
 
+use std::path::Path;
+
 use anyhow::{anyhow, Result};
+use persona_core::multi_vault::{sync_admin_for_target, sync_remote_for_target, VaultTarget};
 use persona_core::storage::Database;
-use persona_core::sync::remote::HttpSyncRemote;
+use persona_core::sync::device::DeviceIdentity;
+use persona_core::sync::remote::{HttpGroupKeyStore, HttpSyncRemote};
 use persona_core::sync::runtime::SyncSession;
 use persona_core::PersonaService;
 
@@ -44,16 +48,72 @@ pub(crate) async fn open_sync_session(
         .travel_mode_active()
         .await
         .map_err(|e| anyhow!("sync_session_failed: travel mode check failed: {e}"))?;
-    let session = SyncSession::open(
+    let session = open_session_for_target(
         &db,
         &connection.identity,
         &connection.server_url,
         &connection.token,
+        None,
+        &db_path,
         Box::new(move || travel_active),
     )
-    .await
-    .map_err(|e| anyhow!("sync_session_failed: {e}"))?;
+    .await?;
     Ok((session, service))
+}
+
+/// Assemble the session for the **active vault target** (MT-CLIENT-002,
+/// persisted by `persona org switch`):
+/// - `personal` — the legacy path unchanged (`SyncSession::open` with the
+///   sync token; the request carries no `X-Persona-Vault` header, exactly as
+///   before).
+/// - `org:<org_id>` — the org vault surface on the server is account-bound
+///   (static sync tokens resolve to the legacy bucket and are refused), so
+///   the account token is required here; the remote and the group-key store
+///   are both pre-scoped to the org vault via `sync_remote_for_target` /
+///   `sync_admin_for_target`. Fail closed: a missing credential is an error,
+///   never a silent personal-vault fallback.
+///
+/// `account_token_override` is the test seam (production passes `None` and
+/// the token is resolved from the keyring only when an org target is active).
+pub(crate) async fn open_session_for_target(
+    db: &Database,
+    identity: &DeviceIdentity,
+    server_url: &str,
+    sync_token: &str,
+    account_token_override: Option<String>,
+    db_path: &Path,
+    travel_active: Box<dyn Fn() -> bool + Send + Sync>,
+) -> Result<CliSyncSession> {
+    let workspace_path = db_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_string_lossy()
+        .to_string();
+    let target = crate::commands::org::target::read_active_target(db, &workspace_path).await?;
+    match &target {
+        VaultTarget::Personal => {
+            SyncSession::open(db, identity, server_url, sync_token, travel_active)
+                .await
+                .map_err(|e| anyhow!("sync_session_failed: {e}"))
+        }
+        VaultTarget::Org { .. } => {
+            let token = match account_token_override.filter(|t| !t.trim().is_empty()) {
+                Some(token) => token,
+                None => crate::commands::org::connect::resolve_token(|service| {
+                    keyring::read_entry(service, &db_path.to_string_lossy())
+                })?,
+            };
+            let remote = sync_remote_for_target(server_url, &token, &target)
+                .map_err(|e| anyhow!("sync_session_failed: {e}"))?;
+            let key_store = HttpGroupKeyStore::new(
+                sync_admin_for_target(server_url, &token, &target)
+                    .map_err(|e| anyhow!("sync_session_failed: {e}"))?,
+            );
+            SyncSession::open_with(db, identity, remote, key_store, travel_active)
+                .await
+                .map_err(|e| anyhow!("sync_session_failed: {e}"))
+        }
+    }
 }
 
 /// Open the vault + migrate + build the service and unlock (errors out on auth failure / not initialized).
