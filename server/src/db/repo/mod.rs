@@ -11,6 +11,7 @@ mod oplog;
 mod pairing;
 mod sends;
 mod sync;
+mod totp_2fa;
 
 pub use auth::AuthRepository;
 pub use backups::{BackupInsert, BackupRow, BackupsRepository};
@@ -23,3 +24,4 @@ pub use oplog::{NewOp, OplogRepository};
 pub use pairing::{PairingMessageRow, PairingRepository};
 pub use sends::{SendRow, SendWrite, SendsRepository};
 pub use sync::{PutSnapshotOutcome, SyncRepository};
+pub use totp_2fa::{MfaTicketsRepository, TotpRepository, TotpRow};

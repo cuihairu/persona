@@ -1,4 +1,8 @@
+use super::totp::{
+    issue_account_session, org_requires_second_factor, totp_enabled, MFA_TICKET_TTL_SECS,
+};
 use super::*;
+use crate::db::repo::MfaTicketsRepository;
 
 /// SRP registration request (reuse existing SRP flow but scoped to account)
 #[derive(Deserialize)]
@@ -132,6 +136,24 @@ pub struct AccountSrpVerifyResponse {
     pub server_proof: String,
     pub token: String,
     pub expires_in_secs: u64,
+    /// DR-10 (MT-RT-001c): additive second-factor flag, omitted entirely when
+    /// `false` so the no-2FA response is byte-identical to the pre-MFA shape.
+    ///
+    /// `mfa_required: true` means the SRP proof passed **and** the second factor
+    /// is outstanding: no session was issued, `token` is empty, and
+    /// `mfa_ticket` (single-use, 2 minutes) must be redeemed at
+    /// `POST .../2fa/totp/challenge` together with a TOTP code.
+    ///
+    /// `server_proof` is the genuine SRP M2 in either case — the client verifies
+    /// it right after receiving this response, before learning whether a second
+    /// factor is required, so the two branches cannot be told apart from a
+    /// timing or proof-length difference.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mfa_required: bool,
+    /// The opaque MFA ticket (present only when `mfa_required`). Only its
+    /// SHA-256 is stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mfa_ticket: Option<String>,
 }
 
 /// POST /api/v1/accounts/:account_id/srp/verify
@@ -196,34 +218,69 @@ pub async fn account_srp_verify(
                 ));
             }
 
-            let session_token = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
-            let expires_at = Utc::now() + chrono::Duration::minutes(15);
-            let now = Utc::now().to_rfc3339();
-            state.db.query(
-                "INSERT INTO account_sessions (id, account_id, session_token, expires_at, created_at, last_activity_at, auth_method)
-                 VALUES (?, ?, ?, ?, ?, ?, 'srp')",
-            )
-            .bind(Uuid::new_v4().to_string())
-            .bind(&account_id)
-            .bind(&session_token)
-            .bind(expires_at.to_rfc3339())
-            .bind(&now)
-            .bind(&now)
-            .execute(state.db.pool())
-            .await
-            .map_err(ApiError::internal)?;
-
-            tracing::info!(account = %account_id, "account SRP login OK");
-            // Ledger key carries the account prefix so the login-awareness
-            // registry keeps account and device domains separate.
+            // The first factor is in either case: the SRP proof passed, so the
+            // login-awareness ledger records a success regardless of whether a
+            // second factor is still outstanding.
             state
                 .login_watch
                 .record_login(&entry.device_name, true, &peer.0);
-            Ok(Json(AccountSrpVerifyResponse {
-                server_proof: B64.encode(outcome.server_proof),
-                token: session_token,
-                expires_in_secs: 900,
-            }))
+
+            let two_factor = totp_enabled(&state, &account_id).await?;
+
+            // DR-10 organization policy (MT-RT-001c): if any organization this
+            // account is a confirmed member of requires a second factor, a
+            // password-only login is refused outright — there is no ticket to
+            // issue because there is nothing to verify yet. A passkey login
+            // satisfies the policy and is unaffected (it never reaches here).
+            if !two_factor && org_requires_second_factor(&state, &account_id).await? {
+                tracing::warn!(
+                    account = %account_id,
+                    "SRP login refused: organization requires a second factor"
+                );
+                return Err(ApiError::rejection(
+                    StatusCode::FORBIDDEN,
+                    "two-factor authentication is required by one of your organizations",
+                ));
+            }
+
+            // DR-10 second factor: when the account has TOTP enabled, the
+            // session is withheld and a single-use MFA ticket is issued instead;
+            // the client completes the second factor at
+            // POST /api/v1/accounts/{id}/2fa/totp/challenge. The SRP proof M2 is
+            // returned either way, so the first-factor exchange is unchanged.
+            if two_factor {
+                let mfa_ticket = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
+                let expires_at = (Utc::now()
+                    + chrono::Duration::seconds(MFA_TICKET_TTL_SECS as i64))
+                .to_rfc3339();
+                MfaTicketsRepository::issue(
+                    &state.db,
+                    &persona_core::auth::oidc::hash_secret(&mfa_ticket),
+                    &account_id,
+                    &expires_at,
+                )
+                .await
+                .map_err(ApiError::internal)?;
+                tracing::info!(account = %account_id, "account SRP login OK (second factor required)");
+                Ok(Json(AccountSrpVerifyResponse {
+                    server_proof: B64.encode(outcome.server_proof),
+                    token: String::new(),
+                    expires_in_secs: 900,
+                    mfa_required: true,
+                    mfa_ticket: Some(mfa_ticket),
+                }))
+            } else {
+                let (session_token, expires_in_secs) =
+                    issue_account_session(&state, &account_id, "srp", Utc::now()).await?;
+                tracing::info!(account = %account_id, "account SRP login OK");
+                Ok(Json(AccountSrpVerifyResponse {
+                    server_proof: B64.encode(outcome.server_proof),
+                    token: session_token,
+                    expires_in_secs,
+                    mfa_required: false,
+                    mfa_ticket: None,
+                }))
+            }
         }
         Err(_) => {
             srp_state.register_failure(&entry.device_name);

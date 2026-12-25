@@ -90,6 +90,13 @@ lettre = { version = "0.11", default-features = false, features = [
     "hostname",
 ] }
 
+# DR-10 server-side TOTP 2FA (MT-RT-001c): the shared secret is stored
+# AES-256-GCM encrypted under PERSONA_SERVER_SECRET_KEY (never plaintext), and
+# base32 is the RFC 4648 alphabet TOTP secrets use (same as core's
+# `crypto::totp`). No totp crate is added — the math is reused from core.
+aes-gcm.workspace = true
+data-encoding.workspace = true
+
 [dev-dependencies]
 # Cross-crate integration tests: OplogCapture's item_key parameter is Zeroizing<[u8; 32]>
 zeroize.workspace = true

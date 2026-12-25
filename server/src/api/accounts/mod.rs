@@ -31,6 +31,7 @@ mod devices;
 mod recovery;
 mod register;
 mod sessions;
+mod totp;
 mod webauthn;
 
 pub use account_srp::{account_srp_challenge, account_srp_register, account_srp_verify};
@@ -39,6 +40,7 @@ pub use recovery::{generate_recovery_codes, verify_recovery_code};
 pub use register::{get_account, register_account, set_account_public_key};
 pub use sessions::{create_account_session, revoke_account_session};
 use sessions::{decode_field, validate_device_name};
+pub use totp::{totp_challenge, totp_disable, totp_enroll, totp_status, totp_verify};
 use webauthn::WebauthnCeremony;
 use webauthn::{
     decode_b64url_field, MAX_AUTHENTICATOR_DATA_BYTES, MAX_CLIENT_DATA_BYTES, MAX_SIGNATURE_BYTES,

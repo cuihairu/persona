@@ -900,6 +900,56 @@ pub async fn require_org_bearer(
     next.run(req).await
 }
 
+/// The Bearer middleware for the DR-10 TOTP 2FA surface (MT-RT-001c): the
+/// enroll / verify / disable / status endpoints are account-keyed, so the
+/// caller's [`AccountId`] is derived from the winning token exactly like the
+/// org / Send / Emergency surfaces (SRP device tokens → the owning account,
+/// account session tokens → the session owner). Static tokens carry no account
+/// identity and are rejected with the uniform 401.
+///
+/// On top of that the caller's account must match the `{account_id}` path
+/// segment: the surface is mounted at `/accounts/{account_id}/2fa`, and a
+/// stolen session token must not be able to enroll a second factor on another
+/// account. A conservative path parse can only cause rejection, never
+/// admission of the wrong account.
+#[cfg(feature = "full")]
+pub async fn require_account_self_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(tokens) = state.auth.as_deref() else {
+        return ApiError::disabled().into_response();
+    };
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(extract_bearer);
+    if provided
+        .and_then(|token| tokens.authenticate(token.as_bytes()))
+        .is_some()
+    {
+        return ApiError::unauthorized().into_response();
+    }
+    let Some((account_id, device_name)) = account_bearer_identity(&state, provided).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    // After the two nest prefixes (/api/v1, /accounts) are stripped the
+    // middleware sees `/{account_id}/2fa/...` — the first segment is the
+    // account id (same shape contract as [`require_account_bearer`]).
+    match account_path_id(req.uri().path()) {
+        Some(path_account) if path_account == account_id => {}
+        _ => return ApiError::unauthorized().into_response(),
+    }
+    if let Some(token) = provided {
+        touch_session_activity(&state, token).await;
+    }
+    let mut req = req;
+    req.extensions_mut().insert(DeviceName(device_name));
+    req.extensions_mut().insert(AccountId(account_id));
+    next.run(req).await
+}
+
 /// The Bearer middleware for the Send surface (MT-COLLAB-001, DR-7): Sends are
 /// account-owned, so the caller's [`AccountId`] is derived from the winning
 /// token exactly like the org surface (SRP device tokens → the owning account,

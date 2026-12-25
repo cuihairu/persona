@@ -233,6 +233,52 @@ fn full_api(state: &AppState) -> Router<AppState> {
                         auth::require_account_bearer,
                     )),
                 )
+                // DR-10 server-side TOTP 2FA (MT-RT-001c): the enroll / verify /
+                // disable / status half is account-keyed and requires the caller's
+                // account to be the path's account (require_account_self_bearer —
+                // a session token cannot enroll a second factor on another
+                // account). The challenge half is anonymous: it is the second
+                // factor of the login, carrying a single-use MFA ticket instead
+                // of a Bearer, and is Bearer-exempt like `/srp/verify`.
+                .route(
+                    "/{account_id}/2fa",
+                    get(api::totp_status).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/",
+                    get(api::totp_status).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/totp/enroll",
+                    post(api::totp_enroll).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/totp/verify",
+                    post(api::totp_verify).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/totp/disable",
+                    post(api::totp_disable).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/totp/challenge",
+                    post(api::totp_challenge),
+                )
                 .route(
                     "/{account_id}/sessions/{session_token}",
                     delete(api::revoke_account_session).route_layer(

@@ -38,7 +38,8 @@ pub use accounts::{
     account_srp_challenge, account_srp_register, account_srp_verify, authorize_device,
     create_account_session, generate_recovery_codes, get_account, list_account_devices,
     passkey_create_options, passkey_login_options, passkey_register, register_account,
-    revoke_account_device, revoke_account_session, set_account_public_key, verify_recovery_code,
+    revoke_account_device, revoke_account_session, set_account_public_key, totp_challenge,
+    totp_disable, totp_enroll, totp_status, totp_verify, verify_recovery_code,
     AccountWebauthnState,
 };
 #[cfg(feature = "full")]
@@ -364,6 +365,18 @@ impl ApiError {
     /// the fallback's not_found but a different code, so clients can tell them apart.
     pub fn absent(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "absent", message, Vec::new())
+    }
+
+    /// 503: the DR-10 TOTP second factor cannot be configured because
+    /// `PERSONA_SERVER_SECRET_KEY` is unset (MT-RT-001c). Fail-closed: the
+    /// enrollment is refused rather than stored in the clear.
+    pub fn two_factor_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "two_factor_unavailable",
+            "two-factor authentication is not available on this server: PERSONA_SERVER_SECRET_KEY is not configured",
+            Vec::new(),
+        )
     }
 
     /// 500: internal error; details go to the logs only and are never exposed.

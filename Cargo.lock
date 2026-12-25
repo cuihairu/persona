@@ -5181,11 +5181,13 @@ dependencies = [
 name = "persona-server"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "argon2",
  "axum",
  "base64 0.23.1",
  "chrono",
+ "data-encoding",
  "dotenvy",
  "ed25519-dalek",
  "flate2",

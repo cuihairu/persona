@@ -4,6 +4,7 @@
 //! from coverage measurement via `--ignore-filename-regex`. Router and
 //! handlers live in the library target and are unit-tested there.
 
+use base64::Engine as _;
 use persona_server::auth::AuthTokens;
 use persona_server::build_router;
 use persona_server::db::{DbConfig, DbEngine};
@@ -204,6 +205,26 @@ async fn main() {
         }
         Err(e) => {
             panic!("invalid SMTP configuration: {e}");
+        }
+    };
+
+    // DR-10 TOTP 2FA (MT-RT-001c): PERSONA_SERVER_SECRET_KEY is the base64
+    // AES-256-GCM key protecting stored TOTP shared secrets. Unset = TOTP
+    // enrollment is refused (fail-closed, never plaintext); a set-but-invalid
+    // value fails startup, matching the SMTP discipline.
+    let app_state = match std::env::var("PERSONA_SERVER_SECRET_KEY") {
+        Ok(raw) if !raw.trim().is_empty() => {
+            let key: [u8; 32] = base64::engine::general_purpose::STANDARD
+                .decode(raw.trim())
+                .expect("PERSONA_SERVER_SECRET_KEY must be base64")
+                .try_into()
+                .expect("PERSONA_SERVER_SECRET_KEY must decode to exactly 32 bytes");
+            info!("PERSONA_SERVER_SECRET_KEY set: server-side TOTP 2FA enabled");
+            app_state.with_totp_key(&key)
+        }
+        _ => {
+            info!("PERSONA_SERVER_SECRET_KEY unset: TOTP enrollment refused (fail-closed)");
+            app_state
         }
     };
 

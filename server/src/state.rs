@@ -47,6 +47,12 @@ pub struct AppState {
     /// `None` = mail is not configured (fail-closed); every call site treats
     /// `None` as "mail is not configured" — no fake success.
     pub smtp: Option<Arc<crate::mail::Mailer>>,
+    /// DR-10 server-side TOTP 2FA (MT-RT-001c): the AES-256-GCM key protecting
+    /// the stored TOTP shared secrets (`PERSONA_SERVER_SECRET_KEY`, base64 of 32
+    /// bytes). `None` = TOTP enrollment is refused with a clear error
+    /// (fail-closed: never store the secret in the clear). The key is never
+    /// logged, serialized or returned in a response.
+    pub totp_key: Option<Arc<[u8; 32]>>,
     /// Injectable wall clock (RFC3339) for server-side time gates (Emergency
     /// Access wait windows, DR-8). Production = the system clock; tests pin
     /// and advance it to exercise the wait gate deterministically.
@@ -112,6 +118,7 @@ impl AppState {
             login_watch: Arc::new(crate::login_watch::LoginWatch::new(None)),
             hub: Arc::new(crate::notifications::Hub::new()),
             smtp: None,
+            totp_key: None,
             now: Arc::new(crate::db::Dialect::now_rfc3339),
             backup_dir: PathBuf::from("./backups"),
             backup_max_versions: 0,
@@ -196,6 +203,15 @@ impl AppState {
     /// `PERSONA_SMTP_*` from env; tests inject a loopback-configured mailer.
     pub fn with_smtp(mut self, config: crate::mail::SmtpConfig) -> Self {
         self.smtp = Some(Arc::new(crate::mail::Mailer::new(&config)));
+        self
+    }
+
+    /// Attaches the DR-10 TOTP secret key (MT-RT-001c): exactly 32 bytes, so
+    /// the type itself enforces the AES-256 key length. `main` reads
+    /// `PERSONA_SERVER_SECRET_KEY`; leaving it unattached keeps TOTP
+    /// enrollment refused (fail-closed).
+    pub fn with_totp_key(mut self, key: &[u8; 32]) -> Self {
+        self.totp_key = Some(Arc::new(*key));
         self
     }
 
