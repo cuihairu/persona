@@ -576,3 +576,108 @@ mod rbac;
 mod org004;
 
 mod vault_sync;
+
+// ---------- DR-10 SMTP mail flow ----------
+
+use crate::mail::test_support::{mock_config, spawn_mock_smtp};
+
+#[tokio::test]
+async fn invite_triggers_mail_with_org_name_when_smtp_configured() {
+    let capture = spawn_mock_smtp().await;
+    let config = mock_config(capture.addr.port());
+    let (_router, state) = setup(Some("org-smtp")).await;
+    let state = state.with_smtp(config);
+    let router = crate::build_router(state.clone());
+    // Insert accounts with email addresses.
+    insert_account_session(&state, OWNER, OWNER_TOK, true).await;
+    insert_account_session(&state, INVITEE, INVITEE_TOK, true).await;
+    insert_account_session(&state, OUTSIDER, OUTSIDER_TOK, true).await;
+
+    let org_id = create_org(&router).await;
+    let status = invite(&router, &org_id, OWNER_TOK, INVITEE).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Give the spawned mail task time to complete.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let transcript = capture.transcript().await;
+    assert!(
+        transcript.contains("Invitation to join"),
+        "invite subject missing: {transcript}"
+    );
+    assert!(
+        transcript.contains("Team Probe"),
+        "org name missing from mail body: {transcript}"
+    );
+    assert!(
+        transcript.contains("invitee-acct@example.com"),
+        "invitee email missing: {transcript}"
+    );
+}
+
+#[tokio::test]
+async fn invite_completes_when_smtp_unconfigured() {
+    // No SMTP configured — the invite must still succeed (fail-closed mail).
+    let (router, state) = setup(Some("org-nosmtp")).await;
+    insert_account_session(&state, OWNER, OWNER_TOK, true).await;
+    insert_account_session(&state, INVITEE, INVITEE_TOK, true).await;
+    insert_account_session(&state, OUTSIDER, OUTSIDER_TOK, true).await;
+
+    let org_id = create_org(&router).await;
+    let status = invite(&router, &org_id, OWNER_TOK, INVITEE).await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "invite must succeed without SMTP"
+    );
+}
+
+#[tokio::test]
+async fn invite_skips_mail_when_invitee_has_no_email() {
+    // Insert an account with a username that is NOT an email.
+    let capture = spawn_mock_smtp().await;
+    let config = mock_config(capture.addr.port());
+    let (_router, state) = setup(Some("org-noemail")).await;
+    let state = state.with_smtp(config);
+    let router = crate::build_router(state.clone());
+    // Insert OWNER with email, INVITEE without an email-shaped username.
+    insert_account_session(&state, OWNER, OWNER_TOK, true).await;
+    sqlx::query("INSERT INTO accounts (id, username) VALUES (?, ?)")
+        .bind("noemail-acct")
+        .bind("plain-username")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO account_sessions (id, account_id, session_token, expires_at, created_at) \
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind("sid-noemail")
+    .bind("noemail-acct")
+    .bind("noemail-tok")
+    .bind((Utc::now() + chrono::Duration::hours(1)).to_rfc3339())
+    .bind(Utc::now().to_rfc3339())
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+
+    let org_id = create_org(&router).await;
+    let (status, _body) = send(
+        router.clone(),
+        req(
+            "POST",
+            &format!("/api/v1/orgs/{org_id}/members"),
+            OWNER_TOK,
+            &serde_json::json!({ "account_id": "noemail-acct", "role": "user" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let transcript = capture.transcript().await;
+    assert!(
+        !transcript.contains("RCPT TO:<plain-username>"),
+        "mail must not be sent to a non-email username: {transcript}"
+    );
+}

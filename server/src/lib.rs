@@ -13,6 +13,7 @@ mod api;
 pub mod auth;
 pub mod db;
 pub mod login_watch;
+pub mod mail;
 pub mod metrics;
 mod notifications;
 pub mod state;

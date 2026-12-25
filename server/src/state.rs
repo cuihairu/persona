@@ -43,6 +43,10 @@ pub struct AppState {
     /// it exists whether or not anything else is enabled (a hub with no
     /// subscribers is a no-op publish, never an error).
     pub hub: Arc<crate::notifications::Hub>,
+    /// DR-10 SMTP mail flow (MT-RT-001b): the optional mail transport.
+    /// `None` = mail is not configured (fail-closed); every call site treats
+    /// `None` as "mail is not configured" — no fake success.
+    pub smtp: Option<Arc<crate::mail::Mailer>>,
     /// Injectable wall clock (RFC3339) for server-side time gates (Emergency
     /// Access wait windows, DR-8). Production = the system clock; tests pin
     /// and advance it to exercise the wait gate deterministically.
@@ -107,6 +111,7 @@ impl AppState {
             account_webauthn: Arc::new(crate::api::AccountWebauthnState::new()),
             login_watch: Arc::new(crate::login_watch::LoginWatch::new(None)),
             hub: Arc::new(crate::notifications::Hub::new()),
+            smtp: None,
             now: Arc::new(crate::db::Dialect::now_rfc3339),
             backup_dir: PathBuf::from("./backups"),
             backup_max_versions: 0,
@@ -184,6 +189,13 @@ impl AppState {
     /// resolver/clock; prod wiring uses [`with_herald`]).
     pub fn with_login_watch(mut self, watch: Arc<crate::login_watch::LoginWatch>) -> Self {
         self.login_watch = watch;
+        self
+    }
+
+    /// Attaches the SMTP mail subsystem (DR-10, MT-RT-001b). `main` reads
+    /// `PERSONA_SMTP_*` from env; tests inject a loopback-configured mailer.
+    pub fn with_smtp(mut self, config: crate::mail::SmtpConfig) -> Self {
+        self.smtp = Some(Arc::new(crate::mail::Mailer::new(&config)));
         self
     }
 

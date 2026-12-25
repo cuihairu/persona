@@ -754,6 +754,23 @@ pub async fn invite_member(
         "invited",
         None,
     );
+    // DR-10: the invitee gets an invitation mail (metadata only — org name
+    // and role; never an envelope, key, or vault data). Fire-and-forget.
+    if let Some(org_name) =
+        sqlx::query_scalar::<_, String>("SELECT name FROM organizations WHERE id = ?")
+            .bind(&org_id)
+            .fetch_optional(state.db.pool())
+            .await
+            .unwrap_or(None)
+    {
+        crate::mail::dispatch_account_mail(
+            &state,
+            &target_id,
+            crate::mail::org_invite_subject(&org_name),
+            crate::mail::org_invite_body(&org_name, &req.role),
+        )
+        .await;
+    }
     Ok((
         StatusCode::CREATED,
         Json(serde_json::json!({ "account_id": target_id, "status": "invited" })),

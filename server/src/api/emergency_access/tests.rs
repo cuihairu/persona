@@ -662,3 +662,79 @@ async fn initiate_fans_out_a_herald_alert_without_any_secret() {
     assert!(!payload.to_string().contains(SECRET_KEY_MARKER));
     assert!(!payload.to_string().contains(&envelope_b64()));
 }
+
+// ---------- DR-10 SMTP mail flow ----------
+
+use crate::mail::test_support::{mock_config, spawn_mock_smtp};
+
+#[tokio::test]
+async fn initiate_triggers_mail_to_grantor_when_smtp_configured() {
+    let capture = spawn_mock_smtp().await;
+    let config = mock_config(capture.addr.port());
+    let (_router, state) = setup(Some("em-smtp")).await;
+    let state = state.with_smtp(config);
+    let clock = Arc::new(TestClock::new(1_767_225_600_000));
+    let clock_for_state = Arc::clone(&clock);
+    let state = state.with_clock(Arc::new(move || clock_for_state.now()));
+    insert_account_session(&state, GRANTOR, GRANTOR_TOK, Some(7)).await;
+    insert_account_session(&state, TRUSTEE, TRUSTEE_TOK, Some(9)).await;
+    let router = crate::build_router(state.clone());
+
+    let id = invite(&router, 7, "takeover").await;
+    confirm_chain(&router, &id).await;
+    let (status, body) = act(&router, &id, "initiate", TRUSTEE_TOK, json!({})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    // Give the spawned mail task time to complete.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let transcript = capture.transcript().await;
+    assert!(
+        transcript.contains("Emergency access initiated"),
+        "EA subject missing: {transcript}"
+    );
+    // The body is quoted-printable soft-wrapped; "mode:" and "7 days" stay
+    // on one line even after wrapping.
+    assert!(
+        transcript.contains("mode:"),
+        "mode label missing from mail body: {transcript}"
+    );
+    assert!(
+        transcript.contains("7 days"),
+        "wait window missing from mail body: {transcript}"
+    );
+    assert!(
+        transcript.contains("em-grantor@example.com"),
+        "grantor email missing: {transcript}"
+    );
+    // Zero-knowledge: never the envelope or key marker.
+    assert!(
+        !transcript.contains(SECRET_KEY_MARKER),
+        "secret marker must not appear in mail: {transcript}"
+    );
+    assert!(
+        !transcript.contains(&envelope_b64()),
+        "envelope must not appear in mail: {transcript}"
+    );
+}
+
+#[tokio::test]
+async fn initiate_completes_when_smtp_unconfigured() {
+    // No SMTP configured — the EA initiate must still succeed (fail-closed mail).
+    let (_router, state) = setup(Some("em-nosmtp")).await;
+    let clock = Arc::new(TestClock::new(1_767_225_600_000));
+    let clock_for_state = Arc::clone(&clock);
+    let state = state.with_clock(Arc::new(move || clock_for_state.now()));
+    insert_account_session(&state, GRANTOR, GRANTOR_TOK, Some(7)).await;
+    insert_account_session(&state, TRUSTEE, TRUSTEE_TOK, Some(9)).await;
+    let router = crate::build_router(state.clone());
+
+    let id = invite(&router, 7, "takeover").await;
+    confirm_chain(&router, &id).await;
+    let (status, body) = act(&router, &id, "initiate", TRUSTEE_TOK, json!({})).await;
+    assert_eq!(
+        status,
+        StatusCode::NO_CONTENT,
+        "initiate must succeed without SMTP: {body}"
+    );
+}

@@ -81,6 +81,15 @@ url.workspace = true
 # notification gateway over its REST surface
 reqwest = { workspace = true, features = ["json"] }
 
+# DR-10 SMTP mail flow (MT-RT-001b): rustls-only (no native-tls/openssl —
+# openssl builds are broken on some dev boxes; rustls is already in the tree).
+lettre = { version = "0.11", default-features = false, features = [
+    "tokio1-rustls-tls",
+    "smtp-transport",
+    "builder",
+    "hostname",
+] }
+
 [dev-dependencies]
 # Cross-crate integration tests: OplogCapture's item_key parameter is Zeroizing<[u8; 32]>
 zeroize.workspace = true

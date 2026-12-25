@@ -501,6 +501,15 @@ pub async fn initiate_emergency_access(
         &row.mode,
         row.wait_time_days,
     );
+    // DR-10: the grantor gets a security-alert mail (mode and wait window
+    // only — never the envelope, key, or vault data). Fire-and-forget.
+    crate::mail::dispatch_account_mail(
+        &state,
+        &row.grantor_id,
+        crate::mail::ea_initiate_subject(),
+        crate::mail::ea_initiate_body(&row.mode, row.wait_time_days),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 

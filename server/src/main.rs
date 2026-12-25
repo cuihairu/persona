@@ -191,6 +191,22 @@ async fn main() {
         }
     };
 
+    // SMTP mail subsystem (DR-10, MT-RT-001b): PERSONA_SMTP_* configuration.
+    // HOST unset = mail disabled (fail-closed). Invalid config = startup fails.
+    let app_state = match persona_server::mail::SmtpConfig::from_env() {
+        Ok(Some(config)) => {
+            info!(config = %config.logged_config(), "SMTP mail subsystem enabled");
+            app_state.with_smtp(config)
+        }
+        Ok(None) => {
+            info!("PERSONA_SMTP_HOST unset: SMTP mail subsystem disabled (fail-closed)");
+            app_state
+        }
+        Err(e) => {
+            panic!("invalid SMTP configuration: {e}");
+        }
+    };
+
     // Send cleanup (MT-COLLAB-001, DR-7): the background task that expires Sends
     // past their deletion_date and removes their orphan files. Always on — an
     // expired link must not keep its ciphertext alive forever. The interval is
