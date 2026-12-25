@@ -35,11 +35,14 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+#[cfg(feature = "full")]
 use std::time::Duration;
 
 use serde::Serialize;
 use tokio::sync::broadcast;
+#[cfg(feature = "full")]
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+#[cfg(feature = "full")]
 use tokio_stream::wrappers::BroadcastStream;
 
 /// Depth of each channel's `broadcast` ring. A subscriber that falls this far
@@ -47,11 +50,15 @@ use tokio_stream::wrappers::BroadcastStream;
 pub const CHANNEL_CAPACITY: usize = 256;
 
 /// Ticket lifetime (seconds). The client must upgrade within this window.
+/// (Used only by the `full` notification surface; the relay subset compiles
+/// the hub without the upgrade handlers.)
+#[cfg(feature = "full")]
 pub const TICKET_TTL_SECS: u64 = 60;
 
 /// The maximum time the hub waits for a single socket write before dropping the
 /// client: a stalled peer (mobile radio, suspended laptop) must not pin a task
 /// forever.
+#[cfg(feature = "full")]
 pub const SLOW_CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// `account:<account_id>` — the personal-vault + session channel of one account.
@@ -127,10 +134,12 @@ pub enum HubEvent {
 /// polls. The wrapper keeps the future alive across polls and surfaces the
 /// lag signal as [`BroadcastStreamRecvError::Lagged`], mapped back to the
 /// broadcast error the connection uses to drop a client that cannot keep up.
+#[cfg(feature = "full")]
 pub(crate) struct ChannelStream {
     stream: BroadcastStream<HubEvent>,
 }
 
+#[cfg(feature = "full")]
 impl ChannelStream {
     pub(crate) fn new(receiver: broadcast::Receiver<HubEvent>) -> Self {
         Self {
@@ -139,6 +148,7 @@ impl ChannelStream {
     }
 }
 
+#[cfg(feature = "full")]
 impl futures::Stream for ChannelStream {
     type Item = Result<HubEvent, broadcast::error::RecvError>;
 

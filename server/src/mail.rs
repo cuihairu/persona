@@ -295,6 +295,7 @@ pub fn ea_initiate_subject() -> String {
 /// Whether the mail transport is configured at all (`None` in `AppState` = the
 /// DR-10 mail subsystem is off). Callers that need to *receive* mail (email-code
 /// 2FA) treat `false` as fail-closed: they refuse rather than pretend.
+#[cfg(feature = "full")]
 pub(crate) fn smtp_configured(state: &crate::state::AppState) -> bool {
     state.smtp.is_some()
 }

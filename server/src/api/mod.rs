@@ -341,6 +341,7 @@ impl ApiError {
     /// the reasons apart (no existence/expiry oracle). The message lives here
     /// (not in the sends module) so the relay subset, which does not build the
     /// sends surface, still compiles the shared error constructor.
+    #[cfg(feature = "full")]
     pub fn send_denied() -> Self {
         Self::new(
             StatusCode::NOT_FOUND,
@@ -370,6 +371,7 @@ impl ApiError {
     /// 503: the DR-10 TOTP second factor cannot be configured because
     /// `PERSONA_SERVER_SECRET_KEY` is unset (MT-RT-001c). Fail-closed: the
     /// enrollment is refused rather than stored in the clear.
+    #[cfg(feature = "full")]
     pub fn two_factor_unavailable() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -385,6 +387,7 @@ impl ApiError {
     /// second factor cannot be used right now", which is the whole point: at
     /// login the refusal must fail the sign-in closed, never fall back to
     /// password-only.
+    #[cfg(feature = "full")]
     pub fn email_two_factor_unavailable() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
