@@ -21,6 +21,10 @@ pub mod login_watch;
 pub mod mail;
 pub mod metrics;
 mod notifications;
+/// MT-IAM-001b enterprise SSO (the OIDC relying-party HTTP client). Compiled
+/// only for the full server: the relay has no identity surface.
+#[cfg(feature = "full")]
+pub mod sso;
 pub mod state;
 pub mod yubikey;
 
@@ -78,7 +82,13 @@ pub fn build_relay_router(state: AppState) -> Router {
     // Both binaries may be built together with the full feature enabled.
     // The relay still has only the static bearer identities and relay schema.
     #[cfg(feature = "full")]
-    let state = AppState { srp: None, ..state };
+    let state = AppState {
+        srp: None,
+        // The relay is a dumb encrypted courier: it carries no account
+        // surface, so the SSO client (and its IdP configuration) is dropped.
+        sso: None,
+        ..state
+    };
     let api = Router::new()
         .nest("/sync", sync_routes(&state, false))
         .nest("/pairing", pairing_routes());
@@ -141,6 +151,11 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 )
                 .route("/challenge", post(api::auth_challenge))
                 .route("/verify", post(api::auth_verify))
+                // MT-IAM-001b enterprise SSO (the OIDC relying-party face):
+                // both hops are Bearer-exempt — this IS the login. `login`
+                // 302-redirects to the IdP, `callback` completes it.
+                .route("/sso/login", get(api::sso_login))
+                .route("/sso/callback", get(api::sso_callback))
                 // Device registry of the login-awareness surface (PERSONA-
                 // DEVALERT-001): Bearer-gated like /auth/register.
                 .route(
@@ -536,6 +551,18 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 .route(
                     "/{org_id}/scim-tokens/{token_id}/revoke",
                     post(api::org_revoke_scim_token),
+                )
+                // MT-IAM-001b SSO group mapping: owner/admin CRUD. The sync
+                // itself runs inside the SSO callback, not through this
+                // surface; PATCH/DELETE address a row by
+                // `?idp_group=..&collection_id=..` because IdP group names
+                // are arbitrary text.
+                .route(
+                    "/{org_id}/sso-mappings",
+                    get(api::list_sso_mappings)
+                        .post(api::create_sso_mapping)
+                        .patch(api::update_sso_mapping)
+                        .delete(api::delete_sso_mapping),
                 )
                 .route_layer(middleware::from_fn_with_state(
                     state.clone(),

@@ -54,6 +54,75 @@ fn eddsa_jws_verifies_and_rejects_tampering() {
     assert!(verify_eddsa(&vkey, "!!.$$..**").is_err());
 }
 
+/// Throwaway RSA-2048 test keypair (base64url components, generated for the
+/// SSO relying-party tests and carrying no value outside them): the mock IdP
+/// path needs a real RS256 signature, and `rsa` 0.10 ships no keygen.
+const RSA_N: &str = "ALzC0piiIPonFMEBi2IXF5s0q5OfwlTuf-7XyYRxNef1s-IXN-h8qzQAmee2190Iz4eYyei7sBvnaX5dYofIFwW9A-pct7LemgCnuz2aoClKirrcu3MaVPHeDUniGX-AOwqKBYKPokXVEDQ1BzrzcyfgAAEDkuy1kLXtRaaKVH1lsgUu5ht8SuD0a9n1dYL5UMpVZZD7dt5dUVWJkmt-_Vpj-jIGCgndjTb1arvSNR_mpVQM9OvNewq2vnIFA7bMEQvQZxL0jtHwASSgnnzdPz8qetX3Yi8pZTHZ-2wEHVRybK_UmVmrP3_4Ucq5yLUywKb7rgoHLdRxigKv6gGNmSM";
+const RSA_E: &str = "AQAB";
+const RSA_D: &str = "AaD2uz1u5mmu6qluP_buC7dNIbV3sk7qiK-Q_BUT_3_lwPYtU9K7kXPN4Ct6OlyImeVuHJV-BAefp-j7YCuQU0rZvUx2g1MbZhUMbxAmAKU1hD5CWdBo2jttxuzuBmUfXUxqlsFRh6O6g5DPkqkmHbp3lYqn2mYIrSEygCjiaMCTmNCvFbNWb2aXb3kimdtGUtlXln4b-g9gn87G0eZJGH-3ZyegMKqCAtV67l2GgOkfpacX9lTQyz3NX-eSC78jlTMM-9Ahz8dReWg0gh5Kc75l5VylYcfIER84Flkb4Zd22vj1rdGSXY-9aLXhtN5cnsvknzBoKWwGbtfA_k-1lQ";
+const RSA_P: &str = "AOAHgOQk0lXs58UQ19o9ZYNE02U74Xkic0ICnFN-fJn3rwxc856KCMDS5FUpHou2vC1EZ_CLboLNDgwuSxZv0VXMgMl9wxx85_ZVrUyJukN51ZBCdD39pgqirxVr1aekR6IRGzR-AftSp-V19T8dHdKryaHcIZdArinhRksz0FW3";
+const RSA_Q: &str = "ANey24yKgScYQMkpSCBeTjt4h-o5n8bhjdpGS804G_e9yKpwVX0_r17o7-rc9rhg9bQlCeqbUna-aFxiiNTqF8f-97WjLKMJmT5QVy2WbL28WHmCvlWSFwCELGNeBvinLuPF91hIa9eyIgj8lixzm9aYgGaucx-Ybo9_QzcbSPf1";
+
+fn rsa_private_key() -> rsa::PrivateKey {
+    fn decode(raw: &str) -> rsa::BoxedUint {
+        rsa::BoxedUint::from_be_slice_vartime(&B64URL.decode(raw).unwrap())
+    }
+    rsa::PrivateKey::from_components(
+        decode(RSA_N),
+        decode(RSA_E),
+        decode(RSA_D),
+        vec![decode(RSA_P), decode(RSA_Q)],
+    )
+    .expect("valid RSA test keypair")
+}
+
+/// Signs `payload_json` as a compact RS256 JWS with the throwaway keypair —
+/// the mock-IdP side of the verification tests.
+fn sign_rs256(payload_json: &str) -> String {
+    use rsa::pkcs1v15::SigningKey as RsaSigningKey;
+    use rsa::signature::{SignatureEncoding, Signer};
+    let header = B64URL.encode(br#"{"alg":"RS256","kid":"rsa-test-1"}"#);
+    let payload = B64URL.encode(payload_json.as_bytes());
+    let signing_input = format!("{header}.{payload}");
+    let signer = RsaSigningKey::<sha2::Sha256>::new(rsa_private_key());
+    let signature = signer.sign(signing_input.as_bytes());
+    format!(
+        "{signing_input}.{}",
+        B64URL.encode(signature.to_bytes().as_ref())
+    )
+}
+
+#[test]
+fn rs256_jws_verifies_and_rejects_tampering() {
+    let jws = sign_rs256(VECTOR_PAYLOAD);
+    assert_eq!(verify_rs256(RSA_N, RSA_E, &jws).unwrap(), VECTOR_PAYLOAD);
+
+    // Any flipped payload byte invalidates the signature.
+    let mut parts: Vec<String> = jws.split('.').map(str::to_string).collect();
+    let payload = B64URL.decode(&parts[1]).unwrap();
+    let mut flipped = payload.clone();
+    flipped[4] ^= 0x01;
+    parts[1] = B64URL.encode(flipped);
+    assert!(verify_rs256(RSA_N, RSA_E, &parts.join(".")).is_err());
+
+    // A flipped signature byte fails too.
+    let mut parts: Vec<String> = jws.split('.').map(str::to_string).collect();
+    let sig = B64URL.decode(&parts[2]).unwrap();
+    let mut flipped = sig.clone();
+    flipped[10] ^= 0x01;
+    parts[2] = B64URL.encode(flipped);
+    assert!(verify_rs256(RSA_N, RSA_E, &parts.join(".")).is_err());
+
+    // The wrong alg in the header is refused before any crypto runs.
+    let eddsa = sign_eddsa(&vector_key(), "k123", VECTOR_PAYLOAD);
+    assert!(verify_rs256(RSA_N, RSA_E, &eddsa).is_err());
+
+    // Garbage key material and structural garbage are loud errors, never panics.
+    assert!(verify_rs256("not-b64!", RSA_E, &jws).is_err());
+    assert!(verify_rs256(RSA_N, "!!", &jws).is_err());
+    assert!(verify_rs256(RSA_N, RSA_E, "not-a-jws").is_err());
+}
+
 #[test]
 fn kid_is_derivable_from_public_material() {
     let key = vector_key();

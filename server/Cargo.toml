@@ -116,6 +116,9 @@ reqwest.workspace = true
 # Number matching tests: signing keys derived from a test group key (the production
 # verifier path uses only the enrolled base64 verify keys)
 ed25519-dalek.workspace = true
+# MT-IAM-001b SSO tests: the loopback mock IdP signs RS256 id_tokens with the
+# throwaway RSA test keypair (rsa ships no keygen; the key is a fixed vector).
+rsa.workspace = true
 persona-core = { path = "../core", features = ["remote-auth"] }
 # DR-9 hub tests: connect a real WebSocket client to the router and read the
 # hello / event frames (axum's `ws` feature uses the same tokio-tungstenite).

@@ -197,7 +197,7 @@ fn decrypt_secret(key: &TotpKey, blob: &[u8]) -> Result<Vec<u8>, ApiError> {
 
 /// The server clock as a `DateTime` (RFC3339), used for the time-step window
 /// and the replay guard. Injectable in tests via `AppState::with_clock`.
-pub(super) fn server_now(state: &AppState) -> Result<chrono::DateTime<chrono::Utc>, ApiError> {
+pub(crate) fn server_now(state: &AppState) -> Result<chrono::DateTime<chrono::Utc>, ApiError> {
     chrono::DateTime::parse_from_rfc3339(&(state.now)())
         .map(|dt| dt.with_timezone(&chrono::Utc))
         .map_err(|e| ApiError::internal(format!("server clock is not RFC3339: {e}")))
@@ -424,10 +424,12 @@ pub(super) async fn org_requires_second_factor(
     Ok(count > 0)
 }
 
-/// Issues a 15-minute account session — the shared tail of SRP verify and the
-/// TOTP challenge. `auth_method` records the factor that produced it (`'srp'`
-/// for both: the SRP handshake is the first factor in either path).
-pub(super) async fn issue_account_session(
+/// Issues a 15-minute account session — the shared tail of SRP verify, the
+/// TOTP challenge and the SSO callback (MT-IAM-001b). `auth_method` records
+/// the factor that produced it (`'srp'` for the two SRP-tail paths: the SRP
+/// handshake is the first factor in either; `'sso'` for the SSO callback,
+/// whose only factor is the IdP's verified id_token).
+pub(crate) async fn issue_account_session(
     state: &AppState,
     account_id: &str,
     auth_method: &str,

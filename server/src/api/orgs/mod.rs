@@ -148,12 +148,12 @@ pub struct MemberResponse {
 
 // ---------- shared helpers ----------
 
-struct Membership {
+pub(crate) struct Membership {
     role: String,
     status: String,
 }
 
-async fn membership_of(
+pub(crate) async fn membership_of(
     state: &AppState,
     org_id: &str,
     account_id: &str,
@@ -175,7 +175,7 @@ async fn membership_of(
 /// A suspended org (ADMIN-001 tenant freeze) fails closed on the whole
 /// member API surface: every member operation — reads included — gets 403
 /// until an instance admin unsuspends it.
-async fn ensure_org_active(state: &AppState, org_id: &str) -> Result<(), ApiError> {
+pub(crate) async fn ensure_org_active(state: &AppState, org_id: &str) -> Result<(), ApiError> {
     let status: Option<String> = state
         .db
         .query_scalar("SELECT status FROM organizations WHERE id = ?")
@@ -192,7 +192,7 @@ async fn ensure_org_active(state: &AppState, org_id: &str) -> Result<(), ApiErro
 
 /// The caller must be a confirmed owner/admin of the org (membership
 /// management privilege). Returns the membership for further checks.
-async fn require_org_admin(
+pub(crate) async fn require_org_admin(
     state: &AppState,
     org_id: &str,
     account_id: &str,
@@ -239,7 +239,7 @@ async fn org_key_epoch(state: &AppState, org_id: &str) -> Result<i64, ApiError> 
 
 /// Append to the org audit stream (zero-knowledge: payloads carry metadata
 /// only, never secrets or key material).
-async fn record_event(
+pub(crate) async fn record_event(
     state: &AppState,
     org_id: &str,
     actor: Option<&str>,

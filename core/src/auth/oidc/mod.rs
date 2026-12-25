@@ -31,6 +31,7 @@ pub mod management_client;
 
 pub use jws::{
     ed25519_jwk, jwk_from_seed, kid_for, kid_from_seed, sign_eddsa, sign_eddsa_seed, verify_eddsa,
+    verify_eddsa_jwk_x, verify_rs256,
 };
 pub use management_client::{OidcDecisionOutcome, OidcManagementClient, OidcPendingItem};
 

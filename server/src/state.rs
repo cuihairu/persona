@@ -72,6 +72,12 @@ pub struct AppState {
     /// — the relay has no icon route.
     #[cfg(feature = "full")]
     pub icons: Arc<crate::icons::IconProxy>,
+    /// MT-IAM-001b enterprise SSO (OIDC relying party): the client persona
+    /// uses to speak to the external enterprise IdP. `None` = the SSO
+    /// surface is disabled (fail-closed 503 on `/api/v1/auth/sso/*`, same
+    /// discipline as `auth: None`). Compiled only for the full server.
+    #[cfg(feature = "full")]
+    pub sso: Option<Arc<crate::sso::SsoClient>>,
     /// Injectable wall clock (RFC3339) for server-side time gates (Emergency
     /// Access wait windows, DR-8). Production = the system clock; tests pin
     /// and advance it to exercise the wait gate deterministically.
@@ -142,6 +148,8 @@ impl AppState {
             duo: None,
             #[cfg(feature = "full")]
             icons: Arc::new(crate::icons::IconProxy::new()),
+            #[cfg(feature = "full")]
+            sso: None,
             now: Arc::new(crate::db::Dialect::now_rfc3339),
             backup_dir: PathBuf::from("./backups"),
             backup_max_versions: 0,
@@ -271,6 +279,16 @@ impl AppState {
     /// `PERSONA_DUO_*`; tests attach a loopback mock config.
     pub fn with_duo(mut self, config: crate::duo::DuoConfig) -> Self {
         self.duo = Some(Arc::new(crate::duo::DuoClient::new(config)));
+        self
+    }
+
+    /// Attaches the MT-IAM-001b enterprise SSO client (the OIDC relying
+    /// party). `main` builds it from `PERSONA_SSO_*`; tests attach one
+    /// pointed at a loopback mock IdP. Leaving it unattached keeps the whole
+    /// SSO surface refused (fail-closed 503).
+    #[cfg(feature = "full")]
+    pub fn with_sso(mut self, client: crate::sso::SsoClient) -> Self {
+        self.sso = Some(Arc::new(client));
         self
     }
 }

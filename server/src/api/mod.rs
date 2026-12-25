@@ -25,6 +25,8 @@ mod pairing;
 mod scim;
 #[cfg(feature = "full")]
 pub(crate) mod sends;
+#[cfg(feature = "full")]
+mod sso;
 mod sync;
 
 #[cfg(feature = "full")]
@@ -133,6 +135,14 @@ pub(crate) use scim::{routes as scim_routes, scim_unauthorized};
 pub use sends::{
     access_send, create_send, delete_send, get_send, list_sends, send_access_silence_guard,
     set_send_disabled, spawn_send_cleanup, update_send, upload_send_file, MAX_SEND_FILE_BYTES,
+};
+// MT-IAM-001b enterprise SSO (OIDC relying party): the browser-facing login +
+// callback pair under /api/v1/auth/sso, and the owner/admin group-mapping
+// CRUD under /api/v1/orgs/{org_id}/sso-mappings.
+#[cfg(feature = "full")]
+pub use sso::{
+    create_sso_mapping, delete_sso_mapping, list_sso_mappings, sso_callback, sso_login,
+    update_sso_mapping,
 };
 // OIDC provider face (单3): routers instead of handlers — the browser face
 // mounts at the server root, management under /api/v1/oidc, discovery at
@@ -444,6 +454,50 @@ impl ApiError {
                 "the second-factor validation service is unavailable: {}",
                 detail.into()
             ),
+            Vec::new(),
+        )
+    }
+
+    /// 503: the enterprise SSO (MT-IAM-001b) surface is not configured:
+    /// `PERSONA_SSO_ISSUER` / `PERSONA_SSO_CLIENT_ID` / `PERSONA_SSO_REDIRECT_URI`
+    /// are unset. Fail-closed and shape-uniform, like the other disabled
+    /// surfaces — there are no fake SSO endpoints.
+    #[cfg(feature = "full")]
+    pub fn sso_disabled() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "sso_disabled",
+            "SSO is not available on this server: PERSONA_SSO_ISSUER is not configured",
+            Vec::new(),
+        )
+    }
+
+    /// 503: the enterprise IdP could not be reached or answered an unusable
+    /// document during an SSO login (MT-IAM-001b). Refused, never downgraded
+    /// to a passwordless login. The `detail` names the class of failure
+    /// only — never a credential, code or token.
+    #[cfg(feature = "full")]
+    pub fn sso_unavailable(detail: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "sso_unavailable",
+            format!("the identity provider is unavailable: {}", detail.into()),
+            Vec::new(),
+        )
+    }
+
+    /// 401: an SSO assertion failed verification (MT-IAM-001b) — unknown /
+    /// expired / reused `state`, a refused code exchange, a bad signature, or
+    /// a mismatched `iss` / `aud` / `exp` / `nonce` / unsupported alg. The
+    /// answer is uniform for every reason (the reason is logged, never
+    /// returned) so the callback carries no verification oracle, and no
+    /// session is ever issued.
+    #[cfg(feature = "full")]
+    pub fn sso_refused() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "sso_unauthorized",
+            "sign-in with your identity provider failed",
             Vec::new(),
         )
     }

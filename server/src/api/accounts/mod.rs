@@ -46,6 +46,10 @@ pub use register::{get_account, register_account, set_account_public_key};
 pub use sessions::{create_account_session, revoke_account_session};
 use sessions::{decode_field, validate_device_name};
 pub use totp::{totp_challenge, totp_disable, totp_enroll, totp_status, totp_verify};
+// The shared session-issuance tail (SRP verify / TOTP challenge / the SSO
+// callback) — `sso` reuses it for its `auth_method = 'sso'` session. The
+// server clock (RFC3339) is shared the same way.
+pub(crate) use totp::{issue_account_session, server_now};
 use webauthn::WebauthnCeremony;
 use webauthn::{
     decode_b64url_field, MAX_AUTHENTICATOR_DATA_BYTES, MAX_CLIENT_DATA_BYTES, MAX_SIGNATURE_BYTES,

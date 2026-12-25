@@ -258,6 +258,26 @@ async fn main() {
         }
     };
 
+    // MT-IAM-001b enterprise SSO (the OIDC relying party): PERSONA_SSO_ISSUER
+    // + PERSONA_SSO_CLIENT_ID + PERSONA_SSO_REDIRECT_URI must be set together
+    // (a partial set is a startup error); PERSONA_SSO_CLIENT_SECRET is
+    // optional (unset = a public client). All four unset = the SSO surface
+    // stays disabled (fail-closed 503 on /api/v1/auth/sso/*).
+    let app_state = match persona_server::sso::SsoConfig::from_env() {
+        Ok(Some(config)) => {
+            info!(
+                config = %config.logged_config(),
+                "enterprise SSO (OIDC relying party) enabled"
+            );
+            app_state.with_sso(persona_server::sso::SsoClient::new(config))
+        }
+        Ok(None) => {
+            info!("PERSONA_SSO_ISSUER unset: enterprise SSO disabled (fail-closed 503)");
+            app_state
+        }
+        Err(e) => panic!("invalid enterprise SSO configuration: {e}"),
+    };
+
     // Send cleanup (MT-COLLAB-001, DR-7): the background task that expires Sends
     // past their deletion_date and removes their orphan files. Always on — an
     // expired link must not keep its ciphertext alive forever. The interval is

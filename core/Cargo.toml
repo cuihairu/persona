@@ -20,6 +20,10 @@ aes-gcm.workspace = true
 num-bigint.workspace = true
 subtle.workspace = true
 ed25519-dalek.workspace = true
+# RS256 id_token verification (auth/oidc/jws.rs, the SSO relying-party face):
+# the RSA public key is rebuilt from the JWK n/e components and the PKCS#1 v1.5
+# SHA-256 signature checked with the same RustCrypto family used elsewhere.
+rsa.workspace = true
 # E2EE sync device envelope + group key hierarchy (sync/, phase 2, DR-1)
 x25519-dalek.workspace = true
 hkdf.workspace = true
