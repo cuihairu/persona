@@ -744,6 +744,16 @@ pub async fn invite_member(
         Some(serde_json::json!({ "role": req.role })),
     )
     .await?;
+    // DR-9: the invitee's own clients learn about the invitation in real time
+    // (metadata only — role and status, never an envelope).
+    state.hub.publish_org_member_changed(
+        &org_id,
+        Some(&target_id),
+        "member_invited",
+        Some(&req.role),
+        "invited",
+        None,
+    );
     Ok((
         StatusCode::CREATED,
         Json(serde_json::json!({ "account_id": target_id, "status": "invited" })),
@@ -806,6 +816,16 @@ pub async fn accept_invite(
         None,
     )
     .await?;
+    // DR-9: the confirmer's clients learn the invitation was accepted, and the
+    // accepter's own clients learn their membership moved.
+    state.hub.publish_org_member_changed(
+        &org_id,
+        Some(&account.0),
+        "member_accepted",
+        Some(&membership.role),
+        "accepted",
+        None,
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -855,6 +875,16 @@ pub async fn confirm_member(
         Some(serde_json::json!({ "epoch": epoch })),
     )
     .await?;
+    // DR-9: confirmation is the moment the newly enrolled account earns its own
+    // org channel, so its clients are told to reconnect and re-subscribe.
+    state.hub.publish_org_member_changed(
+        &org_id,
+        Some(&target_id),
+        "member_confirmed",
+        Some(&target.role),
+        "confirmed",
+        None,
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -930,6 +960,16 @@ pub async fn update_member_role(
         Some(serde_json::json!({ "from": target.role, "to": req.role })),
     )
     .await?;
+    // DR-9: a role change moves the affected member's effective permissions in
+    // every collection, so their clients must re-resolve grants. Metadata only.
+    state.hub.publish_org_member_changed(
+        &org_id,
+        Some(&target_id),
+        "role_changed",
+        Some(&req.role),
+        &target.status,
+        None,
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1001,6 +1041,17 @@ pub async fn remove_member(
         None,
     )
     .await?;
+    // DR-9: the removed member's clients drop their envelope (the server
+    // destroyed it) and the remaining members learn the roster changed; the
+    // org_key rotation itself travels on SyncVaultUpdate once they re-sync.
+    state.hub.publish_org_member_changed(
+        &org_id,
+        Some(&target_id),
+        "member_revoked",
+        Some(&target.role),
+        "revoked",
+        None,
+    );
     record_event(
         &state,
         &org_id,

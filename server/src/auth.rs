@@ -843,7 +843,7 @@ pub(crate) fn check_admin_reauth(
 /// no account identity, so they never resolve (the caller rejects them with the
 /// uniform 401).
 #[cfg(feature = "full")]
-async fn account_bearer_identity(
+pub(crate) async fn account_bearer_identity(
     state: &AppState,
     provided: Option<&str>,
 ) -> Option<(String, String)> {
@@ -946,6 +946,44 @@ pub async fn require_send_bearer(
 /// identity and are rejected with the uniform 401.
 #[cfg(feature = "full")]
 pub async fn require_emergency_bearer(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(tokens) = state.auth.as_deref() else {
+        return ApiError::disabled().into_response();
+    };
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(extract_bearer);
+    if provided
+        .and_then(|token| tokens.authenticate(token.as_bytes()))
+        .is_some()
+    {
+        return ApiError::unauthorized().into_response();
+    }
+    let Some((account_id, device_name)) = account_bearer_identity(&state, provided).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    if let Some(token) = provided {
+        touch_session_activity(&state, token).await;
+    }
+    let mut req = req;
+    req.extensions_mut().insert(DeviceName(device_name));
+    req.extensions_mut().insert(AccountId(account_id));
+    next.run(req).await
+}
+
+/// The Bearer middleware for the DR-9 notification surface (MT-RT-001a): the
+/// ticket issuer is account-keyed like the org / Send / Emergency surfaces, so
+/// the caller's [`AccountId`] is derived from the winning token and static
+/// tokens (which carry no account identity) are rejected with the uniform 401.
+/// The sibling `/notifications/hub` upgrade route authenticates differently —
+/// it may also present a short-lived ticket — so it resolves its own identity
+/// in the handler instead of passing through this gate.
+#[cfg(feature = "full")]
+pub async fn require_notification_bearer(
     State(state): State<AppState>,
     req: Request,
     next: Next,
@@ -1078,7 +1116,7 @@ async fn touch_session_activity(state: &AppState, token: &str) {
 }
 
 /// Parse `Bearer <token>`: the scheme is case-insensitive, the token matches exactly.
-fn extract_bearer(value: &HeaderValue) -> Option<&str> {
+pub(crate) fn extract_bearer(value: &HeaderValue) -> Option<&str> {
     let value = value.to_str().ok()?;
     let (scheme, token) = value.split_once(' ')?;
     if !scheme.eq_ignore_ascii_case("Bearer") {

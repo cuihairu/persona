@@ -491,6 +491,16 @@ pub async fn initiate_emergency_access(
             row.id, row.mode, row.wait_time_days
         ),
     );
+    // DR-9: both parties get a real-time wake-up so the grantor's clients learn
+    // about the opened wait window without polling. Metadata only — never the
+    // envelope, a key, or a plaintext.
+    state.hub.publish_emergency_access_initiated(
+        &row.id,
+        &row.grantor_id,
+        &row.trustee_id,
+        &row.mode,
+        row.wait_time_days,
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 

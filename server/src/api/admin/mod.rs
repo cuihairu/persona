@@ -476,6 +476,13 @@ pub async fn revoke_user_sessions(
         .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
+    // DR-9: an administrative revocation is exactly the case where waiting for
+    // the next request to fail is unacceptable — every connected device of the
+    // account locks and drops its session immediately. Metadata only, and
+    // fire-and-forget, so a dead hub never blocks the revocation itself.
+    if deleted.rows_affected() > 0 {
+        state.hub.publish_session_revoked(&account_id);
+    }
     audit_as(
         &state,
         &admin_auth.actor,

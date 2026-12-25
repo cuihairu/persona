@@ -14,6 +14,7 @@ pub mod auth;
 pub mod db;
 pub mod login_watch;
 pub mod metrics;
+mod notifications;
 pub mod state;
 
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request, State};
@@ -278,6 +279,11 @@ fn full_api(state: &AppState) -> Router<AppState> {
                 ))
                 .layer(DefaultBodyLimit::max(64 * 1024)),
         )
+        // Real-time notification hub (MT-RT-001a, DR-9): the ticket issuer is
+        // account-keyed and the WebSocket upgrade also admits a ticket, so the
+        // nest registers before the api-wide static-only require_bearer layer
+        // and carries its own gate (like /sends and /emergency-access).
+        .nest("/notifications", api::notifications_routes(state))
         // Organization management (ORG-002, DR-2/DR-3): org CRUD + two-step
         // zero-knowledge enrollment. Account-keyed surface — the whole nest
         // sits behind require_org_bearer, which derives the caller's

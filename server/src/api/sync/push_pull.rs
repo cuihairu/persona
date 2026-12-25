@@ -71,6 +71,27 @@ pub async fn push(
     }
     let duplicates = request.ops.len() as u64 - accepted;
     enforce_oplog_retention(&state).await;
+    // DR-9: a freshly appended segment means every other connected device of
+    // this vault must pull the increment, so the vault's `head_seq` water level
+    // is broadcast. Metadata only — never the ciphertext, the wrapped item key
+    // or any plaintext. Fire-and-forget, outside the write path, so a dead hub
+    // can never block a push. The legacy single-tenant bucket names no account
+    // and therefore has no channel to reach (its vault_id is empty).
+    if accepted > 0 && !vault.vault_id.is_empty() {
+        let head_seq = SyncRepository::status_head_seq(&state.db, &vault)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(
+                    target: "persona_server::notifications",
+                    %error,
+                    "could not read the vault head for the notification fan-out"
+                );
+                0
+            });
+        state
+            .hub
+            .publish_vault_update(&vault.vault_type, &vault.vault_id, head_seq);
+    }
     (Json(PushResponse {
         accepted,
         duplicates,

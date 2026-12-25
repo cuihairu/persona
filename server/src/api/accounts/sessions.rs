@@ -226,7 +226,7 @@ pub async fn revoke_account_session(
     State(state): State<AppState>,
     Path((account_id, session_token)): Path<(String, String)>,
 ) -> Result<impl IntoResponse, ApiError> {
-    state
+    let done = state
         .db
         .query("DELETE FROM account_sessions WHERE account_id = ? AND session_token = ?")
         .bind(&account_id)
@@ -234,6 +234,14 @@ pub async fn revoke_account_session(
         .execute(state.db.pool())
         .await
         .map_err(ApiError::internal)?;
+
+    // DR-9: tell every connected device of this account to lock and drop the
+    // revoked session immediately instead of waiting for the next request to
+    // fail. Metadata only — no session token crosses the wire. Fire-and-forget,
+    // outside the database write, so a dead hub can never block the revocation.
+    if done.rows_affected() > 0 {
+        state.hub.publish_session_revoked(&account_id);
+    }
 
     Ok(StatusCode::NO_CONTENT.into_response())
 }

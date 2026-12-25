@@ -438,5 +438,16 @@ pub async fn set_collection_access(
         Some(serde_json::json!({ "grants": req.grants.len() })),
     )
     .await?;
+    // DR-9: a grant rewrite changes who can read which collection, so every
+    // confirmed member re-resolves their effective permissions. Grants to a
+    // group have no single account to route to, hence the org channel only.
+    state.hub.publish_org_member_changed(
+        &org_id,
+        None,
+        "collection_access_changed",
+        None,
+        "confirmed",
+        None,
+    );
     Ok(StatusCode::NO_CONTENT)
 }

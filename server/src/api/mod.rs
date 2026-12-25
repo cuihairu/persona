@@ -13,6 +13,8 @@ mod emergency_access;
 #[cfg(feature = "full")]
 mod events;
 #[cfg(feature = "full")]
+mod notifications;
+#[cfg(feature = "full")]
 mod number_matching;
 #[cfg(feature = "full")]
 mod oidc;
@@ -66,6 +68,8 @@ pub use emergency_access::{
 };
 #[cfg(feature = "full")]
 pub use events::{ingest, query};
+#[cfg(feature = "full")]
+pub use notifications::notifications_routes;
 #[cfg(feature = "full")]
 pub use number_matching::{
     alerts as nm_alerts, challenge_status as nm_challenge_status, create_challenge as nm_create,

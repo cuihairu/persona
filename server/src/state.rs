@@ -37,6 +37,12 @@ pub struct AppState {
     /// fan-out. Constructed unconditionally so the ledger works even when
     /// notifications are unconfigured.
     pub login_watch: Arc<crate::login_watch::LoginWatch>,
+    /// DR-9 real-time notification hub (MT-RT-001a): the registry of bounded
+    /// broadcast channels behind `GET /api/v1/notifications/hub`. Constructed
+    /// unconditionally — the fan-out is process-local and configuration-free, so
+    /// it exists whether or not anything else is enabled (a hub with no
+    /// subscribers is a no-op publish, never an error).
+    pub hub: Arc<crate::notifications::Hub>,
     /// Injectable wall clock (RFC3339) for server-side time gates (Emergency
     /// Access wait windows, DR-8). Production = the system clock; tests pin
     /// and advance it to exercise the wait gate deterministically.
@@ -100,6 +106,7 @@ impl AppState {
             #[cfg(feature = "full")]
             account_webauthn: Arc::new(crate::api::AccountWebauthnState::new()),
             login_watch: Arc::new(crate::login_watch::LoginWatch::new(None)),
+            hub: Arc::new(crate::notifications::Hub::new()),
             now: Arc::new(crate::db::Dialect::now_rfc3339),
             backup_dir: PathBuf::from("./backups"),
             backup_max_versions: 0,

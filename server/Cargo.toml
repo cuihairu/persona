@@ -24,8 +24,8 @@ required-features = ["full"]
 persona-core = { path = "../core", optional = true }
 persona-shared = { path = "../shared" }
 
-# Web framework
-axum.workspace = true
+# Web framework (the `ws` feature is the DR-9 notification hub's upgrade path)
+axum = { workspace = true, features = ["ws"] }
 tower = { workspace = true, features = ["util"] }
 tower-http = { workspace = true, features = ["decompression-gzip"] }
 
@@ -38,6 +38,7 @@ serde_json.workspace = true
 
 # Async runtime
 tokio.workspace = true
+tokio-stream.workspace = true
 
 # Logging
 tracing.workspace = true
@@ -93,3 +94,6 @@ reqwest.workspace = true
 # verifier path uses only the enrolled base64 verify keys)
 ed25519-dalek.workspace = true
 persona-core = { path = "../core", features = ["remote-auth"] }
+# DR-9 hub tests: connect a real WebSocket client to the router and read the
+# hello / event frames (axum's `ws` feature uses the same tokio-tungstenite).
+tokio-tungstenite.workspace = true
