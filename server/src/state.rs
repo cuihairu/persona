@@ -53,6 +53,17 @@ pub struct AppState {
     /// (fail-closed: never store the secret in the clear). The key is never
     /// logged, serialized or returned in a response.
     pub totp_key: Option<Arc<[u8; 32]>>,
+    /// DR-10 YubiKey OTP 2FA (MT-RT-001e): the YubiCloud-compatible validation
+    /// client (`PERSONA_YUBIKEY_*`). `None` = the YubiKey factor is disabled
+    /// (enrollment refused, fail-closed). Production attaches it always —
+    /// keyless YubiCloud validation is a sane default; tests attach a loopback
+    /// mock or leave it `None` to cover the disabled path.
+    pub yubikey: Option<Arc<crate::yubikey::YubikeyValidator>>,
+    /// DR-10 Duo Security 2FA (MT-RT-001e): the Duo Auth API v2 client
+    /// (`PERSONA_DUO_*`). `None` = the Duo factor is disabled (enrollment
+    /// refused, fail-closed). The secret key lives only inside this client and
+    /// is never logged, stored, or sent — only its HMAC travels.
+    pub duo: Option<Arc<crate::duo::DuoClient>>,
     /// Injectable wall clock (RFC3339) for server-side time gates (Emergency
     /// Access wait windows, DR-8). Production = the system clock; tests pin
     /// and advance it to exercise the wait gate deterministically.
@@ -119,6 +130,8 @@ impl AppState {
             hub: Arc::new(crate::notifications::Hub::new()),
             smtp: None,
             totp_key: None,
+            yubikey: None,
+            duo: None,
             now: Arc::new(crate::db::Dialect::now_rfc3339),
             backup_dir: PathBuf::from("./backups"),
             backup_max_versions: 0,
@@ -220,6 +233,20 @@ impl AppState {
     /// default system clock).
     pub fn with_clock(mut self, now: Arc<dyn Fn() -> String + Send + Sync>) -> Self {
         self.now = now;
+        self
+    }
+
+    /// Attaches the DR-10 YubiKey OTP validation client (MT-RT-001e). `main`
+    /// reads `PERSONA_YUBIKEY_*`; tests attach a loopback mock config.
+    pub fn with_yubikey(mut self, config: crate::yubikey::YubikeyConfig) -> Self {
+        self.yubikey = Some(Arc::new(crate::yubikey::YubikeyValidator::new(config)));
+        self
+    }
+
+    /// Attaches the DR-10 Duo Security client (MT-RT-001e). `main` reads
+    /// `PERSONA_DUO_*`; tests attach a loopback mock config.
+    pub fn with_duo(mut self, config: crate::duo::DuoConfig) -> Self {
+        self.duo = Some(Arc::new(crate::duo::DuoClient::new(config)));
         self
     }
 }

@@ -276,6 +276,7 @@ fn assertion_body(passkey_id: &str, client_data: &str, out: &passkey::AssertionO
 }
 
 mod account_srp;
+mod duo_2fa;
 mod edge;
 mod email_2fa;
 mod flow;
@@ -283,3 +284,4 @@ mod passkey_ep;
 mod public_key;
 mod sessions;
 mod totp_2fa;
+mod yubikey_2fa;

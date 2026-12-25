@@ -28,15 +28,18 @@ use crate::state::AppState;
 
 mod account_srp;
 mod devices;
+mod duo;
 mod email_2fa;
 mod recovery;
 mod register;
 mod sessions;
 mod totp;
 mod webauthn;
+mod yubikey;
 
 pub use account_srp::{account_srp_challenge, account_srp_register, account_srp_verify};
 pub use devices::{authorize_device, list_account_devices, revoke_account_device};
+pub use duo::{duo_challenge, duo_enroll, duo_status};
 pub use email_2fa::{email_challenge, email_enroll, email_status, email_verify};
 pub use recovery::{generate_recovery_codes, verify_recovery_code};
 pub use register::{get_account, register_account, set_account_public_key};
@@ -50,6 +53,7 @@ use webauthn::{
 pub use webauthn::{
     passkey_create_options, passkey_login_options, passkey_register, AccountWebauthnState,
 };
+pub use yubikey::{yubikey_challenge, yubikey_enroll, yubikey_status};
 
 #[cfg(test)]
 mod tests;

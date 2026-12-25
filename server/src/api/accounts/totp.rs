@@ -43,13 +43,17 @@
 //! 2-minute TTL.
 //!
 //! `SecondFactor` (this module's [`second_factor_enabled`]) is the one concept
-//! both the login path and the organization policy read: TOTP *or* the
-//! email-code factor (MT-RT-001d, `email_2fa.rs`) satisfy it, and the two are
-//! mutually exclusive per account.
+//! both the login path and the organization policy read: TOTP, the email-code
+//! factor (MT-RT-001d, `email_2fa.rs`), YubiKey OTP and Duo Security
+//! (MT-RT-001e, `yubikey.rs` / `duo.rs`) satisfy it, and they are mutually
+//! exclusive per account.
 
 use super::*;
 use crate::auth::{constant_time_eq, AccountId};
-use crate::db::repo::{EmailOtpRepository, MfaTicketsRepository, TotpRepository, TotpRow};
+use crate::db::repo::{
+    EmailOtpRepository, MfaTicketsRepository, SecondFactorRepository, TotpRepository, TotpRow,
+    KIND_DUO, KIND_YUBIKEY,
+};
 use aes_gcm::aead::Aead;
 use aes_gcm::{Aes256Gcm, KeyInit};
 use data_encoding::BASE32_NOPAD;
@@ -88,13 +92,16 @@ pub struct TotpEnabledResponse {
 }
 
 /// `GET .../2fa/` — status only; the secret never appears here. `totp` /
-/// `email` report the two mutually exclusive second factors (DR-10, MT-RT-001d)
-/// so a client can tell which one it has to ask for — at most one is true.
+/// `email` / `yubikey` / `duo` report the four mutually exclusive second
+/// factors (DR-10, MT-RT-001c/d/e) so a client can tell which one it has to
+/// ask for — at most one is true.
 #[derive(Debug, Serialize)]
 pub struct TotpStatusResponse {
     pub enabled: bool,
     pub totp: bool,
     pub email: bool,
+    pub yubikey: bool,
+    pub duo: bool,
 }
 
 /// `POST .../2fa/totp/challenge` — anonymous second-factor completion.
@@ -318,8 +325,8 @@ pub(super) async fn totp_factor_enabled(
         .is_some())
 }
 
-/// The account's live second factor (DR-10, MT-RT-001d): the login path and
-/// the organization policy both have to see TOTP *and* email-code through one
+/// The account's live second factor (DR-10, MT-RT-001c/d/e): the login path
+/// and the organization policy both have to see every factor kind through one
 /// concept, because a factor is exactly one — an account has at most one
 /// enabled (the enroll endpoints refuse to add a second, fail closed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,26 +335,71 @@ pub(super) enum SecondFactor {
     Totp,
     /// One-time codes mailed to the account's verified email (MT-RT-001d).
     Email,
+    /// YubiKey OTP validated against a YubiCloud-compatible service
+    /// (MT-RT-001e).
+    YubiKey,
+    /// Duo Security passcode / bounded-push (MT-RT-001e).
+    Duo,
 }
 
-/// The account's enabled second factor, or `None` when it has none.
+/// Every second factor the account currently has **live**.
 ///
-/// TOTP wins the lookup: the enroll endpoints keep the two mutually exclusive,
-/// so any account reaching this with both rows enabled is operator damage, and
-/// answering with the stronger (self-contained) factor is fail-closed either way.
-pub(super) async fn second_factor_enabled(
+/// The enroll endpoints keep the four kinds mutually exclusive, so this
+/// returns at most one entry for any well-run server. A longer list means
+/// operator damage (rows enabled out of band) and callers must fail closed.
+pub(super) async fn enabled_factors(
     state: &AppState,
     account_id: &str,
-) -> Result<Option<SecondFactor>, ApiError> {
+) -> Result<Vec<SecondFactor>, ApiError> {
+    let mut factors = Vec::new();
     if totp_factor_enabled(state, account_id).await? {
-        return Ok(Some(SecondFactor::Totp));
+        factors.push(SecondFactor::Totp);
     }
     let email = EmailOtpRepository::get(&state.db, account_id)
         .await
         .map_err(ApiError::internal)?
         .and_then(|row| row.enabled_at)
         .is_some();
-    Ok(email.then_some(SecondFactor::Email))
+    if email {
+        factors.push(SecondFactor::Email);
+    }
+    for kind in SecondFactorRepository::enabled_kinds(&state.db, account_id)
+        .await
+        .map_err(ApiError::internal)?
+    {
+        match kind.as_str() {
+            KIND_YUBIKEY => factors.push(SecondFactor::YubiKey),
+            KIND_DUO => factors.push(SecondFactor::Duo),
+            // An unknown kind is operator damage too: never silently ignore a
+            // row that claims to gate logins.
+            other => {
+                return Err(ApiError::internal(format!(
+                    "unknown second-factor kind in account_second_factor: {other}"
+                )))
+            }
+        }
+    }
+    Ok(factors)
+}
+
+/// The account's enabled second factor, or `None` when it has none.
+///
+/// Exactly one live factor is used; zero means none. **More than one is
+/// operator damage and fails closed** — the login is refused rather than
+/// silently picking a winner, so an out-of-band database edit can never
+/// weaken authentication.
+pub(super) async fn second_factor_enabled(
+    state: &AppState,
+    account_id: &str,
+) -> Result<Option<SecondFactor>, ApiError> {
+    let factors = enabled_factors(state, account_id).await?;
+    match factors.len() {
+        0 => Ok(None),
+        1 => Ok(Some(factors[0])),
+        _ => Err(ApiError::internal(
+            "multiple second factors enabled for one account (operator damage)",
+        )),
+    }
 }
 
 /// Whether any organization the account is a **confirmed** member of (among
@@ -531,18 +583,22 @@ pub async fn totp_disable(
 
 /// GET /api/v1/accounts/:account_id/2fa/
 /// Status only — the secret never appears here (it was returned once at enroll).
-/// `totp` and `email` name the enabled factor (DR-10 has exactly two kinds, and
-/// an account has at most one live): `enabled` is their disjunction.
+/// `totp` / `email` / `yubikey` / `duo` name the enabled factor (DR-10, and an
+/// account has at most one live): `enabled` is their disjunction.
 pub async fn totp_status(
     State(state): State<AppState>,
     Extension(AccountId(account_id)): Extension<AccountId>,
 ) -> Result<impl IntoResponse, ApiError> {
     let totp = totp_factor_enabled(&state, &account_id).await?;
     let email = super::email_2fa::email_factor_enabled(&state, &account_id).await?;
+    let yubikey = super::yubikey::yubikey_factor_enabled(&state, &account_id).await?;
+    let duo = super::duo::duo_factor_enabled(&state, &account_id).await?;
     Ok(Json(TotpStatusResponse {
-        enabled: totp || email,
+        enabled: totp || email || yubikey || duo,
         totp,
         email,
+        yubikey,
+        duo,
     }))
 }
 

@@ -144,9 +144,12 @@ pub struct AccountSrpVerifyResponse {
     /// `mfa_required: true` means the SRP proof passed **and** the second factor
     /// is outstanding: no session was issued, `token` is empty, and
     /// `mfa_ticket` (single-use, 2 minutes) must be redeemed at
-    /// `POST .../2fa/totp/challenge` together with a TOTP code, or at
+    /// `POST .../2fa/totp/challenge` together with a TOTP code, at
     /// `POST .../2fa/email/challenge` together with the code just mailed to the
-    /// account's email (DR-10, MT-RT-001d).
+    /// account's email (DR-10, MT-RT-001d), at `POST .../2fa/yubikey/challenge`
+    /// together with a YubiKey OTP, or at `POST .../2fa/duo/challenge` together
+    /// with a Duo passcode (or no code for the bounded push flow) — whichever
+    /// factor the account has enabled (DR-10, MT-RT-001e).
     ///
     /// `server_proof` is the genuine SRP M2 in either case — the client verifies
     /// it right after receiving this response, before learning whether a second
@@ -250,7 +253,9 @@ pub async fn account_srp_verify(
             // DR-10 second factor: when the account has one enabled, the session
             // is withheld and a single-use MFA ticket is issued instead; the
             // client completes the factor at POST .../2fa/totp/challenge (a TOTP
-            // code) or POST .../2fa/email/challenge (the code just mailed). The
+            // code), POST .../2fa/email/challenge (the code just mailed),
+            // POST .../2fa/yubikey/challenge (a YubiKey OTP) or
+            // POST .../2fa/duo/challenge (a Duo passcode / bounded push). The
             // SRP proof M2 is returned either way, so the first-factor exchange
             // is unchanged.
             match factor {

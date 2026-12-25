@@ -78,8 +78,9 @@ dotenvy = "0.15"
 url.workspace = true
 
 # Login awareness (PERSONA-DEVALERT-001): NOTICE/ALERT fan-out to a Herald
-# notification gateway over its REST surface
-reqwest = { workspace = true, features = ["json"] }
+# notification gateway over its REST surface. `form` is the DR-10 (MT-RT-001e)
+# YubiCloud/Duo validators' application/x-www-form-urlencoded request bodies.
+reqwest = { workspace = true, features = ["json", "form"] }
 
 # DR-10 SMTP mail flow (MT-RT-001b): rustls-only (no native-tls/openssl —
 # openssl builds are broken on some dev boxes; rustls is already in the tree).
@@ -96,6 +97,12 @@ lettre = { version = "0.11", default-features = false, features = [
 # `crypto::totp`). No totp crate is added — the math is reused from core.
 aes-gcm.workspace = true
 data-encoding.workspace = true
+
+# DR-10 YubiKey OTP / Duo Security 2FA (MT-RT-001e): HMAC-SHA1 signs YubiCloud
+# validation requests (PERSONA_YUBIKEY_SECRET_KEY), HMAC-SHA512 signs Duo Auth
+# API v2 requests (PERSONA_DUO_SKEY) — same RustCrypto family core already uses.
+hmac.workspace = true
+sha1.workspace = true
 
 [dev-dependencies]
 # Cross-crate integration tests: OplogCapture's item_key parameter is Zeroizing<[u8; 32]>

@@ -36,11 +36,12 @@ use serde::Serialize;
 #[cfg(feature = "full")]
 pub use accounts::{
     account_srp_challenge, account_srp_register, account_srp_verify, authorize_device,
-    create_account_session, email_challenge, email_enroll, email_status, email_verify,
-    generate_recovery_codes, get_account, list_account_devices, passkey_create_options,
-    passkey_login_options, passkey_register, register_account, revoke_account_device,
-    revoke_account_session, set_account_public_key, totp_challenge, totp_disable, totp_enroll,
-    totp_status, totp_verify, verify_recovery_code, AccountWebauthnState,
+    create_account_session, duo_challenge, duo_enroll, duo_status, email_challenge, email_enroll,
+    email_status, email_verify, generate_recovery_codes, get_account, list_account_devices,
+    passkey_create_options, passkey_login_options, passkey_register, register_account,
+    revoke_account_device, revoke_account_session, set_account_public_key, totp_challenge,
+    totp_disable, totp_enroll, totp_status, totp_verify, verify_recovery_code, yubikey_challenge,
+    yubikey_enroll, yubikey_status, AccountWebauthnState,
 };
 #[cfg(feature = "full")]
 pub use admin::{
@@ -393,6 +394,24 @@ impl ApiError {
             StatusCode::SERVICE_UNAVAILABLE,
             "two_factor_unavailable",
             "email two-factor authentication is not available on this server: PERSONA_SMTP_HOST is not configured or the account has no email address",
+            Vec::new(),
+        )
+    }
+
+    /// 503: an external second-factor validator (YubiCloud / Duo, MT-RT-001e)
+    /// could not produce a trustworthy answer — unreachable, timed out, or
+    /// answered an error. Same fail-closed code as the other two-factor
+    /// outages: the login is refused, never downgraded to password-only. The
+    /// `detail` names the class of failure only (never a credential).
+    #[cfg(feature = "full")]
+    pub fn second_factor_validator_unavailable(detail: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "two_factor_unavailable",
+            format!(
+                "the second-factor validation service is unavailable: {}",
+                detail.into()
+            ),
             Vec::new(),
         )
     }

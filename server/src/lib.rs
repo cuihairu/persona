@@ -12,11 +12,13 @@
 mod api;
 pub mod auth;
 pub mod db;
+pub mod duo;
 pub mod login_watch;
 pub mod mail;
 pub mod metrics;
 mod notifications;
 pub mod state;
+pub mod yubikey;
 
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
@@ -308,6 +310,46 @@ fn full_api(state: &AppState) -> Router<AppState> {
                     "/{account_id}/2fa/email/challenge",
                     post(api::email_challenge),
                 )
+                // DR-10 YubiKey OTP 2FA (MT-RT-001e): same split again —
+                // enroll / status are account-keyed and self-Bearer gated; the
+                // challenge is anonymous (it carries the single-use MFA ticket
+                // the SRP round issued) and Bearer-exempt.
+                .route(
+                    "/{account_id}/2fa/yubikey",
+                    get(api::yubikey_status).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/yubikey/enroll",
+                    post(api::yubikey_enroll).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/yubikey/challenge",
+                    post(api::yubikey_challenge),
+                )
+                // DR-10 Duo Security 2FA (MT-RT-001e): same split — enroll /
+                // status self-Bearer gated, challenge anonymous with the MFA
+                // ticket.
+                .route(
+                    "/{account_id}/2fa/duo",
+                    get(api::duo_status).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route(
+                    "/{account_id}/2fa/duo/enroll",
+                    post(api::duo_enroll).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        auth::require_account_self_bearer,
+                    )),
+                )
+                .route("/{account_id}/2fa/duo/challenge", post(api::duo_challenge))
                 .route(
                     "/{account_id}/sessions/{session_token}",
                     delete(api::revoke_account_session).route_layer(

@@ -228,6 +228,36 @@ async fn main() {
         }
     };
 
+    // DR-10 YubiKey OTP 2FA (MT-RT-001e): YubiCloud-compatible validation.
+    // Keyless configuration is a sane default (unsigned requests against
+    // YubiCloud); a half-set API key pair fails startup, matching SMTP.
+    let app_state = match persona_server::yubikey::YubikeyConfig::from_env() {
+        Ok(config) => {
+            info!(config = %config.logged_config(), "YubiKey OTP 2FA enabled");
+            app_state.with_yubikey(config)
+        }
+        Err(e) => {
+            panic!("invalid YubiKey configuration: {e}");
+        }
+    };
+
+    // DR-10 Duo Security 2FA (MT-RT-001e): Duo Auth API v2. All three of
+    // PERSONA_DUO_IKEY/SKEY/HOST set together = enabled; none = disabled
+    // (fail-closed); a partial set fails startup, matching SMTP.
+    let app_state = match persona_server::duo::DuoConfig::from_env() {
+        Ok(Some(config)) => {
+            info!(config = %config.logged_config(), "Duo Security 2FA enabled");
+            app_state.with_duo(config)
+        }
+        Ok(None) => {
+            info!("PERSONA_DUO_HOST unset: Duo Security 2FA disabled (fail-closed)");
+            app_state
+        }
+        Err(e) => {
+            panic!("invalid Duo configuration: {e}");
+        }
+    };
+
     // Send cleanup (MT-COLLAB-001, DR-7): the background task that expires Sends
     // past their deletion_date and removes their orphan files. Always on — an
     // expired link must not keep its ciphertext alive forever. The interval is

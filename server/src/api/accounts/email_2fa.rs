@@ -146,15 +146,17 @@ pub(super) async fn email_factor_enabled(
         .is_some())
 }
 
-/// Whether the account already has **either** second factor live — the mutual
-/// exclusion the enroll/verify endpoints enforce. Only *enabled* factors count:
-/// a pending TOTP enrollment is left to its own flow, and it cannot be disabled
-/// before confirming, so blocking on it would strand the account forever.
-/// (Should one ever land beside a live email factor, the login path prefers TOTP
-/// and the email factor stops being redeemable — it can never bypass it.)
+/// Whether the account already has **any** second factor live — the mutual
+/// exclusion the enroll/verify endpoints enforce across all four kinds
+/// (TOTP, email, YubiKey, Duo). Only *enabled* factors count: a pending TOTP
+/// enrollment is left to its own flow, and it cannot be disabled before
+/// confirming, so blocking on it would strand the account forever.
+/// (Should a second live factor ever land beside one — operator damage — the
+/// login path fails closed rather than preferring either.)
 async fn any_second_factor_enabled(state: &AppState, account_id: &str) -> Result<bool, ApiError> {
-    Ok(super::totp::totp_factor_enabled(state, account_id).await?
-        || email_factor_enabled(state, account_id).await?)
+    Ok(!super::totp::enabled_factors(state, account_id)
+        .await?
+        .is_empty())
 }
 
 /// Mints a fresh login code for `account_id`, stores its hash and mails it.
@@ -288,10 +290,10 @@ pub async fn email_verify(
             "another second factor is already enabled; disable it first",
         ));
     }
-    // A live TOTP factor must not be joined by an email one either: confirming
-    // an email enrollment on top of it would leave two enabled factors, which
-    // the login path would silently pick one of.
-    if super::totp::totp_factor_enabled(&state, &account_id).await? {
+    // A live factor of any other kind (TOTP, YubiKey, Duo) must not be joined
+    // by an email one either: confirming an email enrollment on top of it
+    // would leave two enabled factors, which the login path refuses outright.
+    if any_second_factor_enabled(&state, &account_id).await? {
         return Err(ApiError::conflict(
             "another second factor is already enabled; disable it first",
         ));
