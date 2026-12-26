@@ -131,7 +131,7 @@ tower-http = { version = "0.7", features = ["cors", "trace", "decompression-gzip
 # tokio-tungstenite 0.29, so the dev-dependency resolves to the same crate the
 # server speaks with (one codec on both ends) and enables only `connect` +
 # `handshake` — no TLS feature, hence no openssl build on Windows.
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 
 # Logging
 tracing = "0.1"
