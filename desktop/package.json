@@ -29,7 +29,7 @@
     "@tauri-apps/plugin-notification": "^2.8.1",
     "clsx": "^2.1.1",
     "framer-motion": "^15.0.3",
-    "i18next": "^27.2.13",
+    "i18next": "^27.2.16",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
