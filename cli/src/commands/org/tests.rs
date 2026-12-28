@@ -865,8 +865,8 @@ async fn confirm_member_input_validation_fails_closed() {
 
 /// A `sync now` after `org switch` must build a session scoped to the
 /// selected vault: the header is present on every request of the org session
-/// and absent from the personal one. The token seam is passed explicitly so
-/// no keyring access is needed.
+/// and absent from the personal one. The token reader seam is injected so
+/// no keyring access is needed (headless Linux CI has no default store).
 #[tokio::test]
 async fn session_targeting_follows_the_persisted_vault() {
     let (_dir, config) = tmp_config();
@@ -933,7 +933,9 @@ async fn session_targeting_follows_the_persisted_vault() {
         &identity,
         &server.base,
         "sync-tok",
-        None,
+        Some(Box::new(|_service: &str| -> Result<Option<String>> {
+            Ok(None)
+        })),
         &db_path,
         Box::new(|| false),
     )
@@ -952,7 +954,13 @@ async fn session_targeting_follows_the_persisted_vault() {
         &identity,
         &server.base,
         "sync-tok",
-        Some("acct-tok".to_string()),
+        Some(Box::new(|service: &str| -> Result<Option<String>> {
+            if service == connect::KEYRING_SERVICE_ACCOUNT {
+                Ok(Some("acct-tok".to_string()))
+            } else {
+                Ok(None)
+            }
+        })),
         &db_path,
         Box::new(|| false),
     )

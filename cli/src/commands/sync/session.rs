@@ -26,6 +26,9 @@ use crate::utils::prompt::PromptUi;
 /// The CLI session (HTTP transport).
 pub(crate) type CliSyncSession = SyncSession<HttpSyncRemote>;
 
+/// Keyring-read seam used by tests to simulate stored account tokens.
+pub(crate) type AccountTokenRead = Box<dyn Fn(&str) -> Result<Option<String>>>;
+
 /// Assemble the sync session: server_url → token → identity (keyring, no unlock needed)
 /// → unlock → travel-gate sampling → `SyncSession::open`. The service is lent out with the
 /// return value (master is borrowed from it).
@@ -73,14 +76,16 @@ pub(crate) async fn open_sync_session(
 ///   `sync_admin_for_target`. Fail closed: a missing credential is an error,
 ///   never a silent personal-vault fallback.
 ///
-/// `account_token_override` is the test seam (production passes `None` and
-/// the token is resolved from the keyring only when an org target is active).
+/// `account_token_seam` overrides the keyring read for tests (production passes
+/// `None` and the token is resolved from the keyring only when an org target is
+/// active). A reader returning `Ok(None)` models a missing account token without
+/// touching the system keyring, which is unavailable on headless Linux runners.
 pub(crate) async fn open_session_for_target(
     db: &Database,
     identity: &DeviceIdentity,
     server_url: &str,
     sync_token: &str,
-    account_token_override: Option<String>,
+    account_token_seam: Option<AccountTokenRead>,
     db_path: &Path,
     travel_active: Box<dyn Fn() -> bool + Send + Sync>,
 ) -> Result<CliSyncSession> {
@@ -97,8 +102,10 @@ pub(crate) async fn open_session_for_target(
                 .map_err(|e| anyhow!("sync_session_failed: {e}"))
         }
         VaultTarget::Org { .. } => {
-            let token = match account_token_override.filter(|t| !t.trim().is_empty()) {
-                Some(token) => token,
+            let token = match account_token_seam {
+                Some(read) => {
+                    crate::commands::org::connect::resolve_token(|service| read(service))?
+                }
                 None => crate::commands::org::connect::resolve_token(|service| {
                     keyring::read_entry(service, &db_path.to_string_lossy())
                 })?,
