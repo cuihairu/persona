@@ -30,7 +30,7 @@ describe('components/NmApprovalModal', () => {
 
   it('requires the full number before approving a cross-device challenge', () => {
     const onRespond = jest.fn();
-    render(<NmApprovalModal item={item({ pendingCount: 3 })} pendingCount={3} onRespond={onRespond} />);
+    render(<NmApprovalModal item={item()} pendingCount={3} onRespond={onRespond} />);
 
     expect(screen.getByTestId('nm-context-device')).toHaveTextContent('laptop');
     expect(screen.getByTestId('nm-context-operation')).toHaveTextContent('export_credentials');

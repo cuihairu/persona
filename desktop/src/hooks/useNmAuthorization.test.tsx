@@ -139,7 +139,7 @@ describe('hooks/useNmAuthorization', () => {
   });
 
   it('expires after the TTL deadline', async () => {
-    nmStatus.mockResolvedValue({ success: true, data: status() });
+    nmStatus.mockResolvedValue({ success: true, data: status({}) });
     const startedAt = Date.now();
     const { promise, unmount } = await start();
     const clock = jest.spyOn(Date, 'now').mockReturnValue(startedAt + 126_000);
