@@ -17,7 +17,7 @@
     "esbuild": "^0.28.2",
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
-    "ts-jest": "^29.4.15",
+    "ts-jest": "^29.4.16",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   }
 }
