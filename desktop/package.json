@@ -51,8 +51,8 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@typescript-eslint/eslint-plugin": "^8.77.0",
-    "@typescript-eslint/parser": "^8.77.0",
+    "@typescript-eslint/eslint-plugin": "^8.79.0",
+    "@typescript-eslint/parser": "^8.79.0",
     "@vitejs/plugin-react": "^6.4.0",
     "autoprefixer": "^10.7.1",
     "eslint": "^10.17.0",
@@ -63,9 +63,9 @@
     "jest-environment-jsdom": "^30.5.2",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.4",
-    "ts-jest": "^29.4.15",
+    "ts-jest": "^29.4.16",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.77.0",
+    "typescript-eslint": "^8.79.0",
     "vite": "^8.4.5"
   }
 }
