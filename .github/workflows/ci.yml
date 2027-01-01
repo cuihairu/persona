@@ -62,7 +62,7 @@ jobs:
           cargo llvm-cov --workspace --all-features --lcov --output-path coverage/rust-lcov.info \
             --ignore-filename-regex '(cli/src/main\.rs|cli/src/commands/tui_runtime\.rs|cli/src/utils/terminal_ui\.rs|server/src/main\.rs|agents/ssh-agent/src/daemon\.rs|agents/ssh-agent/src/main\.rs)'
       - name: Upload coverage (rust) to Codecov
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           # The token must be passed explicitly: tokenless uploads are rejected by
           # codecov for the default branch ("Token required because branch is
@@ -267,7 +267,7 @@ jobs:
       - name: Tests
         run: pnpm --filter persona-desktop run test:ci:coverage
       - name: Upload coverage (desktop) to Codecov
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           # Same as above: default-branch uploads need the token or the badge shows unknown
           token: ${{ secrets.CODECOV_TOKEN }}
